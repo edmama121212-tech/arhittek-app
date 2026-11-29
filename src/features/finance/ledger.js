@@ -52,12 +52,13 @@ function renderPaymentHistory(projectId){
 
   container.innerHTML = `<div class="section-label" style="margin:10px 0 8px;"><span class="lbl-text">История платежей</span><span class="section-label-line"></span></div>` +
     entries.map(e=>{
-      const t = ledgerTypeLabels[e.type] || {label:e.type, cls:'var(--text)', sign:''};
+      const t = e.payroll_advance?{...ledgerTypeLabels.fee_payment,label:'Аванс за проект'}:ledgerTypeLabels[e.type]||{label:e.type,cls:'var(--text)',sign:''};
       const emp = e.received_by ? findEmployee(e.received_by) : null;
+      const recipient=e.payee_employee_id&&findEmployee(e.payee_employee_id)?.name;
       return `<div class="list-item">
         <div>
           <div class="li-name">${t.label} — <span style="color:${t.cls}">${t.sign}${fmtMoney(e.amount)}</span></div>
-          <div class="li-meta">${e.received_before_start?'До начала текущего учёта · точная дата неизвестна':fmtDate(e.entry_date)}${emp?' · принял: '+escapeHtml(emp.name):''}${e.description && e.description!==t.label?' · '+escapeHtml(e.description):''}</div>
+          <div class="li-meta">${e.received_before_start?'До начала текущего учёта · точная дата неизвестна':fmtDate(e.entry_date)}${recipient?' · Выдано: '+escapeHtml(recipient):emp?' · Записал: '+escapeHtml(emp.name):''}${e.paid_in_balance_check?' · Учтено при сверке остатка':''}${e.description && e.description!==t.label?' · '+escapeHtml(e.description):''}</div>
         </div>
         <div class="li-actions">
           ${isOwner()&&['advance','final_payment','income','materials_budget','construction_budget'].includes(e.type)?`<button class="icon-btn" type="button" onclick="ARHITTEKFinanceWorkspace.correctReceipt('${e.id}')">Исправить дату / учёт</button>`:''}

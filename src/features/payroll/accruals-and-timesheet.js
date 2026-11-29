@@ -3,12 +3,35 @@
 // табеле по сотрудникам, и в финансовой сводке компании (Обзор).
 // Считаем только проекты со статусом «Завершён», привязывая их к периоду
 // по фактической дате завершения; старые записи сохраняют исторический период.
-// Гонорар сотрудника считается как обычно (через getProjectFee), но для
-// сотрудников с фиксированной ЗП (is_salaried) реальная выплата — это
-// min(фикс. ЗП, заработано), а разница остаётся в прибыли компании.
+// Гонорар и оклад складываются. Реальные выплаты берутся отдельно из журнала.
 // ============================================================
 function timesheetProjectRefDate(p){
   return ARHITTEKBudget.completionDate(state,p);
+}
+
+function payrollDayEnd(day){
+  return Date.parse(day+'T23:59:59.999+03:00');
+}
+
+function payrollReceiptTime(row){
+  const timestamp=Date.parse(row.created_at);
+  return Number.isFinite(timestamp)&&ARHITTEKCash.day(new Date(timestamp))===row.entry_date?
+    timestamp:payrollDayEnd(row.entry_date);
+}
+
+function projectPayrollContext(p, timestamp){
+  const versions=(state.salaryHistory?.project_versions||[]).filter(v=>v.project_id===p.id);
+  // Seeded terms preserve the last known calculation for dates before this feature.
+  const version=versions.findLast(v=>Date.parse(v.at)<=timestamp)||versions[0];
+  if(!version)return {project:p,role:projectEmployeeRole};
+  const terms=version.terms;
+  const role=id=>classifyProjectRole(id===terms.employee_id?terms.employee_role:
+    id===terms.co_employee_id?terms.co_employee_role:findEmployee(id)?.role);
+  return {project:{...p,...terms},role};
+}
+
+function completedPayrollContext(p){
+  return projectPayrollContext(p,p.completed_at?Date.parse(p.completed_at):payrollDayEnd(timesheetProjectRefDate(p)));
 }
 
 function financeDeptOf(p){
@@ -63,52 +86,52 @@ function salaryForRange(emp,from,to){
 }
 function payrollHistoryNotice(from,to){
   return payrollEmployees().some(e=>salaryDetailsForRange(e,from,to).uncertain)?
-    '<div class="note" data-salary-history-note>Для части периода оклад восстановлен по начальной записи и доступному журналу. Изменения до начала надёжной истории могли не сохраниться; проверьте старые начисления.</div>':'';
+    '<details class="note" data-salary-history-note><summary>Как восстановлены старые оклады</summary>За часть месяца оклад рассчитан по начальной записи. Сверьте его с действовавшим на тот момент окладом.</details>':'';
 }
 
 function completedProjectEarningsForRange(from, to){
   const employees = {};
   const projects=getFinancialProjects();
-  function addEarn(empId, amount, projectId, projectName, role){
+  function addEarn(empId, amount, projectId, projectName, role, advanceEligible=false){
     if(!empId) return;
-    amount = amount || 0;
+    amount = Math.round((Number(amount)||0)*100)/100;
+    if(!amount)return;
     if(!employees[empId]) employees[empId] = {earned:0, items:[]};
-    employees[empId].earned += amount;
-    employees[empId].items.push({projectId, name: projectName, amount, role});
+    employees[empId].earned = Math.round((employees[empId].earned+amount)*100)/100;
+    employees[empId].items.push({projectId, name: projectName, amount, role, advanceEligible});
   }
 
   let revenue = 0, projectCosts = 0;
   const byDeptProfit = {};
 
   projects.forEach(p=>{
-    const st = findStatus(p.status_id);
-    if(!st || st.name !== 'Завершён') return;
+    if(!p.completed_at&&findStatus(p.status_id)?.name!=='Завершён') return;
     const refDate = timesheetProjectRefDate(p);
     if(!refDate || refDate < from || refDate > to) return;
 
-    const isConstr = isConstructionCategory(p.category_id);
+    const {project:terms,role}=completedPayrollContext(p);
+    const isConstr = isConstructionProject(terms);
     let rev, cost;
     if(isConstr){
       // Customer advances and purchases are agency funds, not company revenue.
       // A documented markup is shown in the object card; it is not a cash allocation.
       rev = 0; cost = 0;
     } else {
-      rev = Number(p.price) || 0; cost = getProjectExpenses(p);
+      rev = Number(p.price) || 0; cost = getProjectExpenses(terms);
     }
     revenue += rev; projectCosts += cost;
     const dept = financeDeptOf(p);
     byDeptProfit[dept] = (byDeptProfit[dept]||0) + (rev - cost);
 
-    const method = p.fee_base === 'm2' ? 'm2' : 'percent';
+    const method = terms.fee_base === 'm2' ? 'm2' : 'percent';
     if(method === 'percent'){
-      const f = getProjectFee(p);
-      byDeptProfit[dept] -= (p.employee_id ? f.mainFeeAmount : 0) + (p.co_employee_id ? f.coFeeAmount : 0);
-      if(p.co_employee_id){
-        if(projectEmployeeRole(p.employee_id)!=='manager') addEarn(p.employee_id, f.mainFeeAmount||0, p.id, p.name, 'архитектор / исполнитель');
-        if(projectEmployeeRole(p.co_employee_id)!=='manager') addEarn(p.co_employee_id, f.coFeeAmount||0, p.id, p.name, 'архитектор / соисполнитель');
-      } else if(p.employee_id && projectEmployeeRole(p.employee_id)!=='manager'){
-        addEarn(p.employee_id, (f.mainFeeAmount||0)+(f.coFeeAmount||0), p.id, p.name, 'исполнитель');
-      }
+      const fee=getProjectFee(terms,role);
+      [[terms.employee_id,fee.mainFeeAmount,'Гонорар исполнителя'],
+        [terms.co_employee_id,fee.coFeeAmount,'Гонорар соисполнителя']].forEach(([id,value,label])=>{
+        if(!id||role(id)==='manager')return;
+        byDeptProfit[dept]-=Number(value)||0;
+        addEarn(id,value,p.id,p.name,label,!isConstr);
+      });
     }
   });
 
@@ -116,10 +139,11 @@ function completedProjectEarningsForRange(from, to){
   (state.ledger||[]).filter(l=>!l.deleted_at && ['advance','final_payment','income'].includes(l.type)
     && l.entry_date>=from && l.entry_date<=to).forEach(l=>{
     const project=projects.find(p=>p.id===l.project_id);
-    if(!project||isConstructionProject(project))return;
-    projectManagerSlots(project).forEach(([id,rate])=>addEarn(id,
+    if(!project)return;
+    const {project:terms,role}=projectPayrollContext(project,payrollReceiptTime(l));
+    projectManagerSlots(terms,role).forEach(([id,rate])=>addEarn(id,
       Math.max(0,Number(l.amount)||0)*Math.max(0,Number(rate)||0)/100,
-      project.id,project.name,'Менеджер · '+l.entry_date+' · поступление клиента'));
+      project.id,project.name,'Комиссия за оплату клиента · '+fmtDate(l.entry_date)));
   });
 
   // Начисления по м² учитываются в табеле только после завершения проекта и относятся
@@ -128,13 +152,12 @@ function completedProjectEarningsForRange(from, to){
     if(l.type !== 'role_payout' || l.deleted_at) return;
     const proj = projects.find(p=>p.id===l.project_id);
     if(!proj) return;
-    const st = findStatus(proj.status_id);
-    if(!st || st.name !== 'Завершён') return;
-    if(proj.fee_base !== 'm2') return;
+    if(!proj.completed_at&&findStatus(proj.status_id)?.name!=='Завершён') return;
+    if(completedPayrollContext(proj).project.fee_base!=='m2') return;
     const refDate = timesheetProjectRefDate(proj);
     if(!refDate || refDate < from || refDate > to) return;
     if(l.payee_employee_id) byDeptProfit[financeDeptOf(proj)] -= Number(l.amount)||0;
-    addEarn(l.payee_employee_id, Number(l.amount)||0, l.project_id, (proj.name||'') + ' — ' + (l.description||'начисление по м²'), 'начисление по м²');
+    addEarn(l.payee_employee_id, Number(l.amount)||0, l.project_id, (proj.name||'') + ' — ' + (l.description||'начисление по м²'), 'начисление по м²',!isConstructionProject(proj));
   });
 
   // Премии не привязаны к завершению проекта: они попадают в табель и ФОТ

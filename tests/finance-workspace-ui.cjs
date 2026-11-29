@@ -30,6 +30,8 @@ await db.exec(fs.readFileSync('supabase/migrations/20261129145700_monthly_constr
 await db.exec(fs.readFileSync('supabase/migrations/20261129145701_separate_department_funds.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261129145702_calendar_month_finance.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261129145704_monthly_revenue_receipt_lines.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261101144040_project_completion_accrual.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261129211000_payroll_balance_timing.sql','utf8'));
 await role(1);
 let j=await snapshot();const activatePayload={reason:'Isolated verified cash',confirmed:true,fingerprint:j.fingerprint,cash:100000,amortization:0,projects:[]};
 const path=require('path'),{chromium,webkit}=require('playwright'),root=path.resolve(__dirname,'..');
@@ -555,6 +557,46 @@ try{
  eq(await displayedMinor(expenseTotal),beforeTotal+1327);
  eq((await db.query("select count(*)::int n from public.company_expenses where description like 'Подписка на программу%'")).rows[0].n,1);
  eq(await expense.evaluate(el=>document.activeElement===el),true);
+ // From a checked company balance, recorded advances debit design funds only.
+ // The same payment already reflected in a real cash check posts no second debit.
+ const payrollProject=U(12);
+ await db.exec('reset role');
+ await db.query("insert into public.projects(id,name,category_id,status_id,employee_id,price,fee_paid) values($1,'Payroll advance',$2,$3,$4,100000,25)",[payrollProject,U(3),U(6),U(2)]);
+ await role(1);
+ const checked=await snapshot(),balanceCheck=checked.workspace.last_balance_check;
+ eq(checked.workspace.project_payroll_advances,true);
+ eq(balanceCheck.date,receiptDay);
+ const pay=(id,{project=payrollProject,employee=U(2),amount=3.28,date=receiptDay,check=null,advance=true,type='fee_payment'}={})=>db.query(
+  "insert into public.ledger_entries(id,project_id,type,amount,entry_date,payee_employee_id,description,payroll_advance,paid_in_balance_check) values($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+  [U(id),project,type,amount,date,employee,type==='salary_payment'?'[salary:'+date.slice(0,7)+']':'Проверочный аванс',advance,check]);
+ await denied(()=>pay(4001,{project:buildId}));
+ await denied(()=>pay(4002,{employee:U(1)}));
+ await denied(()=>pay(4003,{check:U(6000)}));
+ await denied(()=>pay(4004,{amount:checked.workspace.company_cash+0.01}));
+ await pay(4005);
+ const advanceSaved=await snapshot();
+ eq(Math.round((checked.workspace.company_cash-advanceSaved.workspace.company_cash)*100),328);
+ eq(advanceSaved.workspace.construction_cash_by_project,checked.workspace.construction_cash_by_project);
+ await pay(4006,{check:balanceCheck.id});
+ await pay(4007,{project:null,advance:false,type:'salary_payment',check:balanceCheck.id});
+ const entered=await snapshot();
+ eq(entered.workspace.cash,advanceSaved.workspace.cash);
+ eq(entered.workspace.company_cash,advanceSaved.workspace.company_cash);
+ eq(entered.workspace.object_cash,advanceSaved.workspace.object_cash);
+ eq((await db.query('select count(*)::int n from public.ledger_entries where id=any($1::uuid[]) and deleted_at is null',[[U(4005),U(4006),U(4007)]])).rows[0].n,3);
+ const historical=entered.operations.find(op=>op.source_id===U(4006));
+ eq([historical.kind,historical.cash_delta],['salary_paid_before_check',0]);
+ await cmd('reverse',{operation:historical.id,reason:'Проверка отмены учтённого аванса'},4008,entered.revision);
+ const undoChecked=await snapshot();
+ eq(undoChecked.workspace.cash,entered.workspace.cash);
+ eq((await db.query('select fee_paid::numeric n from public.projects where id=$1',[payrollProject])).rows[0].n,'25');
+ await cmd('reverse',{operation:advanceSaved.operations.find(op=>op.source_id===U(4005)).id,reason:'Проверка отмены выплаты'},4009,undoChecked.revision);
+ const bothReversed=await snapshot();
+ eq(bothReversed.workspace.cash,checked.workspace.cash);
+ eq(bothReversed.workspace.construction_cash_by_project,checked.workspace.construction_cash_by_project);
+ await role(2);
+ await denied(()=>pay(4010,{check:balanceCheck.id}),['42501']);
+ await role(1);
  eq(errors,[]);console.log(JSON.stringify({passed:checks,failed:[]}));
 }finally{await browser.close();await db.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

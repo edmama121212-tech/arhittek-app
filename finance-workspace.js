@@ -84,7 +84,7 @@ function monthActuals(s,workspace,projects){
   if(cents<0&&!refund){
    expense-=cents;
    const note=String(r.description||'').replace(/\[(?:salary|funded|plan):[^\]]+\]/g,'').trim();
-   expenseLines.push({date,amount:-cents/100,name:workspace.company_expense_labels?.[r.id]||note||r.category||typeLabels[r.type]||'Расход',
+   expenseLines.push({date,amount:-cents/100,name:r.payroll_advance?'Аванс за проект':workspace.company_expense_labels?.[r.id]||note||r.category||typeLabels[r.type]||'Расход',
     project:projectNames.get(r.project_id)||''});
    continue;
   }
@@ -320,14 +320,16 @@ function render(){
   const receiptCorrections=receipts.length?'<details class="fw-card" data-fw-section="receipt-corrections"><summary>Исправить дату или учёт оплаты клиента</summary><p>По дате получения оплата попадает в отчёт за свой месяц. Для исправления укажите причину.</p>'+receipts.map(x=>'<div class="fw-row"><span>'+esc((state.projects||[]).find(p=>p.id===x.project_id)?.name||'Оплата клиента')+' · '+money(x.amount)+' · '+esc(x.received_before_start?'Ранее получено, дата неизвестна':fmtDate(x.entry_date))+'</span>'+btn('Исправить оплату','correct-receipt',x.id,locked)+'</div>').join('')+'</details>':'';
   if(!ops.length)html+='<p class="fw-empty" data-fw-empty>В истории пока нет подтверждённых операций.</p>';
   const closedReceipts=new Map(receipts.filter(r=>r.entry_date<s.start_date).map(r=>[r.id,r]));
+  const payrollBySource=new Map((state.ledger||[]).filter(r=>r.payroll_advance||r.paid_in_balance_check).map(r=>[r.id,r]));
   for(const o of ops){
    const originalDelta=number(o.cash_delta),closed=o.source_table==='ledger_entries'&&o.kind==='receipt'?closedReceipts.get(o.source_id):null;
    const corrected=closed&&number(closed.amount)!==originalDelta;
    const delta=corrected?number(closed.amount):originalDelta,reserve=o.balances_after?.reserve;
    const movement=delta<0?'Расход':delta>0?'Поступление':'Движение денег';
-   const canReverse=!closed&&!['activate','obligation','obligation_release','receipt_correction','historical_receipt'].includes(o.kind)&&!o.reverses&&!o.is_reversed&&!reversed.has(o.id);
-   html+='<article class="fw-card" data-fw-operation data-fw-delta="'+esc(delta)+'" data-fw-reason="'+esc(o.reason)+'"><h3>'+esc(historyTitle(o.reason))+'</h3><p>'+esc(new Date(o.created_at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}))+' · №'+o.revision+'</p>'+
-    row(movement,Math.abs(delta))+(corrected?'<details><summary>Исправление до сверки</summary>'+row('Изначально было записано',originalDelta)+'</details>':'')+availableRows(reserve)+
+   const payroll=o.source_table==='ledger_entries'?payrollBySource.get(o.source_id):null;
+   const canReverse=!closed&&!o.request?.duplicate_debit&&!['activate','obligation','obligation_release','receipt_correction','historical_receipt'].includes(o.kind)&&!o.reverses&&!o.is_reversed&&!reversed.has(o.id);
+   html+='<article class="fw-card" data-fw-operation data-fw-delta="'+esc(delta)+'" data-fw-reason="'+esc(o.reason)+'"><h3>'+esc(payroll?.payroll_advance?'Аванс за проект':historyTitle(o.reason))+'</h3><p>'+esc(new Date(o.created_at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}))+' · №'+o.revision+'</p>'+
+    (payroll?.paid_in_balance_check?row('Учтено при сверке остатка',payroll.amount):row(movement,Math.abs(delta)))+(corrected?'<details><summary>Исправление до сверки</summary>'+row('Изначально было записано',originalDelta)+'</details>':'')+availableRows(reserve)+
     (canReverse?journalBtn('Отменить с причиной','reverse',o.id):'')+'</article>';
   }
   html+=btn('Более ранние операции','history','',locked)+receiptCorrections+btn('Корректировать резерв','reserve-adjust','',locked);

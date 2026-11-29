@@ -61,6 +61,25 @@ const root=path.resolve(__dirname,'..'),U=n=>'a0000000-0000-4000-8000-'+String(n
  eq(employee(2).versions.at(-1).effective_from,tail.at(-1).effective_from,'Client deleted_at cannot backdate effective payroll');
  await db.query('delete from employees where id=$1',[U(2)]);h=await history();eq(employee(2).name,'Historical salary','Physical deletion preserves historical roster');
  eq(employee(2).versions.slice(0,2),oldVersions,'Physical deletion preserves original salary versions');
+ const migrationDir=path.join(root,'supabase/migrations');
+ await db.exec(fs.readFileSync(path.join(migrationDir,'20261101144040_project_completion_accrual.sql'),'utf8'));
+ await db.query("insert into categories(id,name,fee_percent) values($1,'Архитектура',40)",[U(40)]);
+ await db.query("insert into statuses(id,name) values($1,'В процессе'),($2,'Завершён')",[U(41),U(42)]);
+ await db.query("insert into projects(id,name,category_id,status_id,employee_id,fee_percent,price) values($1,'Isolated case',$2,$3,$4,40,120000)",[U(43),U(40),U(41),U(7)]);
+ await db.exec(fs.readFileSync(path.join(migrationDir,'20261129210000_project_payroll_history.sql'),'utf8'));
+ await db.query("update projects set status_id=$1 where id=$2",[U(42),U(43)]);
+ const completion=(await db.query('select completed_at::text at from public.projects where id=$1',[U(43)])).rows[0].at;
+ await db.query("update projects set employee_id=$1,fee_percent=25,price=130000 where id=$2",[U(8),U(43)]);
+ await db.query("update projects set notes='Without change to payroll' where id=$1",[U(43)]);
+ const versions=(await history()).project_versions.filter(v=>v.project_id===U(43));
+ eq(versions.map(v=>[v.terms.employee_id,v.terms.fee_percent,v.terms.price]),[
+  [U(7),40,120000],[U(7),40,120000],[U(8),25,130000]
+ ],'Changing the executor and price after completion appends a new version');
+ eq(Date.parse(versions[1].at),Date.parse(completion),'Closure terms use the recorded completion timestamp');
+ await db.query("update employees set role='Менеджер' where id=$1",[U(8)]);
+ eq((await history()).project_versions.at(-1).terms.employee_role,'Менеджер','Role changes only affect new terms');
+ await denied(()=>as(5,'select arhittek_security.payroll_project_history()'),'Project history denied for a different administrator');
+ await denied(()=>as(1,'select * from arhittek_security.project_payroll_versions'),'Private project versions are not directly readable');
  await db.query("update employee_sessions set expires_at=now()-interval '1 second' where employee_id=$1",[U(1)]);await denied(()=>history(),'Expired owner denied');
  await db.close();console.log(checks+' employee salary-history PostgreSQL checks passed');
 })().catch(e=>{console.error(e);process.exit(1)});

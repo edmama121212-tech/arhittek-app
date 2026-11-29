@@ -82,7 +82,7 @@ function getProjectDirectClientPaid(p){
 // (% от расходов), остальные — по calcFee (% от цены/прибыли). Раньше эти формулы
 // путались местами (калькулятор гонорара, карточка проекта, экспорт), из-за чего
 // один и тот же объект показывал разные суммы гонорара на разных экранах.
-function getProjectFee(p){
+function getProjectFee(p, roleFor){
   const withFreshExpenses = {...p, expenses: getProjectExpenses(p)};
   if(p && p.fee_base === 'm2'){
     const rows=projectRolePayoutEntries(p.id), feeAmount=rows.reduce((sum,e)=>sum+(Number(e.amount)||0),0);
@@ -90,7 +90,7 @@ function getProjectFee(p){
     return {feePercent:0,feeBase:'m2',profit:(Number(p.price)||0)-getProjectExpenses(p),feeAmount,paid:0,remaining:feeAmount,
       mainFeeAmount:forEmp(p.employee_id),coFeeAmount:forEmp(p.co_employee_id),mainPaid:0,coPaid:0,grossMainFee:feeAmount,companyExpenseShare:0};
   }
-  return isConstructionProject(p) ? calcConstrFee(withFreshExpenses) : calcFee(withFreshExpenses);
+  return isConstructionProject(p) ? calcConstrFee(withFreshExpenses) : calcFee(withFreshExpenses, roleFor);
 }
 
 // Канонические этапы по типу проекта (встроенный чек-лист).
