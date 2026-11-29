@@ -72,13 +72,21 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
  await fresh();
  await check('A late catalogue image upload never overwrites another opened card',async()=>{
   openCardEditor('card-a');document.getElementById('ce-title').value='Edited first house';
-  const original=uploadCardImages;let release;let first=true;
-  uploadCardImages=async images=>{if(first){first=false;await new Promise(r=>release=r);return ['https://example.invalid/first-house.jpg'];}return [];};
-  const pending=saveCard();while(!release)await new Promise(r=>setTimeout(r,0));
+  const photo=await new Promise(resolve=>document.createElement('canvas').toBlob(resolve,'image/png'));
+  await ceLoadImg({files:[new File([photo],'facade.png',{type:'image/png'})]},'ce-facade-preview',0,'ce-f1-name');
+  const original=uploadCardImages;let release,started;
+  const uploadStarted=new Promise(resolve=>started=resolve);
+  const uploaded='https://example.invalid/first-house.jpg';
+  uploadCardImages=async images=>{
+   if(!release){started();await new Promise(resolve=>release=resolve);return [uploaded];}
+   return [];
+  };
+  const pending=saveCard();
+  await Promise.race([uploadStarted,pending.then(()=>{throw Error('Save finished before uploading the selected photo');})]);
   closeCardEditor();openCardEditor('card-b');document.getElementById('ce-title').value='Unsaved second-house draft';
   release();await pending;uploadCardImages=original;
-  return [__db.project_cards.find(c=>c.id==='card-b').title,__db.project_cards.find(c=>c.id==='card-b').images,__db.project_cards.find(c=>c.id==='card-a').title,document.getElementById('cardEditorOverlay').style.display,document.getElementById('ce-title').value];
- },['Проект №B — Второй дом',[],'Проект №A — Edited first house','flex','Unsaved second-house draft']);
+  return [__db.project_cards.find(c=>c.id==='card-b').title,__db.project_cards.find(c=>c.id==='card-b').images,__db.project_cards.find(c=>c.id==='card-a').title,__db.project_cards.find(c=>c.id==='card-a').images,document.getElementById('cardEditorOverlay').style.display,document.getElementById('ce-title').value];
+ },['Проект №B — Второй дом',[],'Проект №A — Edited first house',['https://example.invalid/first-house.jpg'],'flex','Unsaved second-house draft']);
  await fresh();
  await check('A late invoice photo upload never updates another opened invoice',async()=>{
   openInvoiceSheet('invoice-a');document.getElementById('invSheet-desc').value='Edited material A';invSheetNewPhotoBlob=new File(['test'],'proof.jpg',{type:'image/jpeg'});

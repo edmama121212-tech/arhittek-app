@@ -41,6 +41,9 @@ try{
  for(const [key,p]of[['xlsx@','xlsx/dist/xlsx.full.min.js'],['jspdf@','jspdf/dist/jspdf.umd.min.js'],['jspdf-autotable@','jspdf-autotable/dist/jspdf.plugin.autotable.min.js']])if(u.href.includes(key))file=path.join(root,'node_modules',p);
  if(file&&fs.existsSync(file))return route.fulfill({path:file,contentType:/\.js$/.test(file)?'text/javascript':file.endsWith('.html')?'text/html':file.endsWith('.css')?'text/css':undefined});return route.fulfill({body:'',contentType:'text/javascript'});});
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ // Exercise one accounting instant across both engines. A background poll must
+ // not replace the synthetic legacy snapshots while their controls are tested.
+ await page.clock.setFixedTime(new Date());
  await page.exposeFunction('__receiptRows',async()=>(await db.query('select * from public.ledger_entries')).rows);
  await page.exposeFunction('__financeRPC',async({name,args={}})=>{try{let data;
  if(name==='get_financial_journal')data=await snapshot();
@@ -92,6 +95,7 @@ try{
  await page.locator('[data-fw="back-settings"]').click();
  eq(await page.locator('[data-finance-tool="history"]').evaluate(b=>document.activeElement===b),true);
  await page.locator('#nav-finance').click();
+ await page.evaluate(()=>ARHITTEKFinanceWorkspace.refresh());
  const priorJournal=await page.evaluate(()=>state.financialJournal);
  await page.evaluate(()=>{
    const j=state.financialJournal,balances={reserve:315800,'project:construction':472000};
