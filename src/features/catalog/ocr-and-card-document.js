@@ -187,6 +187,7 @@ function cePreview(){
   set('prev-num',num?'№ '+num:'№ —');
   set('prev-area',v('ce-area')||'—');set('prev-beds',v('ce-beds')||'—');set('prev-footprint',v('ce-footprint')||'—');
   set('prev-floors-stat',ceFloorsSelected);
+  document.getElementById('prev-album-contents').innerHTML=CatalogFloors.albumContentsHTML({album_contents:ceAlbumContents});
   const prices = document.getElementById('prev-prices');
   if(prices) prices.innerHTML = CatalogFloors.pricesHTML({total_area:v('ce-area'),price:v('ce-price')}, catalogIndividualDesignRate());
   const systemTags=['Классический','Современный','Цокольный этаж','Мансарда','Плоская кровля'];
@@ -311,6 +312,7 @@ async function saveCard(){
       thumbnails: thumbs,
       updated_at: new Date().toISOString(),
     };
+    if(importMeta||ceContentsChanged)payload.album_contents=ceAlbumContents.slice();
     // Check the entered price before any automatic calculation can mask
     // an invalid negative or malformed amount on a metadata-only edit.
     const metadataReview=metadataOnly?CatalogQuality.reviewMetadata(payload):null;
@@ -340,15 +342,16 @@ async function saveCard(){
       meta.sources={...meta.sources,plans:{...meta.sources?.plans,...screenshotPlans}};
       payload.pdf_import_meta=meta;
     }
-    let result,duplicate=false,planRefresh=null;
+    let result,duplicate=false,contentsUpdated=false,planRefresh=null;
     let savedId = cardId;
     if(cardId){
       const updatePayload=metadataOnly?{title:payload.title,tags:payload.tags,price:payload.price,updated_at:payload.updated_at}:payload;
+      if(metadataOnly && payload.album_contents)updatePayload.album_contents=payload.album_contents;
       result = await sb.from('project_cards').update(updatePayload).eq('id', cardId).select('id').maybeSingle();
     } else if(importMeta){
       payload.pdf_import_meta=importMeta;
       result=await sb.rpc('import_catalog_pdf',{p_card:payload});
-      if(result.data){savedId=result.data.id;duplicate=result.data.created===false;}
+      if(result.data){savedId=result.data.id;duplicate=result.data.created===false;contentsUpdated=result.data.contents_updated===true;}
     } else {
       payload.created_at = new Date().toISOString();
       result = await sb.from('project_cards').insert(payload).select('id').single();
@@ -364,7 +367,13 @@ async function saveCard(){
     // Синхронизация с WordPress
     let siteSyncFailed=false;
     try {
-      if(!duplicate||planRefresh?.updated)await syncCardToWordPress(planRefresh?.card||payload, savedId);
+      if(duplicate && contentsUpdated && !planRefresh?.updated){
+        const stored=await sb.from('project_cards').select('*').eq('id',savedId).single();
+        if(stored.error||!stored.data)throw stored.error||new Error('Не удалось загрузить сохранённую карточку');
+        await syncCardToWordPress(stored.data,savedId);
+      }else if(!duplicate||planRefresh?.updated){
+        await syncCardToWordPress(planRefresh?.card||payload,savedId);
+      }
     } catch(wpErr) {
       siteSyncFailed=true;
       console.warn('WordPress sync error:', wpErr.message);
@@ -375,8 +384,8 @@ async function saveCard(){
       closeCardEditor();
     }
     await loadCards();
-    showToast(planRefresh?.updated?'Планы обновлены по шаблону. Повторная карточка не создана':duplicate?'Проект уже есть в каталоге. Повторная карточка не создана':siteSyncFailed?'Карточка сохранена. Не удалось обновить сайт':cardId?'Проект обновлён':'Проект создан');
-    return {ok:true,id:savedId,duplicate,updatedPlans:!!planRefresh?.updated};
+    showToast(siteSyncFailed?'Карточка сохранена. Не удалось обновить сайт':contentsUpdated?'Состав проекта обновлён':planRefresh?.updated?'Планы обновлены по шаблону. Повторная карточка не создана':duplicate?'Проект уже есть в каталоге. Повторная карточка не создана':cardId?'Проект обновлён':'Проект создан');
+    return {ok:true,id:savedId,duplicate,contentsUpdated,updatedPlans:!!planRefresh?.updated};
   } catch(e){
     console.error('saveCard error', e);
     showToast(persisted?'Карточка сохранена. Не удалось обновить список — повторите обновление':'Ошибка сохранения: '+(e.message||e));
@@ -622,6 +631,7 @@ function buildCardHTML(card){
   const tags = CatalogFloors.tags(card).filter(Boolean).map(t=>`<div class="tag">${escapeHtml(t)}</div>`).join('');
   return `<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
+<link rel="stylesheet" href="catalog-floors.css">
 <title>Проект${number ? ' №'+escapeHtml(number) : ''} — ARHITTEK</title>
 <style>
 :root{--blue:#3D8FE0;--blue-dark:#2A72C0;--blue-light:#E8F3FC;--black:#0A0A0A;--border:#D0D0D0;--border-soft:#DCDCDC;--text-primary:#1A1A1A;--text-sub:#888;--text-label:#BBB;}
@@ -714,10 +724,9 @@ ${CatalogFloors.panels(card)}
   </div>
   <div class="tags">${tags}</div>
   <div class="divider"></div>
-  <div class="section-label-sm">Что входит и гарантии</div>
+  ${CatalogFloors.albumContentsHTML(card)}
+  <div class="section-label-sm">Дополнительно</div>
   <div class="includes-grid">
-    <div class="include-cell"><div class="include-icon">📐</div><div class="include-text">Архитектурные решения (АР)</div></div>
-    <div class="include-cell"><div class="include-icon">🎨</div><div class="include-text">3D-визуализация всех фасадов</div></div>
     <div class="include-cell"><div class="include-icon">📍</div><div class="include-text">Адаптация под ваш участок</div></div>
     <div class="include-cell"><div class="include-icon">✏️</div><div class="include-text">Возможны правки</div></div>
   </div>

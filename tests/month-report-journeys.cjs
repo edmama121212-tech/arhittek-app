@@ -12,7 +12,8 @@ const expense = (amount, more) => ({ table:'company_expenses', amount, expense_d
 const entry = (type, amount, more) => ({ table:'ledger_entries', type, amount, entry_date:day, project_id:'design-qa', ...more });
 const cases = [
   { task:'Все направления, старые проекты и непроектные поступления',
-    construction:{revenue:3500.05,expense:230},
+    construction:{revenue:3500.05,expense:230,fee_lines:[
+      {project_id:'build-qa',date:'2026-11-12',amount:3700.05},{project_id:'build-qa',date:'2026-11-15',amount:-200}]},
     rows:[entry('advance',1000),entry('client_refund',75.08),entry('income',1111.11,{project_id:'arch-qa'}),
       entry('advance',250.25,{project_id:'furniture-qa'}),entry('advance',100000,{project_id:'build-qa'}),
       entry('project_expense',8000,{project_id:'build-qa'}),entry('client_refund',83,{project_id:'build-qa'}),
@@ -26,6 +27,12 @@ const cases = [
   { task:'Длинный список оплаченных расходов прокручивается внутри карточки', longExpenses:true,
     rows:Array.from({length:18},(_,i)=>expense((i+1)*100,{expense_date:'2026-11-'+String(i+1).padStart(2,'0'),description:'Печать комплекта '+(i+1)})),
     expected:[0,17100,-17100] },
+  { task:'Одинаковые гонорары и отмена показывают все движения даже при нулевой выручке',cancelledFees:true,
+    construction:{revenue:0,expense:0,fee_lines:[{project_id:'build-qa',date:'2026-11-11',amount:50},
+      {project_id:'build-qa',date:'2026-11-11',amount:50},{project_id:'build-qa',date:'2026-11-12',amount:-100}]},
+    rows:[],expected:[0,0,0]},
+  { task:'Длинные списки поступлений и расходов работают независимо',longReceipts:true,
+    rows:Array.from({length:18},(_,i)=>[income(i+1,{description:'Аренда '+i}),expense(i+9)]).flat(),expected:[171,315,-144]},
   { task:'Направления без выручки показывают ноль',rows:[],expected:[0,0,0] },
   { task:'Офисная аренда при отсутствии продаж', rows:[expense(55000.05)], expected:[0,55000.05,-55000.05] },
   { task:'Возврат заказчику после аванса', rows:[entry('advance',39000),entry('client_refund',4000.25)], expected:[34999.75,0,34999.75] },
@@ -61,7 +68,7 @@ function seed({rows,start,mode='reconciled',active=true,day,construction,labels}
   const cash=active?75000:0,balances={reserve:cash};
   window.__journal = {version:1,active,revision:2,balances,operations:[],fingerprint:'monthly-qa',
     workspace:{version:2,active,revision:2,as_of:day,opening_mode:mode,start_date:start,
-      cash,reserve:cash,balances,company_expense_labels:labels||{},construction_month:construction||{revenue:0,expense:0},items:[],forecast:Array(91).fill({}),wallets:[
+      cash,reserve:cash,balances,company_expense_labels:labels||{},construction_month:construction||{revenue:0,expense:0,fee_lines:[]},items:[],forecast:Array(91).fill({}),wallets:[
         {id:'safe',name:'Сейф',is_default:true,balance:cash,active:true}
       ]}};
 }
@@ -106,6 +113,51 @@ async function run(browser, spec, index) {
     assert.ok(await table.locator('tbody[aria-label="Проектирование"]').count());
     assert.ok(await table.locator('tbody[aria-label="Строительство"]').count());
     if(spec.landscape)assert.equal(amounts['Ландшафтный дизайн'],spec.landscape);
+    const receipts=report.locator('[data-metric=revenue] .fw-company-receipts');
+    if(!spec.expected[0]&&!spec.cancelledFees)assert.equal(await receipts.count(),0);
+    else{
+      await receipts.getByText('Посмотреть поступления',{exact:true}).click();
+      const list=receipts.getByRole('list',{name:'Поступления за месяц'}),received=list.locator('li');
+      const values=(await received.locator('b').allTextContents()).map(parseRubles);
+      assert.equal(values.reduce((sum,value)=>sum+Math.round(value*100),0),Math.round(spec.expected[0]*100),spec.task);
+      const dates=(await received.locator('small').allTextContents()).map(meta=>meta.split(' · ')[0]);
+      assert.ok(dates.every(d=>/^\d{2}\.11\.2026$/.test(d)));
+      assert.deepEqual(dates,dates.slice().sort().reverse());
+      if(spec.breakdown){
+        assert.equal(values.length,10);
+        assert.match(await received.filter({hasText:'Гонорар строительства'}).innerText(),/12\.11\.2026 · QA build/);
+        assert.match(await received.filter({hasText:'Отмена гонорара'}).innerText(),/15\.11\.2026 · QA build/);
+        assert.match(await received.filter({hasText:'Возврат клиенту'}).innerText(),/QA design/);
+        assert.equal(values.includes(100000),false);
+      }
+      if(spec.cancelledFees)assert.deepEqual(values,[-100,50,50]);
+      if(spec.longReceipts){
+        const expenses=report.locator('.fw-company-expenses');
+        await expenses.locator('summary').click();
+        const expList=expenses.locator('ul');
+        for(const deviceWidth of [390,1280]){
+          await page.setViewportSize({width:deviceWidth,height:844});
+          await expList.evaluate(el=>el.scrollTop=75);
+          await list.focus();
+          await list.press('End');
+          await page.waitForFunction(()=>{const l=document.querySelector('.fw-company-receipts ul');return l.scrollTop>0&&l.lastElementChild.getBoundingClientRect().bottom<=l.getBoundingClientRect().bottom+1;});
+          const offsets=()=>page.evaluate(()=>['receipts','expenses'].map(key=>document.querySelector('.fw-company-'+key+' ul').scrollTop));
+          const before=await offsets();
+          await page.evaluate(async()=>{
+            __db.company_income[0].description+='.';
+            await loadAll();ARHITTEKFinanceWorkspace.render();
+          });
+          assert.deepEqual(await offsets(),before);
+          assert.equal(await list.evaluate(el=>el===document.activeElement),true);
+          await expenses.locator('summary').click();
+          assert.ok(await receipts.evaluate(el=>el.open));
+          await expenses.locator('summary').click();
+        }
+        await expenses.locator('summary').click();
+        await page.setViewportSize({width,height:844});
+      }
+      await receipts.locator('summary').click();
+    }
     if(spec.expenseBeforeOpening){
       const expensePanel=workspace.locator('.fw-company-expenses');
       await expensePanel.locator('summary').click();
@@ -184,10 +236,19 @@ async function run(browser, spec, index) {
       await rent.getByText(/208,07/).waitFor();
       await page.evaluate(()=>{state.financialDataReady=false;ARHITTEKFinanceWorkspace.render();});
       assert.equal(await table.count(),0);
+      assert.equal(await receipts.count(),0);
       assert.deepEqual(await cards.locator(':scope > strong').allTextContents(),['—','—','—']);
       assert.equal(await balance.innerText(),'—');
       await page.evaluate(()=>{state.financialDataReady=true;ARHITTEKFinanceWorkspace.render();});
       assert.equal(parseRubles(await rent.innerText()),208.07);
+      const revenueCard=report.locator('[data-metric=revenue]');
+      await page.evaluate(()=>{
+        delete state.financialJournal.workspace.construction_month.fee_lines;
+        ARHITTEKFinanceWorkspace.render();
+      });
+      assert.equal(await receipts.count(),0);
+      assert.match(await revenueCard.innerText(),/Обновите данные/);
+      assert.equal(parseRubles(await revenueCard.locator('strong').innerText()),spec.expected[0]+1.05);
     }
     const layout=await report.evaluate(element=>{
       const cards=[...element.querySelectorAll('article')], boxes=cards.map(c=>c.getBoundingClientRect());

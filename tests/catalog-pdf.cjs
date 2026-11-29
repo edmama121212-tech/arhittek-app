@@ -36,11 +36,12 @@ async function sqlTests(){
  alter table public.project_cards enable row level security;
  create policy read_cards on public.project_cards for select using(true);
  create policy owner_insert on public.project_cards for insert with check(public.has_admin_session());
- grant select,insert on public.project_cards to anon,authenticated;
+ create policy owner_update on public.project_cards for update using(public.has_admin_session()) with check(public.has_admin_session());
+ grant select,insert,update on public.project_cards to anon,authenticated;
  insert into public.project_cards(project_number,title)values('OLD','Original');`);
  const old=(await db.query('select to_jsonb(c) as row from public.project_cards c')).rows[0].row;
  const migration=fs.readFileSync(path.join(root,'supabase/catalog-pdf-import.sql'),'utf8');await db.exec(migration);await db.exec(migration);
- eq((await db.query("select to_jsonb(c)-'pdf_import_meta' as row from public.project_cards c")).rows[0].row,old,'Migration preserves catalogue');
+ eq((await db.query("select to_jsonb(c)-'pdf_import_meta'-'album_contents' as row from public.project_cards c")).rows[0].row,old,'Migration preserves catalogue');
  const card={project_number:'00157-A',title:'Test',floors:3,total_area:'400',tags:['Цокольный этаж'],images:Array(6).fill('https://images.test/image.jpg'),thumbnails:[],expl1:[],expl2:[],expl3:[],expl_basement:[],pdf_import_meta:{sha256:'a'.repeat(64),pages:7,sources:{},warnings:[],filename:'MUST NOT BE STORED'},id:'11111111-1111-1111-1111-111111111111',deleted_at:'2020-01-01'};
  const call=c=>db.query('select public.import_catalog_pdf($1::jsonb) as result',[JSON.stringify(c)]).then(r=>r.rows[0].result);
  await db.exec("set role anon;select set_config('test.owner','no',false)");
@@ -56,6 +57,15 @@ async function sqlTests(){
  await assert.rejects(call({...card,project_number:''}),/Нужен номер/);passed++;
  await assert.rejects(call({...card,floors:4}),/этажность/);passed++;
  await assert.rejects(call({...card,pdf_import_meta:{sha256:'invalid'}}),/идентификатор/);passed++;
+ const album=[{name:'Фасады',count:4},{name:'Визуализации',count:6}];
+ eq((await call({...card,album_contents:album})).contents_updated,true,'Same PDF adds the document inventory to its existing card');
+ eq((await db.query('select album_contents from public.project_cards where id=$1',[created.id])).rows[0].album_contents,album,'Counts persist');
+ eq((await call({...card,album_contents:album})).contents_updated,undefined,'Same inventory is idempotent');
+ await call({...card,pdf_import_meta:{sha256:'e'.repeat(64)},album_contents:[{name:'Разрезы',count:3}]});
+ eq((await db.query('select album_contents from public.project_cards where id=$1',[created.id])).rows[0].album_contents,album,'Different source cannot replace counts on a number collision');
+ await assert.rejects(call({...card,album_contents:[{name:'Фасады',count:-1}]}),/количество/);passed++;
+ const newAlbum=await call({...card,project_number:'002',pdf_import_meta:{sha256:'d'.repeat(64)},album_contents:album});
+ eq((await db.query('select album_contents from public.project_cards where id=$1',[newAlbum.id])).rows[0].album_contents,album,'New imports save counts with the card');
  await db.exec("reset role;update public.project_cards set deleted_at=now() where project_number='00157-A';set role anon;");
  eq((await call(card)).created,true,'Archived card does not block a new import');
  await db.exec('reset role;drop policy owner_insert on public.project_cards;set role anon;');
@@ -107,7 +117,9 @@ function coreTests(){
   for(const [key,p]of[['xlsx@','xlsx/dist/xlsx.full.min.js'],['jspdf@','jspdf/dist/jspdf.umd.min.js'],['jspdf-autotable@','jspdf-autotable/dist/jspdf.plugin.autotable.min.js']])if(u.href.includes(key))file=path.join(root,'node_modules',p);
   if(file&&legacy&&file.endsWith('index.html')){
    let html=fs.readFileSync(file,'utf8').replace('<script src="catalog-quality.js"></script>','').replace(/<button[^>]*onclick="CatalogQuality\.checkEditor\(\)"[^>]*>[^<]*<\/button>/g,'').replace(/<p id="ce-quality-status"[^>]*><\/p>/g,'');
-   const start=html.indexOf('    let qualityMeta=importMeta'),end=html.indexOf('    payload.images=await uploadCardImages',start);assert(start>0&&end>start);html=html.slice(0,start)+html.slice(end);
+   const start=html.indexOf('    let qualityMeta=importMeta'),uploadGuard=html.indexOf('    if(!metadataOnly){',start);
+   assert(start>0&&uploadGuard>start,'The legacy fixture excludes the inline publication review but preserves the upload block');
+   html=(html.slice(0,start)+html.slice(uploadGuard)).replace(/^ +if\(qualityMeta\)\{qualityMeta\.publication_quality=.*\n/m,'');
    return route.fulfill({body:html,contentType:'text/html'});
   }
   if(file&&legacy&&file.endsWith('catalog-pdf.js')){

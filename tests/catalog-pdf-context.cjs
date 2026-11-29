@@ -86,3 +86,61 @@ const site=page(2,[w('План 1-го этажа',20,20),...table({caption:'Эк
 eq(core.analyze([page(1,[w('Одноэтажный дом',20,20)]),site]).data.total_area,undefined,'A site schedule cannot become a house room schedule');
 const attic=core.analyze([page(1,[w('1-этажный дом с мансардой',20,20)]),p1(),page(3,[w('Кладочный 2 этаж',20,20)])]);
 eq([attic.data.floors,attic.data.total_area],[2,undefined],'A drawn mansard requires its own schedule; first-floor area is never advertised as the complete house');
+
+// Only the sheet titles and column geometry from the source schedules are needed.
+const sheetHeader=[w('Лист',25,60),w('Наименование',130,60),w('Примечание',720,60)];
+function schedule(n,heading,entries,columns=true){
+  return page(n,[...(heading?[w(heading,20,20)]:[]),...(columns?sheetHeader:[]),
+    ...entries.flatMap(([id,name,note],i)=>[w(id,25,90+i*20),w(name,130,90+i*20),...(note?[w(note,720,90+i*20)]:[])])]);
+}
+const asCounts=pages=>Object.fromEntries(core.albumContents(pages).map(item=>[item.name,item.count]));
+const contents='Ведомость рабочих чертежей основного комплекта - АР';
+const originalTitles=[contents,'Планировка','План мебели','Маркеровочный план','Спецификация заполнения оконных/дверных проемов',
+  'Кладочный План','Фундамент с осьями','Южный Фасад','Северный Фасад','Западный Фасад','Восточный Фасад','Разрез 1','Разрез 2',
+  'Схема укладки цокольного монолитного перекрытия','3D Вид планировки в горизонтальном разрезе','План кровли',
+  ...Array.from({length:7},(_,i)=>'Визуализация '+(i+1))];
+const originalIndex=schedule(1,contents,originalTitles.map((s,i)=>[String(i+1).padStart(2,'0'),s]));
+eq(asCounts([originalIndex]),{
+  'Ведомость чертежей':1,'Поэтажные планы':1,'Планы мебели':1,'Маркировочные планы':1,'Спецификация заполнения оконных/дверных проемов':1,
+  'Кладочные планы':1,'Планы фундаментов':1,'Фасады':4,'Разрезы':2,'Схема укладки цокольного монолитного перекрытия':1,
+  '3D-планы':1,'Планы кровли':1,'Визуализации':7
+},'Architectural drawing schedule: actual numbered sheets, including single unusual titles');
+const continuation=[
+  schedule(1,'Содержание альбома',[['01–04','Фасады в осях А–Г'],['5, 6','План мебели','2 квартиры']]),
+  schedule(2,null,[['04','Фасад в осях А–Г'],['7—9','Визуализация фасада'],['10','Фасад южный (визуализация)']],false),
+  page(3,[w('Разрез 1-1',30,30)])];
+eq(asCounts(continuation),{'Фасады':4,'Планы мебели':2,'Визуализации':4},'Ranges, overlap and continuation without a repeated heading; ignore separate drawings when an index is present');
+eq(asCounts([page(1,[w('Содержание',30,15),w('Наименование',30,45),w('Лист',600,45),
+  w('Обмерный план 1-го этажа',30,80),w('АР-1–АР-2',600,80),w('План кровли',30,110),w('АР-3',600,110)])]),
+  {'Обмерные планы':2,'Планы кровли':1},'Index with numbered references in the right column');
+eq(asCounts([page(1,[w('Оглавление',30,20),w('План кровли ........ 2',30,70),w('Продольный разрез .... 3–4',30,100)])]),
+  {'Планы кровли':1,'Разрезы':2},'Dotted leaders and numbering ranges');
+const stampItems=[w('Стадия',690,535),w('Лист',840,535),w('Листов',910,535)];
+const drawing=(n,id,caption)=>page(n,[w(caption,40,50),...stampItems,w(id,844,554),w('99',915,554),w(caption,650,620)]);
+eq(asCounts([drawing(1,'07','Западный фасад'),drawing(2,'07','Западный фасад'),drawing(3,'08','Перспектива 2')]),
+  {'Фасады':1,'Визуализации':1},'Without an index use confident captions; duplicate stamped sheets and repeated captions count once');
+eq(asCounts([page(1,[...stampItems,w('09',844,554),w('Схема укладки цокольного',645,616),w('монолитного перекрытия',650,630)])]),
+  {'Схема укладки цокольного монолитного перекрытия':1},'A printed title can wrap in the title block');
+eq(core.albumContents([page(1,[]),page(2,[w('№',25,180),w('Наименование',130,180),w('Площадь',680,180),w('1',25,210),w('Спальня',130,210),
+  w('Примечания',20,45),w('Фасад выполнить по отдельному чертежу',20,80)])]),[],'Scans, room tables and notes do not invent a contents list');
+eq(core.analyze([originalIndex]).data.album_contents,core.albumContents([originalIndex]),'Import analysis exposes the same contents as standalone extraction');
+const rightIndex=page(1,[
+  w('Общие указания',30,30),w('Лист',600,30),w('Наименование',660,30),w('Примечание',870,30),
+  w('1. Проект разработан без привязки к местности',30,52),w('1',606,52),w('Обложка',660,52),
+  w('2. Высоту пола уточнить на месте',30,70),w('2',606,70),w('2',606,70),w('Западный фасад',660,71),
+  w('3',606,90),w('План 1-го этажа с расстановкой мебели',660,90),
+  w('№',606,150),w('Наименование',660,150),w('Площадь',814,150),w('4',606,170),w('Спальня',660,170),w('16,17',814,170)
+]);
+eq(asCounts([rightIndex]),{'Обложка':1,'Фасады':1,'Планы мебели':1},'A schedule beside notes and above a room table keeps only its own rows');
+const layouts=page(1,[w('Индекс листа',100,20),w('ID макета',100,45),w('Имя макета',220,45),w('Опубликован',500,45),
+  w('AP1',114,65),w('3D',230,65),w('AP2',114,85),w('Спецификация элементов за...',220,85),
+  w('32.7.8',108,105),w('План освещения',220,105),w('32.7.9',108,125),w('План зонирования 2 этажа',220,125)]);
+eq(asCounts([layouts,drawing(2,'AP2','Спецификация элементов заполнения дверных проемов')]),{'Визуализации':1,
+  'Спецификация элементов заполнения дверных проемов':1,'Планы освещения':1,'Планы зонирования':1},'Archicad layout IDs, truncated titles, 3D and deep sub-sheet numbers');
+const olderIndex=schedule(1,'Содержание',[['01–04','Фасады'],['05–09','Общий вид'],['10–12','Разрезы']]);
+const actualViews=Array.from({length:12},(_,i)=>drawing(i+2,String(i+14),'Общий вид'));
+eq(asCounts([olderIndex,...actualViews,drawing(15,'18','Общий вид'),page(16,[])]),{'Фасады':4,'Визуализации':12,'Разрезы':3},
+  'A five-view index with twelve distinct stamped views shows twelve; repeated stamps and unreadable pages do not change other categories');
+eq(asCounts([page(1,[w('Содержание',20,20),w('1.Обший вид в 3D............3',25,50),w('3.Саверный Фасад...........5',25,70)])]),
+  {'Визуализации':1,'Фасады':1},'An outline number before a dotted title is not a sheet identifier or part of its name');
+console.log(JSON.stringify({albumAndContextTotal:passed,failed:[]}));

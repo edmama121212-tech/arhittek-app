@@ -29,6 +29,7 @@ await db.exec(fs.readFileSync('supabase/migrations/20261129125808_client_receipt
 await db.exec(fs.readFileSync('supabase/migrations/20261129145700_monthly_construction_income.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261129145701_separate_department_funds.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261129145702_calendar_month_finance.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261129145704_monthly_revenue_receipt_lines.sql','utf8'));
 await role(1);
 let j=await snapshot();const activatePayload={reason:'Isolated verified cash',confirmed:true,fingerprint:j.fingerprint,cash:100000,amortization:0,projects:[]};
 const path=require('path'),{chromium,webkit}=require('playwright'),root=path.resolve(__dirname,'..');
@@ -443,6 +444,9 @@ try{
  eq(fees(afterUndo.workspace),fees(beforeFee.workspace));eq(held(afterUndo.workspace),held(beforeFee.workspace));
  eq(afterUndo.workspace.company_cash,beforeFee.workspace.company_cash);
  eq(afterUndo.workspace.construction_month.revenue,beforeFee.workspace.construction_month.revenue);
+ const feeLines=afterUndo.workspace.construction_month.fee_lines;
+ eq(feeLines.filter(line=>line.project_id===buildId&&Math.abs(line.amount)===45.25).map(line=>line.amount),[45.25,-45.25]);
+ eq(Math.round(feeLines.reduce((sum,line)=>sum+line.amount,0)*100),Math.round(afterUndo.workspace.construction_month.revenue*100));
  // Historical settlements retain their payment month after a later mid-month cash opening.
  await db.exec('begin');
  try{
@@ -456,11 +460,14 @@ try{
    await db.exec("reset role; update arhittek_finance.settings set opening_mode='zero',zero_start_date='2020-11-14' where singleton");
    await role(1);
    const actuals=async date=>(await db.query('select arhittek_finance.monthly_construction_actuals($1) actuals',[date])).rows[0].actuals;
-   eq(await actuals('2020-10-31'),{revenue:5,expense:0});
-   eq(await actuals('2020-11-05'),{revenue:0,expense:0});
-   eq(await actuals('2020-11-06'),{revenue:12.25,expense:0});
-   eq(await actuals('2020-11-30'),{revenue:12.25,expense:0});
-   eq(await actuals('2020-12-01'),{revenue:0,expense:0});
+   const month=(revenue,paidDate)=>({revenue,expense:0,fee_lines:paidDate?[{project_id:buildId,date:paidDate,amount:revenue}]:[]});
+   eq(await actuals('2020-10-31'),month(5,'2020-10-31'));
+   eq(await actuals('2020-11-05'),month(0));
+   eq(await actuals('2020-11-06'),month(12.25,'2020-11-06'));
+   eq(await actuals('2020-11-30'),month(12.25,'2020-11-06'));
+   eq(await actuals('2020-12-01'),month(0));
+   await role(2);
+   await denied(()=>actuals('2020-11-06'),['42501']);
  }finally{await db.exec('rollback');}
  const scheduledFee=await db.query('select public.confirm_finance_workspace($1,$2,$3,$4) j',['plan',{
    label:'Гонорар по этапу',reason:'По договору с заказчиком',amount:12.55,direction:'release',

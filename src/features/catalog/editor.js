@@ -14,6 +14,8 @@ let ceStyleSelected = '';
 let ceFeatureSelected = [];
 let ceCurrentId = null;
 let cePdfImportMeta = null;
+let ceAlbumContents = [];
+let ceContentsChanged = false;
 let ceScreenshotPlans = {};
 let cardEditorGeneration = 0;
 const cardSavesInFlight = new Set();
@@ -303,6 +305,10 @@ function openCardEditor(id){
   cardEditorGeneration++;
   ceCurrentId = id || null;
   cePdfImportMeta = null;
+  ceAlbumContents = CatalogFloors.albumContents(cardsData.find(card=>card.id===id));
+  ceContentsChanged=false;
+  document.getElementById('ce-contents-import').hidden=!id;
+  document.getElementById('ce-contents-status').textContent='';
   ceScreenshotPlans = {};
   cePlanSaveBaseline = null;
   const qualityStatus=document.getElementById('ce-quality-status');if(qualityStatus){qualityStatus.hidden=true;qualityStatus.textContent='';}

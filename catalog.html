@@ -335,10 +335,9 @@ function buildCardHTML(card, idx){
     </div>
     <div class="tags">${tags}</div>
     ${catalogDisplay.catalogIncludes ? `<div class="divider"></div>
-    <div class="section-label-sm">Что входит и гарантии</div>
+    ${CatalogFloors.albumContentsHTML(card)}
+    <div class="section-label-sm">Дополнительно</div>
     <div class="includes-grid">
-      <div class="include-cell"><div class="include-icon">📐</div><div class="include-text">Архитектурные решения (АР)</div></div>
-      <div class="include-cell"><div class="include-icon">🎨</div><div class="include-text">3D-визуализация всех фасадов</div></div>
       <div class="include-cell"><div class="include-icon">📍</div><div class="include-text">Адаптация под ваш участок</div></div>
       <div class="include-cell"><div class="include-icon">✏️</div><div class="include-text">Возможны правки</div></div>
     </div>` : ''}

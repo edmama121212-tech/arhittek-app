@@ -331,6 +331,7 @@ const root = path.resolve(process.env.TEST_APP_ROOT || path.join(__dirname, '..'
     __db.projects.push({id:'reload-project',name:'Проверка обновления',category_id:'arch',status_id:'done',price:108000,advance:54000});
     const expenseDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'}).format(new Date());
     __db.company_expenses=Array.from({length:20},(_,i)=>({id:'reload-expense-'+i,description:'Печать '+i,amount:500,expense_date:expenseDay}));
+    __db.company_income=Array.from({length:20},(_,i)=>({id:'reload-receipt-'+i,category:'Аренда',amount:1000,income_date:expenseDay}));
     if(sessionStorage.getItem('holdAccess')){
       const client=supabase.createClient(), rpc=client.rpc.bind(client);
       const gate=new Promise(resolve=>window.releaseAccess=resolve);
@@ -340,6 +341,9 @@ const root = path.resolve(process.env.TEST_APP_ROOT || path.join(__dirname, '..'
   await check('Reload during a slow sign-in keeps Finance and its expanded expense list', async () => {
     await page.locator('#nav-finance').click();
     await page.locator('.fw-company-expenses summary').click();
+    await page.locator('.fw-company-receipts summary').click();
+    const receiptOffset=await page.locator('.fw-company-receipts ul').evaluate(list=>{list.scrollTop=235;return list.scrollTop;});
+    assert.ok(receiptOffset>0);
     const offset=await page.locator('.fw-company-expenses ul').evaluate(list=>{list.scrollTop=120;return list.scrollTop;});
     assert.ok(offset>0);
     await page.evaluate(() => sessionStorage.setItem('holdAccess','1'));
@@ -350,6 +354,8 @@ const root = path.resolve(process.env.TEST_APP_ROOT || path.join(__dirname, '..'
     assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('arhittek_ui_route_v1')).view),'view-finance');
     await page.evaluate(() => {sessionStorage.removeItem('holdAccess');releaseAccess();});
     await page.waitForFunction(() => document.querySelector('#view-finance.active .fw-company-expenses')?.open);
+    assert.ok(await page.locator('.fw-company-receipts').evaluate(el=>el.open));
+    assert.equal(await page.locator('.fw-company-receipts ul').evaluate(list=>list.scrollTop),receiptOffset);
     assert.equal(await page.locator('.fw-company-expenses ul').evaluate(list=>list.scrollTop),offset);
   });
   await check('Reload reopens the same project and its Money tab', async () => {

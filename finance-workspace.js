@@ -57,12 +57,23 @@ function monthActuals(s,workspace,projects){
   if(isConstructionCategory(category.id))register('construction','Строительство');
   else register('category:'+category.id,category.name);
  }
- register('construction','Строительство').cents=minor(workspace.construction_month?.revenue);
+ const constructionRevenue=minor(workspace.construction_month?.revenue);
+ register('construction','Строительство').cents=constructionRevenue;
  register('rent','Аренда помещений');
  const other=register('other','Прочие доходы');
  let expense=0;
  const expenseLines=[];
  const projectNames=new Map(projects.map(p=>[p.id,p.name]));
+ const reportedFees=workspace.construction_month?.fee_lines;
+ const feeLines=Array.isArray(reportedFees)?reportedFees:[];
+ const revenueLines=feeLines.map(fee=>({
+  date:fee.date,amount:fee.amount,project:projectNames.get(fee.project_id)||'Строительный объект',
+  name:fee.amount<0?'Отмена гонорара строительства':'Гонорар строительства'
+ }));
+ // Older snapshots may contain just the total. A partial list must never masquerade as the full breakdown.
+ const feesVerified=!workspace.construction_month || Array.isArray(reportedFees) &&
+  feeLines.reduce((sum,fee)=>sum+minor(fee.amount),0)===constructionRevenue;
+ const receiptLabels={advance:'Аванс',final_payment:'Окончательный платёж',income:'Поступление по проекту'};
  const typeLabels={salary_payment:'Зарплата',fee_payment:'Гонорар исполнителя',project_expense:'Расход проекта',payment:'Оплата'};
  for(const event of ARHITTEKCash.cashEvents(s)){
   const r=event.row,date=String(event.date).slice(0,10);
@@ -81,11 +92,15 @@ function monthActuals(s,workspace,projects){
   if(r.project_id)destination=directions.get('category:'+projectCategories.get(r.project_id));
   else if(r.category==='Аренда помещений')destination=directions.get('rent');
   (destination||other).cents+=cents;
+  const note=ARHITTEKCash.displayNote(r.description).replace(/\[(?:cash|salary|plan):[^\]]+\]/g,'').trim();
+  const name=refund?'Возврат клиенту':receiptLabels[r.type]||note||r.category||'Поступление компании';
+  revenueLines.push({name,date,amount:cents/100,project:projectNames.get(r.project_id)||''});
  }
  const rows=[...directions.entries()].map(([key,value])=>({key,...value}));
  const revenue=rows.reduce((sum,row)=>sum+row.cents,0);
  return {revenue:revenue/100,expense:expense/100,net:(revenue-expense)/100,from,
-  expenseLines,directions:rows.map(row=>({key:row.key,name:row.label,amount:row.cents/100}))};
+  expenseLines,revenueLines:feesVerified?revenueLines.sort((a,b)=>b.date.localeCompare(a.date)):null,
+  directions:rows.map(row=>({key:row.key,name:row.label,amount:row.cents/100}))};
 }
 function managementSummary(s,workspace){
  const minor=v=>Math.round(Number(v||0)*100);
@@ -158,10 +173,23 @@ function incomeByDirection(actuals){
   '<table aria-labelledby="fw-income-heading"><thead><tr><th scope="col">Направление</th><th scope="col">Доход за месяц</th></tr></thead>'+
   section('Проектирование',design)+section('Строительство',fees)+section('Другие доходы компании',general)+'</table></section>';
 }
-function expenseBreakdown(actuals,open){
- if(!actuals?.expenseLines.length)return '';
- return '<details class="fw-company-expenses" '+(open?'open':'')+'><summary>Посмотреть расходы</summary><ul tabindex="0" aria-label="Расходы за месяц">'+
-  actuals.expenseLines.map(r=>'<li><div>'+esc(r.name)+'<small>'+esc([fmtDate(r.date),r.project].filter(Boolean).join(' · '))+'</small></div><b>'+homeMoney.format(r.amount)+'</b></li>').join('')+'</ul></details>';
+function breakdown(key,lines,open){
+ if(!lines?.length)return '';
+ const receipts=key==='receipts';
+ return '<details class="fw-breakdown fw-company-'+key+'" '+(open?'open':'')+'><summary>'+
+  (receipts?'Посмотреть поступления':'Посмотреть расходы')+'</summary><ul tabindex="0" aria-label="'+
+  (receipts?'Поступления за месяц':'Расходы за месяц')+'">'+
+  lines.map(r=>'<li><div>'+esc(r.name)+'<small>'+esc([fmtDate(r.date),r.project].filter(Boolean).join(' · '))+'</small></div><b>'+homeMoney.format(r.amount)+'</b></li>').join('')+'</ul></details>';
+}
+function breakdownState(root,key){
+ const panel=root?.querySelector('.fw-company-'+key);
+ return {open:!!panel?.open,scrollTop:panel?.querySelector('ul')?.scrollTop||0};
+}
+function restoreBreakdown(root,key,saved){
+ const panel=root?.querySelector('.fw-company-'+key);
+ if(!panel)return;
+ panel.open=saved?.open===true;
+ if(panel.open&&Number.isFinite(saved.scrollTop))panel.querySelector('ul').scrollTop=saved.scrollTop;
 }
 function companyCash(workspace){
  if(!workspace)return null;
@@ -194,26 +222,27 @@ function financeHome(root, retainHeadingFocus){
   status='Уточните фактический остаток в настройках денег.';
  }
  const retry=!!(state.financialDataError||state.financialDataReady&&!verified||verified&&journal.active&&cash===null);
- const expenses=root.querySelector('.fw-company-expenses');
+ const receipts=breakdownState(root,'receipts'),expenses=breakdownState(root,'expenses');
  const html='<div class="fw-overview-title"><h1>Финансы</h1>'+
   '<div class="fw-company-balance" title="Без денег заказчиков на ремонт"><span>Баланс компании</span><strong>'+amount(cash!=null&&cash>=0?cash:null)+'</strong></div>'+
   '<p>'+esc(period)+'</p></div>'+
   '<div class="studio-money-grid fw-overview-grid">'+
-  card('revenue','Выручка','Поступления за месяц до вычета расходов')+
-  card('expense','Расход','Проектирование и общие расходы',expenseBreakdown(totals,expenses?.open))+
+  card('revenue','Выручка','Поступления за месяц до вычета расходов',totals?.revenueLines===null
+   ?'<small>Обновите данные для просмотра всех поступлений.</small>':breakdown('receipts',totals?.revenueLines,receipts.open))+
+  card('expense','Расход','Проектирование и общие расходы',breakdown('expenses',totals?.expenseLines,expenses.open))+
   card('net','Доход','Выручка за вычетом расходов')+'</div>'+
   incomeByDirection(totals)+
   (status?'<p class="fw-home-status" role="status">'+esc(status)+(retry?' '+btn('Обновить','refresh'):'')+'</p>':'')+
   (pending()?'<div class="fw-warning">Проверьте результат последней операции. '+btn('Проверить','retry')+'</div>':'');
  if(root.financeMarkup===html)return;
- const oldList=expenses?.open?expenses.querySelector('ul'):null;
- const offset=oldList?.scrollTop||0,focused=oldList===document.activeElement;
+ const active=document.activeElement;
+ const focused=active?.closest('.fw-breakdown');
+ const focusSelector=focused?(focused.classList.contains('fw-company-receipts')?'.fw-company-receipts':'.fw-company-expenses')+' '+active.localName:null;
  root.innerHTML=html;root.financeMarkup=html;
  bind(root,retainHeadingFocus);
- if(offset||focused){
-  const list=root.querySelector('.fw-company-expenses[open] ul');
-  if(list){list.scrollTop=offset;if(focused)list.focus({preventScroll:true});}
- }
+ restoreBreakdown(root,'receipts',receipts);
+ restoreBreakdown(root,'expenses',expenses);
+ if(focusSelector)root.querySelector(focusSelector)?.focus({preventScroll:true});
 }
 function render(){
  const view=$('view-finance');if(!view)return;
@@ -339,8 +368,9 @@ function render(){
  }
 }
 function routeState(){
- const list=$('financeWorkspace')?.querySelector('.fw-company-expenses[open] ul');
- return {tab,settingsLink,expensesOpen:!!list,expensesScrollTop:list?.scrollTop||0};
+ const root=$('financeWorkspace'),expenses=breakdownState(root,'expenses'),receipts=breakdownState(root,'receipts');
+ return {tab,settingsLink,expensesOpen:expenses.open,expensesScrollTop:expenses.scrollTop,
+  receiptsOpen:receipts.open,receiptsScrollTop:receipts.scrollTop};
 }
 function restoreRouteState(saved){
  if(!owner())return;
@@ -349,11 +379,9 @@ function restoreRouteState(saved){
   settingsLink=['more','history','settings','calendar','accounts','forecast'].includes(saved.settingsLink)?saved.settingsLink:null;
  }
  render();
- const expenses=$('financeWorkspace')?.querySelector('.fw-company-expenses');
- if(expenses){
-  expenses.open=saved.expensesOpen===true;
-  if(expenses.open&&Number.isFinite(saved.expensesScrollTop))expenses.querySelector('ul').scrollTop=saved.expensesScrollTop;
- }
+ const root=$('financeWorkspace');
+ restoreBreakdown(root,'expenses',{open:saved.expensesOpen,scrollTop:saved.expensesScrollTop});
+ restoreBreakdown(root,'receipts',{open:saved.receiptsOpen,scrollTop:saved.receiptsScrollTop});
 }
 function openTools(section){
  if(!owner())return;
@@ -713,13 +741,13 @@ style.textContent += `
 #financeWorkspace .studio-money-grid .fw-safe-reconcile{display:flex;align-items:center;min-height:44px;margin-top:6px;padding:4px 0;border:0;background:none;color:var(--blue);font:inherit;font-size:13px;font-weight:600;cursor:pointer}#financeWorkspace .fw-safe-reconcile:disabled{opacity:.45;cursor:default}
 
 #financeWorkspace .fw-direction-income{background:var(--card);border:1px solid var(--line);border-radius:18px;margin-top:16px;padding:clamp(16px,2.5vw,26px)}
-#financeWorkspace .fw-company-expenses summary{cursor:pointer;color:var(--blue);font-size:.86rem;padding:4px 0}
-#financeWorkspace .fw-company-expenses ul{list-style:none;margin:6px 0 0;padding:0;max-height:min(18rem,42vh);overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:thin}
-#financeWorkspace .fw-company-expenses ul:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-#financeWorkspace .fw-company-expenses li{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:9px 0;border-top:1px solid var(--line);font-size:.85rem}
-#financeWorkspace .fw-company-expenses li div{min-width:0;overflow-wrap:anywhere}
-#financeWorkspace .fw-company-expenses li small{display:block}
-#financeWorkspace .fw-company-expenses li b{font-variant-numeric:tabular-nums;white-space:nowrap}
+#financeWorkspace .fw-breakdown summary{cursor:pointer;color:var(--blue);font-size:.86rem;padding:4px 0}
+#financeWorkspace .fw-breakdown ul{list-style:none;margin:6px 0 0;padding:0;max-height:min(18rem,42vh);overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:thin}
+#financeWorkspace .fw-breakdown ul:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+#financeWorkspace .fw-breakdown li{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:9px 0;border-top:1px solid var(--line);font-size:.85rem}
+#financeWorkspace .fw-breakdown li div{min-width:0;overflow-wrap:anywhere}
+#financeWorkspace .fw-breakdown li small{display:block}
+#financeWorkspace .fw-breakdown li b{font-variant-numeric:tabular-nums;white-space:nowrap}
 #financeWorkspace .fw-direction-income .fw-income-group th{width:auto;text-align:left;padding:14px 0 4px;border-bottom:0;font-weight:650}
 #financeWorkspace .fw-direction-income h2{font-size:1.15rem;margin:0 0 12px;color:var(--text)}
 #financeWorkspace .fw-direction-income table{width:100%;border-collapse:collapse;font:inherit;table-layout:fixed}

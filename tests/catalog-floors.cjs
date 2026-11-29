@@ -87,13 +87,17 @@ const eq=(actual,expected,name)=>{assert.deepEqual(actual,expected,name);results
  eq(await page.evaluate(()=>[ceImages,document.getElementById('ce-area3').value,document.getElementById('prev-planb-img').getAttribute('src')]),[Array(6).fill(null),'',null],'New card has no stale floor image or text');
  // Internal standalone viewer uses exactly the same level data.
  const viewer=await context.newPage();viewer.on('pageerror',e=>errors.push(e.message));
- const html=await page.evaluate(card=>buildCardHTML(card),saved);await viewer.setContent(html);
+ const albumCard={...saved,album_contents:[{name:'Фасады',count:4},{name:'Визуализации',count:6}]};
+ const html=await page.evaluate(card=>buildCardHTML(card),albumCard);await viewer.setContent(html);
  eq(await viewer.locator('.tab').allTextContents(),['Фасад','Цоколь','1-й этаж','2-й этаж','3-й этаж'],'Internal viewer contains all four levels');
+ eq(await viewer.locator('.album-contents dl').innerText().then(value=>value.split(/\s*\n\s*/)),['Фасады','4 шт.','Визуализации','6 шт.'],'Staff viewer shows the counted sheets');
  await viewer.locator('.tab').getByText('3-й этаж',{exact:true}).click();
  eq(await viewer.locator('#floor3 .plan-img').getAttribute('src'),saved.images[4],'Internal third-floor tab uses third-floor plan');
  // Public catalog keeps each card's tabs independent, including filtered results.
  const catalog=await context.newPage();catalog.on('pageerror',e=>errors.push(e.message));await catalog.goto('https://app.test/catalog.html');
- await catalog.evaluate(card=>{allCards=[card,{...card,id:'other',floors:1,tags:[]}];renderFeed()},saved);
+ await catalog.evaluate(card=>{allCards=[card,{...card,id:'other',floors:1,tags:[],album_contents:null}];renderFeed()},albumCard);
+ eq(await catalog.locator('.album-contents dd').allTextContents(),['4 шт.','6 шт.'],'Shared catalogue displays the recorded quantities only');
+ eq(await catalog.locator('.card').nth(1).locator('.album-contents').count(),0,'A card without a verified album has no invented contents');
  await catalog.locator('.card').first().locator('.tab').getByText('Цоколь',{exact:true}).click();
  eq(await catalog.locator('#basement_0 .expl-name').textContent(),'Кладовая','Public basement tab renders its own table');
  eq(await catalog.locator('.card').nth(1).locator('.tab.active').textContent(),'Фасад','Public tab changes affect only the chosen card');

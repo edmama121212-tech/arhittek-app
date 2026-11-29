@@ -29,3 +29,10 @@
   #cardEditorOverlay>div>div:first-child>div:last-child{position:sticky;bottom:0;z-index:2}
   #cardEditorOverlay>div>div:nth-child(2){overflow:visible!important;padding:20px 12px!important}
 }
+
+.album-contents{margin:14px 0;color:#192b3f}
+.album-contents h3{margin:0 0 8px;font:700 14px/1.35 -apple-system,system-ui,sans-serif}
+.album-contents dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:0 16px;margin:0}
+.album-contents dl>div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #d2d8de;font-size:12px;line-height:1.4}
+.album-contents dt{overflow-wrap:anywhere}
+.album-contents dd{margin:0;white-space:nowrap;font-weight:650;font-variant-numeric:tabular-nums}

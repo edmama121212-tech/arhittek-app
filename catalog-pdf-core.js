@@ -138,8 +138,194 @@
     }
   }
   const signature=t=>t.rows.map(r=>clean(r.name).toLowerCase()+':'+r.area).join('|');
+  // Catalogue composition counts printed sheets. A range or a repeated index
+  // is a set of sheet identifiers, never a count of words or drawing views.
+  const contentsHeading=/^(?:(?:продолжение|окончание)\s+)?(?:ведомость\s+(?:рабочих\s+чертежей|графических\s+(?:листов|материалов)|чертежей|листов(?:\s+проекта)?)|состав\s+(?:альбома|проекта|комплекта)|содержание(?:\s+(?:альбома|проекта|комплекта))?|оглавление|индекс\s+лист[а-яё]*)(?:\s|$|[.:(-])/iu;
+  const sheetId='(?:(?:[А-ЯЁA-Z]{1,5})[- .]?)?\\d{1,3}(?:[.]\\d{1,3}){0,4}';
+  const sheetSpan=sheetId+'(?:\\s*[-–—…]\\s*'+sheetId+')?';
+  const singleSheet=new RegExp('^'+sheetId+'$','iu');
+  const sheetList=sheetSpan+'(?:\\s*[,;]\\s*'+sheetSpan+')*';
+  const indexFirst=new RegExp('^(?:лист(?:ы)?\\.?\\s+)?('+sheetList+')(?:[.)]?(?:\\s+|\\s*[|]\\s*)|[.]{2,})[.·\\s]*(.+)$','iu');
+  const indexLast=new RegExp('^(.+?)(?:[.·…]{2,}\\s*|\\s+(?:[|]\\s*)?)('+sheetList+')$','iu');
+  function sheetIds(text){
+    const ids=[];
+    for(const part of text.split(/[,;]/)){
+      const match=part.trim().match(/^(?:([а-яёa-z]{1,5})[- .]?)?(\d{1,3}(?:\.\d{1,3}){0,4})(?:\s*[-–—…]\s*(?:([а-яёa-z]{1,5})[- .]?)?(\d{1,3}(?:\.\d{1,3}){0,4}))?$/iu);
+      if(!match)return [];
+      const [,prefix='',start,endPrefix,end]=match;
+      if(!end){ids.push(prefix.toUpperCase()+start.split('.').map(n=>String(Number(n))).join('.'));continue;}
+      if((endPrefix&&endPrefix.toUpperCase()!==prefix.toUpperCase())||start.includes('.')||end.includes('.')||Number(end)<Number(start))return [];
+      for(let i=Number(start);i<=Number(end);i++)ids.push(prefix.toUpperCase()+i);
+    }
+    return ids;
+  }
+  const albumGroups=[
+    [/^(?:3\s*[dд][- ]*(?:вид\s+)?(?:план|разрез)|(?:планировка|план)\s+(?:в\s+)?3\s*[dд])/iu,'3D-планы'],
+    [/^(?:визуализац|перспектив|экстерьер|аксонометр|(?:3\s*[dд]|тр[её]хмерн[а-яё]*)[- ]*(?:вид|фасад|визуализац|изображен|модел|акс[ои]нометр)|(?:об[шщ]ий|видовой)\s+вид|вид\s+(?:дома|здания|с\s+(?:север|юг|юж|вост|запад)|в\s+перспективе)|(?:[а-яё-]+\s+)?фасад[^;]{0,80}(?:визуализац|перспектив|3\s*[dд]))/iu,'Визуализации'],
+    [/^(?:(?:с[ае]верн|южн|западн|восточн|главн|дворов|боков|уличн|торцев|передн|задн)[а-яё-]*\s+)?фасад/iu,'Фасады'],
+    [/^(?:архитектурн[а-яё]*\s+|поперечн[а-яё]*\s+|продольн[а-яё]*\s+)?разрез/iu,'Разрезы'],
+    [/^(?:обмерн[а-яё]*\s+(?:план|[1-9]([ -]*(?:й|ый|го))?\s*этаж)|план\s+обмер)/iu,'Обмерные планы'],
+    [/^(?:меблировк|(?:расстановк[а-яё]*|привязка)\s+мебел|план\s+[^;]{0,55}мебел)/iu,'Планы мебели'],
+    [/^(?:марки?еровочн[а-яё]*\s+план|маркировочн[а-яё]*\s+план|план\s+марки?ров)/iu,'Маркировочные планы'],
+    [/^(?:кладочн[а-яё]*\s+план|план\s+клад)/iu,'Кладочные планы'],
+    [/^(?:план\s+(?:плоской\s+|скатной\s+)?(?:кровл[ия]|крыши)|(?:кровля|крыша)(?:\s*\(|$))/iu,'Планы кровли'],
+    [/^(?:генплан|генеральный\s+план|схема\s+генерального\s+плана)/iu,'Генеральные планы'],
+    [/^(?:план\s+(?:фундамент|расположения\s+фундамент)|фундамент(?:ы|а)?(?:\s+(?:с|без|разбивочн)|$)|схема\s+фундамента)/iu,'Планы фундаментов'],
+    [/^(?:разбивочн[а-яё]*\s+план|план\s+разбивки)/iu,'Разбивочные планы'],
+    [/^план\s+зонирования/iu,'Планы зонирования'],
+    [/^(?:монтажн[а-яё]*\s+план|план\s+монтажа)/iu,'Монтажные планы'],
+    [/^(?:демонтажн[а-яё]*\s+план|план\s+демонтажа)/iu,'Демонтажные планы'],
+    [/^план\s+(?:напольных\s+покрытий|полов)/iu,'Планы полов'],
+    [/^план\s+потолк/iu,'Планы потолков'],
+    [/^план\s+(?:расположения\s+)?(?:светильник|освещени)/iu,'Планы освещения'],
+    [/^план\s+(?:расположения\s+)?(?:розеток|электрооборудован)/iu,'Планы электрики'],
+    [/^план\s+(?:перекрыти|раскладки\s+плит\s+перекрытия)/iu,'Планы перекрытий'],
+    [/^(?:стропильн[а-яё]*\s+план|план\s+стропил)/iu,'Стропильные планы'],
+    [/^(?:планировк|планировочн[а-яё]*\s+решени|планы?\s+(?:на\s+отм|[\dIVХ-]+|перв|втор|трет|помещен|этаж|мансард|цокол|подвал)|поэтажн[а-яё]*\s+план)/iu,'Поэтажные планы'],
+  ];
+  function albumName(text,allowOther){
+    const title=clean(text).replace(/([а-яё])\/\s+(?=[а-яё])/giu,'$1/').replace(/[.·… ]+$/gu,'').replace(/\s+М\s*[1:]\s*[:\d]+\s*$/iu,'').trim();
+    if(/^3\s*[dд]$/iu.test(title))return 'Визуализации';
+    if(!/[а-яёa-z]{2}/iu.test(title)||title.length>150||/^(?:примечани|наименование|обозначение|лист(?:ов|ы)?$|стади[яи]|изм\.|подп\.|GSPublisher|формат\s+[АA]\d|смотри|см\.)/iu.test(title))return null;
+    if(!allowOther&&/(?:\sсм\.|смотри|выполн(?:ить|ен)|следует|предусмотр|применить|рекомендуется)/iu.test(title))return null;
+    if(contentsHeading.test(title))return 'Ведомость чертежей';
+    for(const [pattern,name] of albumGroups)if(pattern.test(title))return name;
+    if(!allowOther&&!/^(?:спецификаци[яи]|ведомость|экспликация|пояснительная записка|общие данные|схема|план|узлы|детали|титульный лист)(?:\s|$)/iu.test(title))return null;
+    // These are named rows from the index, or independently identified sheet titles.
+    return title.charAt(0).toLocaleUpperCase('ru')+title.slice(1);
+  }
+  function indexRows(page,previous){
+    const lines=page.lines||[];
+    const heading=lines.find(line=>line.cy<page.height*.65&&contentsHeading.test(line.text));
+    const header=lines.find(line=>/(?:^|\s)(?:наименование|название|имя макета)(?:\s|$)/iu.test(line.text)&&
+      (/(?:^|\s)(?:лист(?:а|ы|ов)?|страниц[а-яё]*|ID макета)(?:\s|$)/iu.test(line.text)||heading&&/№/u.test(line.text))&&
+      !/площадь|стадия|подпись/iu.test(line.text));
+    if(!heading&&!header&&!previous)return null;
+    let grid=previous?.grid;
+    if(header){
+      const cells=[...header.items,...(page.phrases||[]).filter(p=>Math.abs(p.cy-header.cy)<header.h*.5)];
+      const index=cells.find(w=>/^(?:лист(?:а|ы)?|№ листа|страница|ID(?: макета)?|№)$/iu.test(w.text));
+      const name=cells.find(w=>/^(?:наименование|название|имя)(?:\s|$)/iu.test(w.text));
+      const note=cells.find(w=>/^(?:примечание|опубликован|замечание)/iu.test(w.text));
+      if(index&&name&&index!==name){
+        const first=index.cx<name.cx;
+        grid={x:index.cx,tolerance:Math.max(12,Math.min(header.h*2.8,Math.abs(index.cx-name.cx)*.44)),first,
+          left:first?index.x0-header.h*3:Math.min(0,name.x0-header.h*3),right:note?.x0??(first?page.width:index.x1+header.h*3)};
+      }
+    }
+    const entries=[],start=header?.cy??heading?.cy??-Infinity;
+    const words=(page.items||[]).filter(w=>!w.vertical&&w.cy>start&&(!grid||w.cx>=grid.left&&w.cx<grid.right));
+    // Rebuild just the schedule's lines: adjacent general notes often sit on
+    // different baselines and must not determine what belongs in a sheet row.
+    const body=grid?rows(words):lines.filter(l=>l.cy>start);
+    for(const line of body){
+      if(/изм\..*лист.*(?:док|подп)|стадия\s+лист\s+листов|наименование.*площадь/iu.test(line.text))break;
+      const row=[];
+      for(const w of line.items){
+        const last=row.at(-1);
+        if(last&&last.text===w.text&&Math.abs(w.x0-last.x0)<1&&Math.abs(w.cy-last.cy)<line.h*.45)continue;
+        if(grid&&last&&Math.abs(last.cx-grid.x)<grid.tolerance&&/^\d+$/u.test(last.text)&&/^\d+$/u.test(w.text)&&
+          w.x0>=last.x1-1&&w.x0-last.x1<line.h*.24){
+          row[row.length-1]={...last,text:last.text+w.text,x1:w.x1,cx:(last.x0+w.x1)/2};
+        }else row.push(w);
+      }
+      if(!row.length)continue;
+      const text=clean(row.map(w=>w.text).join(' '));
+      const left=text.match(indexFirst),right=text.match(indexLast);
+      const atEnd=right&&(grid?!grid.first:/[.·…]{2,}\s*\d/iu.test(text)||!left);
+      const ref=atEnd?right[2]:left?.[1];
+      const title=(atEnd?right[1]:left?.[2])?.replace(/^\d{1,3}[.)]\s*(?=[а-яёa-z])/iu,'');
+      if(!ref||!title){
+        const prior=entries.at(-1);
+        if(prior&&/^[а-яё]/u.test(text)&&line.cy-prior.cy<line.h*1.8&&Math.abs(row[0].x0-prior.titleX)<line.h*2){
+          const extended=clean(prior.title+' '+text),name=albumName(extended,true);
+          if(name){prior.title=extended;prior.name=name;prior.cy=line.cy;}
+        }
+        continue;
+      }
+      const idWord=atEnd?row.at(-1):row[0];
+      if(grid&&(grid.x<idWord.x0-grid.tolerance||grid.x>idWord.x1+grid.tolerance))continue;
+      const name=albumName(title,true),ids=sheetIds(ref);
+      if(name&&ids.length){
+        const titleWord=atEnd?row[0]:row.find(w=>title.startsWith(w.text));
+        entries.push({ids,name,x:idWord.cx,title,titleX:titleWord?.x0,cy:line.cy});
+      }
+    }
+    if(!entries.length)return heading||header?{entries:[],grid,lane:null}:null;
+    const lane=entries[0].x;
+    if(!header&&!heading){
+      if(previous.lane==null||entries.some(row=>Math.abs(row.x-previous.lane)>Math.max(18,page.width*.04))||
+         !entries.some(row=>albumName(row.title,false)))return null;
+      const last=previous.entries.at(-1)?.ids.at(-1),first=entries[0].ids[0];
+      const follows=last&&/^\d+$/u.test(last)&&Number(first)===Number(last)+1;
+      const repeated=previous.entries.some(row=>row.name===entries[0].name&&row.ids.includes(first));
+      if(!follows&&!repeated)return null;
+    }
+    return {entries,grid,lane};
+  }
+  function sheetCaption(page){
+    const phrases=page.phrases||[],words=page.items||[];
+    // The change log also has a «Лист» column. Only the sheet-number block
+    // labelled «Лист / Листов» identifies an actual sheet.
+    const totals=words.filter(w=>/^листов$/iu.test(w.text)&&w.cx>page.width*.55&&w.cy>page.height*.6);
+    const header=words.filter(w=>/^лист$/iu.test(w.text)&&totals.some(t=>t.cx>w.cx&&t.cx-w.cx<page.width*.16&&Math.abs(t.cy-w.cy)<w.h))
+      .sort((a,b)=>b.cx-a.cx)[0];
+    const stampNumber=header&&words.filter(w=>w.cy>header.cy&&w.cy<header.cy+header.h*5&&
+      Math.abs(w.cx-header.cx)<header.h*1.8&&singleSheet.test(w.text)).sort((a,b)=>a.cy-b.cy)[0];
+    const inStamp=w=>header&&w.cy>header.cy&&w.cx>page.width*.48&&w.cx<header.cx;
+    const candidates=phrases.filter(w=>inStamp(w)||w.cy<page.height*.32)
+      .map(w=>({...w,name:albumName(w.text,false)})).filter(w=>w.name);
+    candidates.sort((a,b)=>Number(!!inStamp(b))-Number(!!inStamp(a))||b.h-a.h||a.cy-b.cy);
+    if(!candidates.length)return null;
+    const best=candidates[0];
+    let title=best.text,lastY=best.cy;
+    for(const part of phrases.filter(p=>inStamp(best)&&inStamp(p)&&p.cy>best.cy).sort((a,b)=>a.cy-b.cy)){
+      if(part.cy-lastY>best.h*1.8)break;
+      if(Math.abs(part.cx-best.cx)<best.h*2&&Math.abs(part.h-best.h)<best.h*.2&&/^[а-яё]/u.test(part.text)){
+        title+=' '+part.text;lastY=part.cy;
+      }
+    }
+    return {name:albumName(title,false)||best.name,title,stamped:!!inStamp(best),id:stampNumber?sheetIds(stampNumber.text)[0]:null};
+  }
+  function albumContents(pages){
+    const indexed=new Map(),physical=[],seenSheets=new Set(),groups=new Map();
+    function add(name){
+      const key=name.toLocaleLowerCase('ru'),item=groups.get(key);
+      if(item)item.count++;else groups.set(key,{name,count:1});
+    }
+    let previous=null,sawIndex=false;
+    for(const page of pages){
+      previous=indexRows(page,previous);
+      if(previous){
+        sawIndex=true;
+        for(const row of previous.entries)for(const id of row.ids)if(!indexed.has(id))indexed.set(id,row);
+        continue;
+      }
+      const sheet=sheetCaption(page);
+      if(!sheet||sheet.id&&seenSheets.has(sheet.id))continue;
+      if(sheet.id)seenSheets.add(sheet.id);
+      physical.push(sheet);
+    }
+    if(!sawIndex){for(const sheet of physical)add(sheet.name);return [...groups.values()];}
+    const printed=new Map();
+    for(const sheet of physical){
+      if(!sheet.stamped||!sheet.id)continue;
+      const entry=indexed.get(sheet.id);
+      if(entry&&/[.…]{2,}$/u.test(entry.title)&&sheet.title.toLocaleLowerCase('ru').startsWith(entry.name.toLocaleLowerCase('ru'))){
+        indexed.set(sheet.id,{name:sheet.name,title:sheet.title});
+      }
+      const key=sheet.name.toLocaleLowerCase('ru');
+      printed.set(key,(printed.get(key)||0)+1);
+    }
+    for(const row of indexed.values())add(row.name);
+    // Some exports retain an old index after sheets are inserted. Only a
+    // labelled and numbered sheet can increase an existing category's count.
+    // Count the two independent inventories once, and never lose image-only sheets.
+    for(const [key,group] of groups)group.count=Math.max(group.count,printed.get(key)||0);
+    return [...groups.values()];
+  }
   function analyze(pages){
-    const warnings=[],blocking=[],sources={},data={tags:[]},levels={},plans=[];
+    const warnings=[],blocking=[],sources={},data={tags:[],album_contents:albumContents(pages)},levels={},plans=[];
     const strong=[],weak=[],counts=[];
     for(const p of pages){
       for(const line of p.lines){
@@ -238,6 +424,6 @@
     if(pages.some(p=>p.ocr))warnings.push('Часть данных распознана со скана');
     return {data,levels,sources,warnings,blocking:[...new Set(blocking)],pages:pages.length};
   }
-  root.CatalogPdfCore=Object.freeze({folderNumber,repairText,pageFromItems,tables,analyze,floorIn,area,number,planInfos});
+  root.CatalogPdfCore=Object.freeze({folderNumber,repairText,pageFromItems,tables,analyze,albumContents,floorIn,area,number,planInfos});
   if(typeof module!=='undefined')module.exports=root.CatalogPdfCore;
 })(typeof window!=='undefined'?window:globalThis);

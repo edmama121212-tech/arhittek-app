@@ -177,6 +177,7 @@
         if(mostlyScanned||p.page>1&&p.page<lastText)pages[i]=await ocrPage(doc,p,job);
       }
       let result=CatalogPdfCore.analyze(pages);check(job);
+      if(options.contentsOnly)return {data:result.data,sha256};
       const quality=r=>Object.values(r.levels).filter(l=>l.table?.verified).length*1000-r.blocking.length;
       // Native PDF text can be incomplete even on an otherwise textual sheet.
       // Re-read only failed/missing floor tables, never every page of the album.
@@ -297,6 +298,7 @@
     CatalogQuality.protectSave();
     if(typeof ceScreenshotPlans!=='undefined')ceScreenshotPlans={};
     const d=result.data;
+    if(typeof ceAlbumContents!=='undefined')ceAlbumContents=CatalogFloors.albumContents(d);
     const fields={project_number:'ce-num',title:'ce-title',total_area:'ce-area',footprint:'ce-footprint',beds:'ce-beds',baths:'ce-baths'};
     for(const [key,id]of Object.entries(fields))setVal(id,d[key]??'');
     selectFloors(d.floors||1);ceFeatureSelected=[];
@@ -310,6 +312,28 @@
     previews.forEach((id,i)=>{const el=document.getElementById(id);if(el&&ceImages[i]){el.src=ceImages[i];el.style.display='block';}});
     cePdfImportMeta={sha256:result.sha256,pages:result.pages,version:1,sources:result.sources,warnings:result.warnings};
     ceAutoPrice();markCardEditorDirty();cePreview();
+  }
+  async function readContentsForCard(input){
+    const file=input.files?.[0];input.value='';
+    if(!file||active||!canEditCards())return;
+    const card=cardsData.find(c=>c.id===ceCurrentId);
+    if(!card)return;
+    const generation=cardEditorGeneration,actor=session?.token,report=document.getElementById('ce-contents-status');
+    const job={cancelled:false,onProgress:text=>{report.textContent=text;},shouldStop:()=>generation!==cardEditorGeneration||session?.token!==actor||!canEditCards()};
+    active=job;
+    try{
+      const result=await read(file,{job,contentsOnly:true});check(job);
+      const knownHash=card.pdf_import_meta?.sha256,printed=String(result.data.project_number||'').trim().toLowerCase();
+      if(knownHash?knownHash!==result.sha256:printed && printed!==String(card.project_number).trim().toLowerCase()){
+        throw Error('Альбом не совпадает с этой карточкой. Выберите исходный PDF проекта.');
+      }
+      const rows=CatalogFloors.albumContents(result.data);
+      if(!rows.length)throw Error('Не удалось распознать состав проекта в этом PDF.');
+      ceAlbumContents=rows;ceContentsChanged=true;markCardEditorDirty();cePreview();
+      report.textContent='Состав из «'+file.name+'» показан в карточке №'+card.project_number+'. Проверьте список и нажмите «Сохранить проект».';
+    }catch(error){
+      if(generation===cardEditorGeneration)report.textContent=error.message||'Не удалось прочитать альбом';
+    }finally{if(active===job)active=null;}
   }
   async function start(input){
     const file=input?.files?.[0];if(input)input.value='';return startFile(file);
@@ -368,5 +392,5 @@
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installDrop,{once:true});else installDrop();
   function reset(){cancel();status('Загрузите альбом — приложение заполнит черновик. Сохранение только по кнопке «Сохранить проект».',null);const block=document.getElementById('ce-pdf-import');if(block)block.hidden=!!ceCurrentId;}
-  root.CatalogPdfImport=Object.freeze({draftOnly:true,read,start,startFile,cancel,reset,busyReading:()=>!!active&&!active.saving,apply,pdfItems,exportImage,readTextContent,imageRegions,photo});
+  root.CatalogPdfImport=Object.freeze({draftOnly:true,read,readContentsForCard,start,startFile,cancel,reset,busyReading:()=>!!active&&!active.saving,apply,pdfItems,exportImage,readTextContent,imageRegions,photo});
 })(window);

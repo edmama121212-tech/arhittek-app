@@ -8,6 +8,17 @@
     {key:'floor3', suffix:'3', label:'3-й этаж', title:'3-й этаж', area:'floor3_area', rooms:'expl3', image:4, number:3}
   ].map(Object.freeze));
   const esc = value=>String(value??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+  function albumContents(card){
+    if(!Array.isArray(card?.album_contents))return [];
+    return card.album_contents.filter(row=>typeof row?.name==='string' && row.name.trim() && Number.isSafeInteger(row.count) && row.count>0);
+  }
+  function albumContentsHTML(card){
+    const entries=albumContents(card);
+    if(!entries.length)return '';
+    return '<section class="album-contents"><h3>Состав проекта</h3><dl>'+entries.map(row=>
+      '<div><dt>'+esc(row.name)+'</dt><dd>'+row.count+' шт.</dd></div>'
+    ).join('')+'</dl></section>';
+  }
   const tags = card=>Array.isArray(card.tags)?card.tags:String(card.tags||'').split(',').map(t=>t.trim());
   const enabled = (floor,card)=>floor.key==='basement'?tags(card).includes('Цокольный этаж'):Number(card.floors||1)>=floor.number;
   const active = card=>definitions.filter(floor=>enabled(floor,card));
@@ -146,5 +157,5 @@
         Number(right.slice(0,-2))-Number(left.slice(0,-2)) || String(a.id).localeCompare(String(b.id));
     };
   }
-  root.CatalogFloors = Object.freeze({compareCards,definitions,tags,enabled,active,slots,label,rate,setRates,getRates,autoPrice,price,priceText,individualPriceText,pricesHTML,rows,normalizeRooms,calculateAreas,defaultTitle,areaNumber,tabs,panels,editor,previewTabs,previewPanels});
+  root.CatalogFloors = Object.freeze({albumContents,albumContentsHTML,compareCards,definitions,tags,enabled,active,slots,label,rate,setRates,getRates,autoPrice,price,priceText,individualPriceText,pricesHTML,rows,normalizeRooms,calculateAreas,defaultTitle,areaNumber,tabs,panels,editor,previewTabs,previewPanels});
 })(typeof window!=='undefined'?window:globalThis);
