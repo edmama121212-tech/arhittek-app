@@ -329,7 +329,8 @@ const root = path.resolve(process.env.TEST_APP_ROOT || path.join(__dirname, '..'
   await context.close();
   ({page, context} = await createPage(false, `
     __db.projects.push({id:'reload-project',name:'Проверка обновления',category_id:'arch',status_id:'done',price:108000,advance:54000});
-    __db.company_expenses=[{id:'reload-expense',description:'Печать',amount:500,expense_date:new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'}).format(new Date())}];
+    const expenseDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'}).format(new Date());
+    __db.company_expenses=Array.from({length:20},(_,i)=>({id:'reload-expense-'+i,description:'Печать '+i,amount:500,expense_date:expenseDay}));
     if(sessionStorage.getItem('holdAccess')){
       const client=supabase.createClient(), rpc=client.rpc.bind(client);
       const gate=new Promise(resolve=>window.releaseAccess=resolve);
@@ -339,6 +340,8 @@ const root = path.resolve(process.env.TEST_APP_ROOT || path.join(__dirname, '..'
   await check('Reload during a slow sign-in keeps Finance and its expanded expense list', async () => {
     await page.locator('#nav-finance').click();
     await page.locator('.fw-company-expenses summary').click();
+    const offset=await page.locator('.fw-company-expenses ul').evaluate(list=>{list.scrollTop=120;return list.scrollTop;});
+    assert.ok(offset>0);
     await page.evaluate(() => sessionStorage.setItem('holdAccess','1'));
     await page.clock.install();
     await page.reload();
@@ -347,6 +350,7 @@ const root = path.resolve(process.env.TEST_APP_ROOT || path.join(__dirname, '..'
     assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('arhittek_ui_route_v1')).view),'view-finance');
     await page.evaluate(() => {sessionStorage.removeItem('holdAccess');releaseAccess();});
     await page.waitForFunction(() => document.querySelector('#view-finance.active .fw-company-expenses')?.open);
+    assert.equal(await page.locator('.fw-company-expenses ul').evaluate(list=>list.scrollTop),offset);
   });
   await check('Reload reopens the same project and its Money tab', async () => {
     await page.locator('.nav-btn[data-view="view-projects"]').click();

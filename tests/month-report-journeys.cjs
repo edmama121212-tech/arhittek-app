@@ -23,6 +23,9 @@ const cases = [
       'Дизайн мебели':250.25,'Полученный гонорар':3500.05,'Аренда помещений':207.02,'Прочие доходы':22.15}},
   { task:'Платёж долга компании виден в расходах, накладная объекта остаётся в строительстве',labels:{'qa-0':'Возврат долгов'},
     rows:[expense(400000,{description:'Платёж по календарю'}),entry('project_expense',8000,{project_id:'build-qa'})],expected:[0,400000,-400000]},
+  { task:'Длинный список оплаченных расходов прокручивается внутри карточки', longExpenses:true,
+    rows:Array.from({length:18},(_,i)=>expense((i+1)*100,{expense_date:'2026-11-'+String(i+1).padStart(2,'0'),description:'Печать комплекта '+(i+1)})),
+    expected:[0,17100,-17100] },
   { task:'Направления без выручки показывают ноль',rows:[],expected:[0,0,0] },
   { task:'Офисная аренда при отсутствии продаж', rows:[expense(55000.05)], expected:[0,55000.05,-55000.05] },
   { task:'Возврат заказчику после аванса', rows:[entry('advance',39000),entry('client_refund',4000.25)], expected:[34999.75,0,34999.75] },
@@ -91,11 +94,10 @@ async function run(browser, spec, index) {
     if(spec.active===false)assert.match(await workspace.getByRole('status').innerText(),/Учёт остатка начнётся/);
     const report=workspace.locator('.fw-overview-grid');
     const cards=report.locator('article[data-metric]');
-    assert.deepEqual(await cards.evaluateAll(items=>items.map(el=>el.dataset.metric)),['net','expense','revenue']);
-    assert.deepEqual(await cards.locator(':scope > span').allTextContents(),['Чистый доход','Расходы','Выручка']);
+    assert.deepEqual(await cards.evaluateAll(items=>items.map(el=>el.dataset.metric)),['revenue','expense','net']);
+    assert.deepEqual(await cards.locator(':scope > span').allTextContents(),['Выручка','Расход','Доход']);
     const actual=(await cards.locator(':scope > strong').allTextContents()).map(parseRubles);
-    const [revenue,expense,net]=spec.expected;
-    assert.deepEqual(actual,[net,expense,revenue],spec.task);
+    assert.deepEqual(actual,spec.expected,spec.task);
     const table=workspace.getByRole('table',{name:'Доходы по направлениям'});
     const lines=await table.locator('tr[data-direction-row]').evaluateAll(trs=>trs.map(tr=>[tr.cells[0].textContent,tr.cells[1].textContent]));
     const amounts=Object.fromEntries(lines.map(([name,value])=>[name,parseRubles(value)]));
@@ -118,11 +120,59 @@ async function run(browser, spec, index) {
       assert.match(await expensePanel.innerText(),/Возврат долгов/);
       assert.equal(await expensePanel.locator('li').count(),1);
       assert.equal(parseRubles(await expensePanel.locator('b').innerText()),400000);
+      assert.ok(await expensePanel.locator('ul').evaluate(list=>list.clientHeight>0 && list.scrollHeight<=list.clientHeight+1));
       await expensePanel.locator('summary').click();
+    }
+    if(spec.longExpenses){
+      const expenseCard=report.locator('[data-metric=expense]'),panel=expenseCard.locator('details.fw-company-expenses');
+      const list=panel.locator(':scope > ul');
+      for(const viewportWidth of [390,1280]){
+        await page.setViewportSize({width:viewportWidth,height:844});
+        await panel.locator('summary').click();
+        assert.equal(await list.getAttribute('tabindex'),'0');
+        assert.ok((await list.getAttribute('aria-label'))?.trim());
+        assert.equal(await list.locator('li').count(),spec.rows.length);
+        assert.match(await list.locator('li').last().innerText(),/Печать комплекта 1\D/);
+        await list.focus();
+        assert.ok(await list.evaluate(el=>document.activeElement===el && el.scrollHeight>el.clientHeight));
+        await list.press('Home');
+        await page.waitForFunction(()=>document.querySelector('.fw-company-expenses[open] > ul')?.scrollTop===0);
+        assert.ok(await list.evaluate(el=>el.lastElementChild.getBoundingClientRect().top>=el.getBoundingClientRect().bottom));
+        const positions=()=>expenseCard.evaluate(card=>[
+          window.scrollY,card.querySelector('span').getBoundingClientRect().top,
+          card.querySelector('strong').getBoundingClientRect().top,card.querySelector('summary').getBoundingClientRect().top
+        ]);
+        const before=await positions();
+        await list.press('End');
+        await page.waitForFunction(()=>{
+          const list=document.querySelector('.fw-company-expenses[open] > ul');
+          return list?.scrollTop>0 && list.lastElementChild.getBoundingClientRect().bottom<=list.getBoundingClientRect().bottom+1;
+        });
+        assert.deepEqual(await positions(),before);
+        const scrollState=await list.evaluate(async previous=>{
+          const offset=previous.scrollTop;
+          const change={id:'scroll-refresh',income_date:'2026-11-19',amount:1};
+          (__db.company_income ||= []).push(change);
+          try{
+            await loadAll();
+            ARHITTEKFinanceWorkspace.render();
+            const current=document.querySelector('.fw-company-expenses[open] > ul');
+            return {replaced:previous!==current,offsetPreserved:current?.scrollTop===offset,focused:document.activeElement===current};
+          }finally{
+            __db.company_income=__db.company_income.filter(row=>row.id!==change.id);
+            await loadAll();
+            ARHITTEKFinanceWorkspace.render();
+          }
+        });
+        assert.deepEqual(scrollState,{replaced:true,offsetPreserved:true,focused:true});
+        assert.equal(parseRubles(await expenseCard.locator(':scope > strong').innerText()),spec.expected[1]);
+        await panel.locator('summary').click();
+      }
+      await page.setViewportSize({width,height:844});
     }
     const total=lines.reduce((sum,[,value])=>sum+Math.round(parseRubles(value)*100),0)/100;
     assert.equal(total,spec.expected[0]);
-    assert.equal(Math.round(total*100)-Math.round(actual[1]*100),Math.round(actual[0]*100));
+    assert.equal(Math.round(total*100)-Math.round(actual[1]*100),Math.round(actual[2]*100));
     if(spec.breakdown)assert.deepEqual(amounts,spec.breakdown);
     if(!spec.rows.length)assert.ok(lines.length===5&&Object.values(amounts).every(n=>n===0));
     assert.ok(await table.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
@@ -148,10 +198,15 @@ async function run(browser, spec, index) {
       }));
       const heading=element.previousElementSibling.getBoundingClientRect();
       const cash=element.previousElementSibling.querySelector('.fw-company-balance').getBoundingClientRect();
-      return {columns:new Set(boxes.map(b=>Math.round(b.x))).size,fits,pageFits:document.documentElement.scrollWidth<=innerWidth+1,
+      const visibleOrder=cards.slice().sort((a,b)=>{
+        const first=a.getBoundingClientRect(),second=b.getBoundingClientRect();
+        return first.top-second.top || first.left-second.left;
+      }).map(el=>el.dataset.metric);
+      return {columns:new Set(boxes.map(b=>Math.round(b.x))).size,visibleOrder,fits,pageFits:document.documentElement.scrollWidth<=innerWidth+1,
         cashAbove:cash.bottom<=Math.min(...boxes.map(b=>b.top))+1,cashCentered:Math.abs(cash.left+cash.width/2-heading.left-heading.width/2)<=1};
     });
     assert.equal(layout.columns,width===390?1:3);
+    assert.deepEqual(layout.visibleOrder,['revenue','expense','net']);
     assert.ok(layout.fits && layout.pageFits && layout.cashAbove,JSON.stringify(layout));
     if(width===1280)assert.ok(layout.cashCentered,JSON.stringify(layout));
     if(output)await report.screenshot({path:path.join(output,'month-'+index+'.png')});
@@ -169,7 +224,7 @@ async function run(browser, spec, index) {
   try {
     if(output)fs.mkdirSync(output,{recursive:true});
     const build=crypto.createHash('sha256').update(fs.readFileSync(path.join(root,'index.html'))).update(fs.readFileSync(path.join(root,'finance-workspace.js'))).update(fs.readFileSync(path.join(root,'cash-finance.js'))).digest('hex').slice(0,16);
-    const rows=[['ID','Сборка','Сценарий','Операции','Начало учёта','Чистый доход / расходы / выручка','Ширина экрана','Столбцов']];
+    const rows=[['ID','Сборка','Сценарий','Операции','Начало учёта','Выручка / расход / доход','Ширина экрана','Столбцов']];
     for(const [i,spec] of cases.entries()) rows.push(['FW-MONTH-REPORT',build,...await run(browser,spec,i)]);
     if(output)fs.writeFileSync(path.join(output,'QA_MONTH_REPORT_RUNS.csv'),'\uFEFF'+rows.map(row=>row.map(value=>'"'+String(value).replaceAll('"','""')+'"').join(',')).join('\n')+'\n');
     console.log(rows.length-1,'monthly report journeys passed. Build',build);

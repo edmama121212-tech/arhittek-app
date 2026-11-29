@@ -71,7 +71,7 @@ try{
    return calls;
   }finally{ARHITTEKBudget.calculate=calculate;}
  }),0);
- const homeLabels=['Чистый доход','Расходы','Выручка'];
+ const homeLabels=['Выручка','Расход','Доход'];
  const homeCash=page.locator('#financeWorkspace .fw-overview-title .fw-company-balance strong');
  eq(await page.locator('.studio-money-grid article span').allTextContents(),homeLabels);
  eq(await page.locator('#financeWorkspace button').count(),0);

@@ -160,7 +160,7 @@ function incomeByDirection(actuals){
 }
 function expenseBreakdown(actuals,open){
  if(!actuals?.expenseLines.length)return '';
- return '<details class="fw-company-expenses" '+(open?'open':'')+'><summary>Посмотреть расходы</summary><ul>'+
+ return '<details class="fw-company-expenses" '+(open?'open':'')+'><summary>Посмотреть расходы</summary><ul tabindex="0" aria-label="Расходы за месяц">'+
   actuals.expenseLines.map(r=>'<li><div>'+esc(r.name)+'<small>'+esc([fmtDate(r.date),r.project].filter(Boolean).join(' · '))+'</small></div><b>'+homeMoney.format(r.amount)+'</b></li>').join('')+'</ul></details>';
 }
 function companyCash(workspace){
@@ -194,19 +194,26 @@ function financeHome(root, retainHeadingFocus){
   status='Уточните фактический остаток в настройках денег.';
  }
  const retry=!!(state.financialDataError||state.financialDataReady&&!verified||verified&&journal.active&&cash===null);
+ const expenses=root.querySelector('.fw-company-expenses');
  const html='<div class="fw-overview-title"><h1>Финансы</h1>'+
   '<div class="fw-company-balance" title="Без денег заказчиков на ремонт"><span>Баланс компании</span><strong>'+amount(cash!=null&&cash>=0?cash:null)+'</strong></div>'+
   '<p>'+esc(period)+'</p></div>'+
   '<div class="studio-money-grid fw-overview-grid">'+
-  card('net','Чистый доход','Выручка за вычетом расходов')+
-  card('expense','Расходы','Проектирование и общие расходы',expenseBreakdown(totals,root.querySelector('.fw-company-expenses')?.open))+
-  card('revenue','Выручка','Поступления за месяц до вычета расходов')+'</div>'+
+  card('revenue','Выручка','Поступления за месяц до вычета расходов')+
+  card('expense','Расход','Проектирование и общие расходы',expenseBreakdown(totals,expenses?.open))+
+  card('net','Доход','Выручка за вычетом расходов')+'</div>'+
   incomeByDirection(totals)+
   (status?'<p class="fw-home-status" role="status">'+esc(status)+(retry?' '+btn('Обновить','refresh'):'')+'</p>':'')+
   (pending()?'<div class="fw-warning">Проверьте результат последней операции. '+btn('Проверить','retry')+'</div>':'');
  if(root.financeMarkup===html)return;
+ const oldList=expenses?.open?expenses.querySelector('ul'):null;
+ const offset=oldList?.scrollTop||0,focused=oldList===document.activeElement;
  root.innerHTML=html;root.financeMarkup=html;
  bind(root,retainHeadingFocus);
+ if(offset||focused){
+  const list=root.querySelector('.fw-company-expenses[open] ul');
+  if(list){list.scrollTop=offset;if(focused)list.focus({preventScroll:true});}
+ }
 }
 function render(){
  const view=$('view-finance');if(!view)return;
@@ -332,7 +339,8 @@ function render(){
  }
 }
 function routeState(){
- return {tab,settingsLink,expensesOpen:!!$('financeWorkspace')?.querySelector('.fw-company-expenses')?.open};
+ const list=$('financeWorkspace')?.querySelector('.fw-company-expenses[open] ul');
+ return {tab,settingsLink,expensesOpen:!!list,expensesScrollTop:list?.scrollTop||0};
 }
 function restoreRouteState(saved){
  if(!owner())return;
@@ -342,7 +350,10 @@ function restoreRouteState(saved){
  }
  render();
  const expenses=$('financeWorkspace')?.querySelector('.fw-company-expenses');
- if(expenses)expenses.open=saved.expensesOpen===true;
+ if(expenses){
+  expenses.open=saved.expensesOpen===true;
+  if(expenses.open&&Number.isFinite(saved.expensesScrollTop))expenses.querySelector('ul').scrollTop=saved.expensesScrollTop;
+ }
 }
 function openTools(section){
  if(!owner())return;
@@ -703,7 +714,8 @@ style.textContent += `
 
 #financeWorkspace .fw-direction-income{background:var(--card);border:1px solid var(--line);border-radius:18px;margin-top:16px;padding:clamp(16px,2.5vw,26px)}
 #financeWorkspace .fw-company-expenses summary{cursor:pointer;color:var(--blue);font-size:.86rem;padding:4px 0}
-#financeWorkspace .fw-company-expenses ul{list-style:none;margin:6px 0 0;padding:0}
+#financeWorkspace .fw-company-expenses ul{list-style:none;margin:6px 0 0;padding:0;max-height:min(18rem,42vh);overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:thin}
+#financeWorkspace .fw-company-expenses ul:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 #financeWorkspace .fw-company-expenses li{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:9px 0;border-top:1px solid var(--line);font-size:.85rem}
 #financeWorkspace .fw-company-expenses li div{min-width:0;overflow-wrap:anywhere}
 #financeWorkspace .fw-company-expenses li small{display:block}
