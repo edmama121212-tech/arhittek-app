@@ -727,8 +727,8 @@ style.textContent += `
 #financeWorkspace .fw-direction-income thead th{font-size:.85rem;color:var(--text-dim)}
 #financeWorkspace .fw-direction-income th:last-child,#financeWorkspace .fw-direction-income td{text-align:right;padding-left:8px;width:43%;font-variant-numeric:tabular-nums}
 #financeWorkspace .fw-direction-income tbody tr:last-child > *{border-bottom:0}
-#financeWorkspace .fw-overview-title{display:grid;grid-template-columns:1fr auto 1fr;grid-template-areas:"heading balance period";align-items:center;gap:12px;margin:6px 0 22px}
-#financeWorkspace .fw-company-balance{grid-area:balance;display:grid;justify-items:center;gap:2px;min-width:0}
+#financeWorkspace .fw-overview-title{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,3.6fr) minmax(0,1fr);grid-template-areas:"heading balance period";align-items:center;gap:12px;margin:6px 0 22px}
+#financeWorkspace .fw-company-balance{grid-area:balance;display:grid;justify-items:center;gap:2px;min-width:0;padding:10px 16px;border:2px solid var(--green);border-radius:16px;background:var(--green-soft)}
 #financeWorkspace .fw-company-balance span{font-size:.85rem;color:var(--text-dim)}
 #financeWorkspace .fw-company-balance strong{color:var(--text);font-size:clamp(1.5rem,3vw,2rem);line-height:1.15;letter-spacing:-.03em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #financeWorkspace .fw-overview-title h1{grid-area:heading;margin:0;font-size:clamp(1.55rem,3vw,2.1rem);color:var(--text)}
@@ -742,7 +742,7 @@ style.textContent += `
 #financeWorkspace .fw-overview-grid article:first-child{border-color:var(--blue);background:var(--blue-soft);color:var(--text)}
 @media(max-width:600px){
  #financeWorkspace .fw-overview-title{grid-template-columns:1fr auto;grid-template-areas:"heading period" "balance balance";gap:14px 8px}
- #financeWorkspace .fw-company-balance{justify-items:start}
+ #financeWorkspace .fw-company-balance{justify-items:center}
 }
 @media(max-width:780px){#financeWorkspace .fw-overview-grid{grid-template-columns:1fr}#financeWorkspace .fw-overview-grid article{min-height:0;gap:6px}#financeWorkspace .fw-overview-grid strong{font-size:1.8rem}}
 #financeWorkspace details>summary{cursor:pointer;min-height:44px;align-content:center}
