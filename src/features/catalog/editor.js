@@ -26,12 +26,19 @@ let ceFloorsSelected = 2;
 // Preserve the exact plan inputs shown when an existing card was opened.
 // Safe descriptive edits must not re-upload or rewrite old plans.
 let cePlanSaveBaseline = null;
+function cardMetadataInputs(){
+  return {
+    title:document.getElementById('ce-title').value.trim(),
+    price:document.getElementById('ce-price').value.trim(),
+    tags:JSON.stringify([document.getElementById('ce-tags').value.trim(),ceStyleSelected,...ceFeatureSelected.slice().sort()])
+  };
+}
 function captureCardPlanState(){
   const value=id=>document.getElementById(id)?.value?.trim()||'';
   return {
     fields:[value('ce-num'),ceFloorsSelected,ceFeatureSelected.includes('basement'),ceFeatureSelected.includes('mansard'),value('ce-area'),value('ce-footprint'),value('ce-beds'),value('ce-baths'),
       ...CatalogFloors.definitions.flatMap(f=>[value('ce-area'+f.suffix),value('ce-expl'+f.suffix)])],
-    images:ceImages.slice(),thumbnails:ceThumbs.slice()
+    images:ceImages.slice(),thumbnails:ceThumbs.slice(),metadata:cardMetadataInputs()
   };
 }
 function cardPlanUnchanged(){

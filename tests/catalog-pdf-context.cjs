@@ -143,4 +143,22 @@ eq(asCounts([olderIndex,...actualViews,drawing(15,'18','Общий вид'),page
   'A five-view index with twelve distinct stamped views shows twelve; repeated stamps and unreadable pages do not change other categories');
 eq(asCounts([page(1,[w('Содержание',20,20),w('1.Обший вид в 3D............3',25,50),w('3.Саверный Фасад...........5',25,70)])]),
   {'Визуализации':1,'Фасады':1},'An outline number before a dotted title is not a sheet identifier or part of its name');
+const deliveredTitles=['Обложка',contents,'Генеральный план','План мебели','Маркировочный план','Спецификация заполнения оконных проемов',
+  'Южный фасад','Северный фасад','Западный фасад','Восточный фасад','Фундамент с осями','Фундамент с размерами',
+  'Кладочный план','Разрез 1','Разрез 2','Сечение','Схема укладки цокольного монолитного перекрытия','3D Вид планировки','План кровли'];
+const obsolete=schedule(2,contents,[...deliveredTitles.map((s,i)=>[String(i+1).padStart(2,'0'),s]),
+  ['20–29','Визуализация'],['30','Макет'],['31','Зоны']]);
+const deliveredDrawings=[page(1,[]),obsolete,...deliveredTitles.slice(2).map((s,i)=>drawing(i+3,String(i+3),s))];
+const pictures=Array.from({length:10},(_,i)=>core.pageFromItems([],1190,754,i+20));
+const physicalAlbum=[...deliveredDrawings,...pictures];
+const physicalCounts=asCounts(physicalAlbum);
+eq([Object.values(physicalCounts).reduce((a,b)=>a+b,0),physicalCounts['Визуализации'],physicalCounts['Макет'],physicalCounts['Зоны']],
+  [29,10,undefined,undefined],'A 29-page export has 17 numbered drawings and ten views; the two undelivered final sheets of a 31-sheet index are excluded');
+const withConflict=[...physicalAlbum];withConflict[8]=drawing(9,'10','Западный фасад');
+eq(asCounts(withConflict)['Зоны'],1,'A conflicting repeated stamp prevents using the PDF page positions as sheet numbers');
+const reordered=[...physicalAlbum];reordered[13]=drawing(14,'14','План кровли');
+eq(asCounts(reordered)['Макет'],1,'A stamp with the expected number but the wrong title prevents trimming');
+const mixedTail=[...physicalAlbum];mixedTail[22]=core.pageFromItems([w('План помещений',30,90)],1190,754,23);
+eq(asCounts(mixedTail)['Зоны'],1,'A different drawing in the alleged image appendix prevents trimming');
+eq(asCounts([obsolete,...pictures])['Зоны'],1,'A partial run of PDF pages without matching stamps retains the index');
 console.log(JSON.stringify({albumAndContextTotal:passed,failed:[]}));

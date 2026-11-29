@@ -407,8 +407,10 @@
     active=job;
     try{
       const result=await read(file,{job,contentsOnly:true});check(job);
-      const knownHash=card.pdf_import_meta?.sha256,printed=String(result.data.project_number||'').trim().toLowerCase();
-      if(knownHash?knownHash!==result.sha256:printed && printed!==String(card.project_number).trim().toLowerCase()){
+      const meta=card.pdf_import_meta;
+      const knownHashes=[meta?.sha256,meta?.sources?.album_contents?.sha256].filter(Boolean);
+      const printed=String(result.data.project_number||'').trim().toLowerCase();
+      if(knownHashes.length?!knownHashes.includes(result.sha256):printed && printed!==String(card.project_number).trim().toLowerCase()){
         throw Error('Альбом не совпадает с этой карточкой. Выберите исходный PDF проекта.');
       }
       const rows=CatalogFloors.albumContents(result.data);

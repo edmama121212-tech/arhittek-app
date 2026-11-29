@@ -346,8 +346,14 @@ async function saveCard(){
     let savedId = cardId;
     if(cardId){
       const updatePayload=metadataOnly?{title:payload.title,tags:payload.tags,price:payload.price,updated_at:payload.updated_at}:payload;
-      if(metadataOnly && payload.album_contents)updatePayload.album_contents=payload.album_contents;
-      result = await sb.from('project_cards').update(updatePayload).eq('id', cardId).select('id').maybeSingle();
+      if(metadataOnly && payload.album_contents){
+        updatePayload.album_contents=payload.album_contents;
+        const inputs=cardMetadataInputs();
+        for(const key of Object.keys(inputs)){
+          if(inputs[key]===cePlanSaveBaseline.metadata[key])delete updatePayload[key];
+        }
+      }
+      result = await sb.from('project_cards').update(updatePayload).eq('id', cardId).select(metadataOnly && payload.album_contents?'*':'id').maybeSingle();
     } else if(importMeta){
       payload.pdf_import_meta=importMeta;
       result=await sb.rpc('import_catalog_pdf',{p_card:payload});
@@ -372,7 +378,7 @@ async function saveCard(){
         if(stored.error||!stored.data)throw stored.error||new Error('Не удалось загрузить сохранённую карточку');
         await syncCardToWordPress(stored.data,savedId);
       }else if(!duplicate||planRefresh?.updated){
-        await syncCardToWordPress(planRefresh?.card||payload,savedId);
+        await syncCardToWordPress(planRefresh?.card||(metadataOnly && payload.album_contents?result.data:payload),savedId);
       }
     } catch(wpErr) {
       siteSyncFailed=true;

@@ -287,6 +287,26 @@
     }
     return {name:albumName(title,false)||best.name,title,stamped:!!inStamp(best),id:stampNumber?sheetIds(stampNumber.text)[0]:null};
   }
+  function indexFollowsPdfPages(pages,indexed,physical){
+    if(indexed.size<=pages.length||pages.some((p,i)=>p.page!==i+1))return false;
+    // Only a continuous, one-based inventory can use the PDF's last page
+    // as its last sheet. Discipline IDs, independent numbering, and sets
+    // starting after a cover cannot be trimmed by the number of PDF pages.
+    for(let n=1;n<=indexed.size;n++)if(!indexed.has(String(n)))return false;
+    const stamps=physical.filter(s=>s.stamped&&s.id);
+    if(stamps.length<3||new Set(stamps.map(s=>s.name)).size<2)return false;
+    if(stamps.some(s=>s.id!==String(s.page)||indexed.get(s.id)?.name!==s.name))return false;
+    const last=stamps.at(-1).page,tail=pages.slice(last);
+    if(!tail.length)return true;
+    // A picture-only appendix can follow the last readable stamp. Require a
+    // distinct, uniform landscape layout and a matching indexed run of views.
+    // A scan of another drawing type is insufficient evidence for this bound.
+    const photo=tail[0],prior=pages[last-1];
+    const sameSize=(a,b)=>Math.abs(a.width-b.width)<1&&Math.abs(a.height-b.height)<1;
+    if(photo.width<=photo.height||sameSize(photo,prior)&&!tail.every(p=>p.photoHint))return false;
+    return tail.every(p=>sameSize(p,photo)&&indexed.get(String(p.page))?.name==='Визуализации'&&
+      (p.photoHint||!(p.items||[]).some(w=>!/^GSPublisherVersion\b/iu.test(w.text))));
+  }
   function albumContents(pages){
     const indexed=new Map(),physical=[],seenSheets=new Set(),groups=new Map();
     function add(name){
@@ -302,13 +322,16 @@
         continue;
       }
       const sheet=sheetCaption(page);
-      if(!sheet||sheet.id&&seenSheets.has(sheet.id))continue;
-      if(sheet.id)seenSheets.add(sheet.id);
-      physical.push(sheet);
+      if(sheet)physical.push({...sheet,page:page.page});
     }
-    if(!sawIndex){for(const sheet of physical)add(sheet.name);return [...groups.values()];}
+    const distinct=physical.filter(sheet=>{
+      if(!sheet.id)return true;
+      if(seenSheets.has(sheet.id))return false;
+      seenSheets.add(sheet.id);return true;
+    });
+    if(!sawIndex){for(const sheet of distinct)add(sheet.name);return [...groups.values()];}
     const printed=new Map();
-    for(const sheet of physical){
+    for(const sheet of distinct){
       if(!sheet.stamped||!sheet.id)continue;
       const entry=indexed.get(sheet.id);
       if(entry&&/[.…]{2,}$/u.test(entry.title)&&sheet.title.toLocaleLowerCase('ru').startsWith(entry.name.toLocaleLowerCase('ru'))){
@@ -317,7 +340,8 @@
       const key=sheet.name.toLocaleLowerCase('ru');
       printed.set(key,(printed.get(key)||0)+1);
     }
-    for(const row of indexed.values())add(row.name);
+    const bounded=indexFollowsPdfPages(pages,indexed,physical);
+    for(const [id,row] of indexed)if(!bounded||Number(id)<=pages.length)add(row.name);
     // Some exports retain an old index after sheets are inserted. Only a
     // labelled and numbered sheet can increase an existing category's count.
     // Count the two independent inventories once, and never lose image-only sheets.

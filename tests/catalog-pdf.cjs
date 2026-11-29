@@ -314,6 +314,23 @@ function coreTests(){
  const failed=await page.evaluate(()=>saveCard());eq(failed.ok,false,'Failed import reports failure');
  eq(await page.locator('#ce-num').inputValue(),'00002','Failed save preserves extracted draft');
  await page.evaluate(()=>{window.__importFailure=false;});eq((await page.evaluate(()=>saveCard())).ok,true,'Draft can retry saving');
+ // A legacy card can privately read its existing album without changing plans or price.
+ await page.evaluate(async()=>{
+   const card=__db.project_cards[0];
+   card.album_contents=null;
+   await loadCards();
+   openCardEditor(card.id);
+ });
+ const contentsInput=page.locator('#ce-contents-file');
+ await contentsInput.setInputFiles({name:'other-revision.pdf',mimeType:'application/pdf',buffer:foreign});
+ await page.waitForFunction(()=>document.getElementById('ce-contents-status').textContent.includes('не совпадает'));
+ eq(await page.evaluate(()=>[ceContentsChanged,__db.project_cards[0].album_contents]),[false,null],'Another revision cannot fill a legacy card');
+ await contentsInput.setInputFiles({name:'original.pdf',mimeType:'application/pdf',buffer:album});
+ await page.waitForFunction(()=>ceContentsChanged);
+ eq(await page.locator('#prev-album-contents dd').allTextContents(),r.data.album_contents.map(item=>item.count+' шт.'),'Composition-only reading shows the same sheet counts as a new import');
+ eq(await page.evaluate(()=>__db.project_cards[0].album_contents),null,'The owner can review the composition before saving');
+ eq((await page.evaluate(()=>saveCard())).ok,true,'A composition-only change saves');
+ eq(await page.evaluate(()=>[__db.project_cards[0].album_contents,__db.project_cards[0].title,__db.project_cards[0].price]),[r.data.album_contents,'Ручное название','99999'],'Saving sheet counts keeps manual card fields');
  for(const width of [320,390]){
   await page.setViewportSize({width,height:844});await page.evaluate(()=>openCardEditor());
   eq(await page.locator('#cardEditorOverlay').evaluate(e=>e.scrollWidth<=e.clientWidth+1),true,'No editor overflow at '+width);

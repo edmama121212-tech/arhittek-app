@@ -41,9 +41,6 @@ try{
  for(const [key,p]of[['xlsx@','xlsx/dist/xlsx.full.min.js'],['jspdf@','jspdf/dist/jspdf.umd.min.js'],['jspdf-autotable@','jspdf-autotable/dist/jspdf.plugin.autotable.min.js']])if(u.href.includes(key))file=path.join(root,'node_modules',p);
  if(file&&fs.existsSync(file))return route.fulfill({path:file,contentType:/\.js$/.test(file)?'text/javascript':file.endsWith('.html')?'text/html':file.endsWith('.css')?'text/css':undefined});return route.fulfill({body:'',contentType:'text/javascript'});});
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
- // Exercise one accounting instant across both engines. A background poll must
- // not replace the synthetic legacy snapshots while their controls are tested.
- await page.clock.setFixedTime(new Date());
  await page.exposeFunction('__receiptRows',async()=>(await db.query('select * from public.ledger_entries')).rows);
  await page.exposeFunction('__financeRPC',async({name,args={}})=>{try{let data;
  if(name==='get_financial_journal')data=await snapshot();
@@ -54,15 +51,28 @@ try{
  else throw new Error('Unexpected isolated RPC '+name);
  return {data,error:null};}catch(e){return {data:null,error:{message:e.message,code:e.code}}}});
  await page.goto('https://app.test/');await page.waitForFunction(()=>state.financialDataReady);
- await page.evaluate(async()=>{const old=sb.rpc.bind(sb);sb.rpc=async(n,a)=>{if(['get_financial_journal','confirm_financial_operation','confirm_finance_workspace','get_financial_journal_history','get_finance_request'].includes(n)){const r=await __financeRPC({name:n,args:a});if(window.__loseOnce&&n==='confirm_finance_workspace'&&!r.error){window.__loseOnce=false;return {data:null,error:{message:'Simulated lost response'}};}return r;}return old(n,a)};await loadAll();});
+ await page.evaluate(async()=>{
+   const old=sb.rpc.bind(sb);
+   sb.rpc=async(n,a)=>{
+     if(!['get_financial_journal','confirm_financial_operation','confirm_finance_workspace','get_financial_journal_history','get_finance_request'].includes(n))return old(n,a);
+     const result=await __financeRPC({name:n,args:a});
+     // Keep background reads consistent with the legacy snapshot under test.
+     if(n==='get_financial_journal'&&window.__fixtureJournalActive&&!result.error)return {...result,data:state.financialJournal};
+     if(window.__loseOnce&&n==='confirm_finance_workspace'&&!result.error){
+       window.__loseOnce=false;return {data:null,error:{message:'Simulated lost response'}};
+     }
+     return result;
+   };
+   await loadAll();
+ });
  await page.locator('.nav-btn[data-view="view-finance"]').click();await page.waitForSelector('#financeWorkspace');
  eq(await page.locator('#financeWorkspace').getByText('Укажите начальный остаток в настройках денег.',{exact:true}).isVisible(),true);
- await page.evaluate(()=>{window.__beforeZero=state.financialJournal;const j=state.financialJournal;state.financialJournal={...j,opening_mode:'zero',start_date:'2026-11-01',workspace:{...j.workspace,opening_mode:'zero',start_date:'2026-11-01'}};ARHITTEKFinanceWorkspace.render();});
+ await page.evaluate(()=>{window.__beforeZero=state.financialJournal;window.__fixtureJournalActive=true;const j=state.financialJournal;state.financialJournal={...j,opening_mode:'zero',start_date:'2026-11-01',workspace:{...j.workspace,opening_mode:'zero',start_date:'2026-11-01'}};ARHITTEKFinanceWorkspace.render();});
  eq(await page.locator('#financeWorkspace').getByText(/Учёт остатка начнётся/).isVisible(),true);
  eq(await page.locator('#financeWorkspace [data-journal="activate"]').count(),0);
  await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('more'));
  await page.locator('#financeWorkspace [data-fw-tab="archive"]').click();eq(await page.locator('#financeWorkspace').getByText(await page.evaluate(()=> 'Операции до '+fmtDate('2026-11-01')),{exact:true}).isVisible(),true);
- await page.evaluate(()=>{state.financialJournal=__beforeZero;ARHITTEKFinanceWorkspace.render();});
+ await page.evaluate(()=>{window.__fixtureJournalActive=false;state.financialJournal=__beforeZero;ARHITTEKFinanceWorkspace.render();});
  await page.locator('#financeWorkspace [data-fw-tab="overview"]').click();
  await cmd('activate',activatePayload,201,0);await page.evaluate(()=>loadAll());
  eq(await page.locator('#financeWorkspace h1').textContent(),'Финансы');eq(await page.evaluate(()=>ARHITTEKFinanceWorkspace.enabled()),true);
@@ -98,6 +108,7 @@ try{
  await page.evaluate(()=>ARHITTEKFinanceWorkspace.refresh());
  const priorJournal=await page.evaluate(()=>state.financialJournal);
  await page.evaluate(()=>{
+   window.__fixtureJournalActive=true;
    const j=state.financialJournal,balances={reserve:315800,'project:construction':472000};
    state.financialJournal={...j,balances,workspace:{...j.workspace,balances,reserve:315800,cash:787800,company_cash:315800,object_cash:472000,
      wallets:[{...j.workspace.wallets.find(w=>w.is_default),balance:787800}]}};
@@ -126,7 +137,7 @@ try{
   eq((await homeCash.innerText()).replace(/[\s₽]/g,''),cash<0?'—':String(cash));
   eq(/сейф|резерв|ожидаем/i.test(await view.innerText()),false);
  }
- await page.evaluate(journal=>{state.financialJournal=journal;ARHITTEKFinanceWorkspace.openTools('more');},priorJournal);
+ await page.evaluate(journal=>{window.__fixtureJournalActive=false;state.financialJournal=journal;ARHITTEKFinanceWorkspace.openTools('more');},priorJournal);
  const workspace=page.locator('#financeWorkspace');
  eq(await page.evaluate(()=>{ARHITTEKFinanceWorkspace.render();return document.activeElement===document.querySelector('#financeWorkspace h1');}),true);
  eq(await workspace.locator('.fw-group h2').allTextContents(),['Поступления','Найти операцию','Запланировать','Настроить']);
@@ -363,6 +374,7 @@ try{
  eq(Number(afterHold.balances[hold.funding]||0),0);
  const sends=await page.evaluate(()=>__workspaceSends);
  await page.evaluate(({source,id})=>{
+   window.__fixtureJournalActive=true;
    const items=state.financialJournal.workspace.items;
    const base=items.find(i=>i.key===id);
    items.push({...base,key:'old-company-source',funding:'reserve'},{...base,key:'other-project',project_id:null,funding:source});
@@ -403,7 +415,7 @@ try{
  await submit.click();
  eq(await modal.getByRole('alert').textContent(),await page.evaluate(()=> 'На эту оплату из денег объекта «Стройка заказчика» доступно '+new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(10)+'.'));
  eq(await page.evaluate(()=>__workspaceSends),sends);
- await modal.locator('[data-close]').click();await page.evaluate(async()=>{await loadAll();});
+ await modal.locator('[data-close]').click();await page.evaluate(async()=>{window.__fixtureJournalActive=false;await loadAll();});
  const beforeFee=await snapshot(),free=Number(beforeFee.balances[buildAccount]);
  await page.evaluate(async id=>{
    __db.ledger_entries=await __receiptRows();await loadAll();openObjectView(id);

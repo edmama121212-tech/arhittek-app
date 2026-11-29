@@ -11637,12 +11637,19 @@ let ceFloorsSelected = 2;
 // Preserve the exact plan inputs shown when an existing card was opened.
 // Safe descriptive edits must not re-upload or rewrite old plans.
 let cePlanSaveBaseline = null;
+function cardMetadataInputs(){
+  return {
+    title:document.getElementById('ce-title').value.trim(),
+    price:document.getElementById('ce-price').value.trim(),
+    tags:JSON.stringify([document.getElementById('ce-tags').value.trim(),ceStyleSelected,...ceFeatureSelected.slice().sort()])
+  };
+}
 function captureCardPlanState(){
   const value=id=>document.getElementById(id)?.value?.trim()||'';
   return {
     fields:[value('ce-num'),ceFloorsSelected,ceFeatureSelected.includes('basement'),ceFeatureSelected.includes('mansard'),value('ce-area'),value('ce-footprint'),value('ce-beds'),value('ce-baths'),
       ...CatalogFloors.definitions.flatMap(f=>[value('ce-area'+f.suffix),value('ce-expl'+f.suffix)])],
-    images:ceImages.slice(),thumbnails:ceThumbs.slice()
+    images:ceImages.slice(),thumbnails:ceThumbs.slice(),metadata:cardMetadataInputs()
   };
 }
 function cardPlanUnchanged(){
@@ -12554,8 +12561,14 @@ async function saveCard(){
     let savedId = cardId;
     if(cardId){
       const updatePayload=metadataOnly?{title:payload.title,tags:payload.tags,price:payload.price,updated_at:payload.updated_at}:payload;
-      if(metadataOnly && payload.album_contents)updatePayload.album_contents=payload.album_contents;
-      result = await sb.from('project_cards').update(updatePayload).eq('id', cardId).select('id').maybeSingle();
+      if(metadataOnly && payload.album_contents){
+        updatePayload.album_contents=payload.album_contents;
+        const inputs=cardMetadataInputs();
+        for(const key of Object.keys(inputs)){
+          if(inputs[key]===cePlanSaveBaseline.metadata[key])delete updatePayload[key];
+        }
+      }
+      result = await sb.from('project_cards').update(updatePayload).eq('id', cardId).select(metadataOnly && payload.album_contents?'*':'id').maybeSingle();
     } else if(importMeta){
       payload.pdf_import_meta=importMeta;
       result=await sb.rpc('import_catalog_pdf',{p_card:payload});
@@ -12580,7 +12593,7 @@ async function saveCard(){
         if(stored.error||!stored.data)throw stored.error||new Error('Не удалось загрузить сохранённую карточку');
         await syncCardToWordPress(stored.data,savedId);
       }else if(!duplicate||planRefresh?.updated){
-        await syncCardToWordPress(planRefresh?.card||payload,savedId);
+        await syncCardToWordPress(planRefresh?.card||(metadataOnly && payload.album_contents?result.data:payload),savedId);
       }
     } catch(wpErr) {
       siteSyncFailed=true;
