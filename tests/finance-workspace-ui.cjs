@@ -28,6 +28,7 @@ await db.exec(fs.readFileSync('supabase/migrations/20261129124055_company_and_co
 await db.exec(fs.readFileSync('supabase/migrations/20261129125808_client_receipt_ceiling.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261129145700_monthly_construction_income.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261129145701_separate_department_funds.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261129145702_calendar_month_finance.sql','utf8'));
 await role(1);
 let j=await snapshot();const activatePayload={reason:'Isolated verified cash',confirmed:true,fingerprint:j.fingerprint,cash:100000,amortization:0,projects:[]};
 const path=require('path'),{chromium,webkit}=require('playwright'),root=path.resolve(__dirname,'..');
@@ -53,7 +54,7 @@ try{
  await page.locator('.nav-btn[data-view="view-finance"]').click();await page.waitForSelector('#financeWorkspace');
  eq(await page.locator('#financeWorkspace').getByText('Укажите начальный остаток в настройках денег.',{exact:true}).isVisible(),true);
  await page.evaluate(()=>{window.__beforeZero=state.financialJournal;const j=state.financialJournal;state.financialJournal={...j,opening_mode:'zero',start_date:'2026-11-01',workspace:{...j.workspace,opening_mode:'zero',start_date:'2026-11-01'}};ARHITTEKFinanceWorkspace.render();});
- eq(await page.locator('#financeWorkspace').getByText(/Учёт начнётся/).isVisible(),true);
+ eq(await page.locator('#financeWorkspace').getByText(/Учёт остатка начнётся/).isVisible(),true);
  eq(await page.locator('#financeWorkspace [data-journal="activate"]').count(),0);
  await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('more'));
  await page.locator('#financeWorkspace [data-fw-tab="archive"]').click();eq(await page.locator('#financeWorkspace').getByText(await page.evaluate(()=> 'Операции до '+fmtDate('2026-11-01')),{exact:true}).isVisible(),true);
@@ -441,6 +442,25 @@ try{
  eq(fees(afterUndo.workspace),fees(beforeFee.workspace));eq(held(afterUndo.workspace),held(beforeFee.workspace));
  eq(afterUndo.workspace.company_cash,beforeFee.workspace.company_cash);
  eq(afterUndo.workspace.construction_month.revenue,beforeFee.workspace.construction_month.revenue);
+ // Historical settlements retain their payment month after a later mid-month cash opening.
+ await db.exec('begin');
+ try{
+   await db.exec("reset role; update arhittek_finance.settings set activated_at='2020-10-01 00:00:00+03' where singleton");
+   await role(1);
+   const payHistoricalFee=async(id,amount,date)=>cmd('transfer',{
+     from:buildAccount,to:'reserve',amount,date,reason:'Гонорар по акту'
+   },id,(await snapshot()).revision);
+   await payHistoricalFee(2901,5,'2020-10-31');
+   await payHistoricalFee(2902,12.25,'2020-11-06');
+   await db.exec("reset role; update arhittek_finance.settings set opening_mode='zero',zero_start_date='2020-11-14' where singleton");
+   await role(1);
+   const actuals=async date=>(await db.query('select arhittek_finance.monthly_construction_actuals($1) actuals',[date])).rows[0].actuals;
+   eq(await actuals('2020-10-31'),{revenue:5,expense:0});
+   eq(await actuals('2020-11-05'),{revenue:0,expense:0});
+   eq(await actuals('2020-11-06'),{revenue:12.25,expense:0});
+   eq(await actuals('2020-11-30'),{revenue:12.25,expense:0});
+   eq(await actuals('2020-12-01'),{revenue:0,expense:0});
+ }finally{await db.exec('rollback');}
  const scheduledFee=await db.query('select public.confirm_finance_workspace($1,$2,$3,$4) j',['plan',{
    label:'Гонорар по этапу',reason:'По договору с заказчиком',amount:12.55,direction:'release',
    funding:buildAccount,project_id:buildId,certainty:'confirmed',due_date:receiptDay

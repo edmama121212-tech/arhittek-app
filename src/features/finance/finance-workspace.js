@@ -41,9 +41,10 @@ function schedule(){if(renderQueued)return;renderQueued=true;setTimeout(()=>{ren
 function constructionIds(s,projects){
  return new Set(projects.filter(p=>ARHITTEKCash.constructionProject(s,p)).map(p=>p.id));
 }
+const firstOfMonth=day=>day.slice(0,7)+'-01';
 function monthActuals(s,workspace,projects){
  const minor=value=>Math.round(Number(value||0)*100);
- const asOf=workspace.as_of,from=[asOf.slice(0,7)+'-01',workspace.start_date||''].sort().at(-1);
+ const asOf=workspace.as_of,from=firstOfMonth(asOf);
  const construction=constructionIds(s,projects);
  const projectCategories=new Map(projects.map(p=>[p.id,p.category_id]));
  const directions=new Map();
@@ -144,7 +145,7 @@ function normalizeHistoryText(value){
   .replace(/(\d) (?=\d)/g,'$1').replace(/№ /g,'№').replace(/−/g,'-');
 }
 const homeMoney = new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',minimumFractionDigits:0,maximumFractionDigits:2});
-const monthLabel = new Intl.DateTimeFormat('ru-RU',{month:'long',year:'numeric',timeZone:'UTC'});
+const reportDate = new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
 function incomeByDirection(actuals){
  if(!actuals)return '';
  const section=(name,entries)=>entries.length?'<tbody aria-label="'+esc(name)+'"><tr class="fw-income-group"><th scope="rowgroup" colspan="2">'+esc(name)+'</th></tr>'+
@@ -180,12 +181,12 @@ function financeHome(root, retainHeadingFocus){
  const totals=verified?monthActuals(state,workspace||{as_of:day},getFinancialProjects()):null;
  const cash=verified&&journal.active?companyCash(workspace):null;
  const card=(label,value,detail,extra='')=>'<article><span>'+esc(label)+'</span><strong>'+((value==null)?'—':homeMoney.format(value))+'</strong><small>'+esc(detail)+'</small>'+extra+'</article>';
- const period=monthLabel.format(new Date(day.slice(0,7)+'-01T12:00:00Z'));
+ const period=reportDate.formatRange(new Date(firstOfMonth(day)+'T00:00:00Z'),new Date(day+'T00:00:00Z'));
  let status='';
  if(!verified){
   status=state.financialDataError||state.financialDataReady?'Не удалось подтвердить суммы.':'Загружаем данные…';
  }else if(!journal.active){
-  status=workspace?.opening_mode==='zero'?'Учёт начнётся '+fmtDate(workspace.start_date)+'.':'Укажите начальный остаток в настройках денег.';
+  status=workspace?.opening_mode==='zero'?'Учёт остатка начнётся '+fmtDate(workspace.start_date)+'.':'Укажите начальный остаток в настройках денег.';
  }else if(cash===null){
   status='Не удалось сверить остаток компании. Обновите данные.';
  }else if(cash<0){
@@ -226,7 +227,7 @@ function render(){
  if(pending())html+='<div class="fw-warning">Операция ожидает подтверждения. '+btn('Проверить','retry')+'</div>';
  if(!state.financialDataReady||state.financialDataError){root.financeMarkup=null;root.innerHTML=html+'<article class="fw-card">Обновите данные, чтобы продолжить.</article>';bind(root,retainHeadingFocus);return;}
  if(!s.active&&!zero)html+='<article class="fw-card"><h2>Начальный остаток</h2>'+journalBtn('Указать начальный остаток','activate')+'</article>';
- if(!s.active&&zero)html+='<p>Учёт начнётся '+esc(fmtDate(s.start_date))+'.</p>';
+ if(!s.active&&zero)html+='<p>Учёт остатка начнётся '+esc(fmtDate(s.start_date))+'.</p>';
  if(tab==='more'||tab==='forecast'){
   const kpi=(label,value,note)=>'<article class="fw-card"><small>'+label+'</small><strong class="fw-amount">'+money(value)+'</strong><p>'+note+'</p></article>';
   if(tab==='more'){
@@ -237,7 +238,7 @@ function render(){
     group('Найти операцию',navigate('history','История операций')+(zero?navigate('archive','Архив до начала учёта'):''))+
     group('Запланировать',navigate('calendar','Платёжный календарь')+navigate('forecast','Прогноз по проектам'))+
     group('Настроить',navigate('accounts',storageTitle)+navigate('settings','Регулярные платежи'))+'</div>';
-   html+='<details class="fw-card fw-report" data-fw-section="month-report"><summary>Отчёт за месяц</summary><div class="fw-grid">'+kpi('Выручка',m.revenue,'Получено за '+period+', за вычетом возвратов.')+kpi('Расход',m.expense,'Фактические оплаты компании и проектного отдела за тот же период.')+kpi('Чистый доход',m.net,'Выручка минус расход за период.')+'</div></details>';
+   html+='<details class="fw-card fw-report" data-fw-section="month-report"><summary>Отчёт за месяц</summary><div class="fw-grid">'+kpi('Выручка',m.revenue,'Оплаты клиентов и другие доходы компании за '+period+' за вычетом возвратов.')+kpi('Расход',m.expense,'Фактические оплаты компании и проектного отдела за тот же период.')+kpi('Чистый доход',m.net,'Выручка минус расход за период.')+'</div></details>';
   }else{
    const m=managementSummary(state,s);
    html+='<article class="fw-card"><h2>Итого по проектам</h2>'+row('Ожидаемый чистый остаток',m.forecast)+'<p>По всем срокам, включая договоры без графика оплаты.</p></article>';
@@ -273,7 +274,7 @@ function render(){
   const ops=[...(j.operations||[]),...(j.history||[])],reversed=new Set(ops.map(x=>x.reverses).filter(Boolean));
   html+='<label class="fw-search">Поиск по загруженным операциям<input type="search" data-fw-search placeholder="Название, дата или сумма"></label><p data-fw-no-match hidden>Операций по запросу нет.</p>';
   const receipts=(state.ledger||[]).filter(x=>!x.deleted_at&&['advance','final_payment','income','materials_budget','construction_budget'].includes(x.type));
-  const receiptCorrections=receipts.length?'<details class="fw-card" data-fw-section="receipt-corrections"><summary>Исправить дату или учёт оплаты клиента</summary><p>Оплата до начала текущего учёта сохраняется в проекте, но не прибавляется к уже подтверждённому начальному остатку. Каждое исправление требует причины.</p>'+receipts.map(x=>'<div class="fw-row"><span>'+esc((state.projects||[]).find(p=>p.id===x.project_id)?.name||'Оплата клиента')+' · '+money(x.amount)+' · '+esc(x.received_before_start?'Ранее получено, дата неизвестна':fmtDate(x.entry_date))+'</span>'+btn('Исправить оплату','correct-receipt',x.id,locked)+'</div>').join('')+'</details>':'';
+  const receiptCorrections=receipts.length?'<details class="fw-card" data-fw-section="receipt-corrections"><summary>Исправить дату или учёт оплаты клиента</summary><p>По дате получения оплата попадает в отчёт за свой месяц. Для исправления укажите причину.</p>'+receipts.map(x=>'<div class="fw-row"><span>'+esc((state.projects||[]).find(p=>p.id===x.project_id)?.name||'Оплата клиента')+' · '+money(x.amount)+' · '+esc(x.received_before_start?'Ранее получено, дата неизвестна':fmtDate(x.entry_date))+'</span>'+btn('Исправить оплату','correct-receipt',x.id,locked)+'</div>').join('')+'</details>':'';
   if(!ops.length)html+='<p class="fw-empty" data-fw-empty>В истории пока нет подтверждённых операций.</p>';
   const closedReceipts=new Map(receipts.filter(r=>r.entry_date<s.start_date).map(r=>[r.id,r]));
   for(const o of ops){
@@ -326,6 +327,19 @@ function render(){
   restored?.focus({preventScroll:true});
  }
 }
+function routeState(){
+ return {tab,settingsLink,expensesOpen:!!$('financeWorkspace')?.querySelector('.fw-company-expenses')?.open};
+}
+function restoreRouteState(saved){
+ if(!owner())return;
+ if(enabled()&&['more','calendar','history','accounts','settings','forecast','archive'].includes(saved.tab)){
+  tab=saved.tab;
+  settingsLink=['more','history','settings','calendar','accounts','forecast'].includes(saved.settingsLink)?saved.settingsLink:null;
+ }
+ render();
+ const expenses=$('financeWorkspace')?.querySelector('.fw-company-expenses');
+ if(expenses)expenses.open=saved.expensesOpen===true;
+}
 function openTools(section){
  if(!owner())return;
  if(!state.financialDataReady||state.financialDataError||loadAllInFlight){showToast('Обновите финансовые данные, чтобы продолжить');return;}
@@ -337,7 +351,7 @@ function openTools(section){
  if(!ready()){showToast('Обновите финансовые данные, чтобы продолжить');return;}
  if(['record-income','balance','activate'].includes(section)){
   if(!snapshot().active){
-   if(snapshot().opening_mode==='zero'){showToast('Учёт начнётся '+fmtDate(snapshot().start_date));return;}
+   if(snapshot().opening_mode==='zero'){showToast('Учёт остатка начнётся '+fmtDate(snapshot().start_date));return;}
    ARHITTEKJournal.activate().catch(error=>showToast(error.message));return;
   }
   const action=section==='record-income'?'record-income':'company-balance';
@@ -490,7 +504,7 @@ function correctReceipt(id){
  form('Исправить оплату клиента',row('Оплата клиента',e.amount)+
  select('Как получены деньги','mode',[['date','Известна фактическая дата'],['before','До начала текущего учёта · дата неизвестна']])+
  input('Фактическая дата получения','date',e.entry_date,'date')+
- '<p>До '+esc(fmtDate(snapshot().start_date))+' — прежняя оплата: долг клиента уменьшится, но текущие деньги и выручка не увеличатся. Сумма и проект не меняются.</p>',
+ '<p>Дата получения определяет месяц дохода. Без точной даты оплата учитывается только в расчётах с клиентом. Для остатка кассы учитываются изменения с '+esc(fmtDate(snapshot().start_date))+'.</p>',
  f=>({command:'correct_receipt',payload:{source:id,date:f.mode==='date'?f.date:null,before_start:f.mode==='before',reason:f.reason}}));
  const mode=modal.querySelector('[name="mode"]'),date=modal.querySelector('[name="date"]');
  mode.value=e.received_before_start?'before':'date';date.max=snapshot().as_of;
@@ -717,7 +731,7 @@ style.textContent += `
 for(const name of ['renderAll','renderCashFinance']){const old=window[name];if(typeof old==='function')window[name]=function(){const r=old.apply(this,arguments);schedule();return r;};}
 for(const name of ['renderAnalytics','renderFinanceSalaries']){const old=window[name];if(typeof old==='function')window[name]=function(){if(enabled())return schedule();return old.apply(this,arguments);};}
 const oldClear=ARHITTEKJournal.clear;ARHITTEKJournal.clear=function(){clear();oldClear();};
-window.ARHITTEKFinanceWorkspace={paySiteFeePlan,correctReceipt,enabled,render,schedule,refresh,accepted,clear,selectedWallet,managementSummary,openTools};
+window.ARHITTEKFinanceWorkspace={routeState,restoreRouteState,paySiteFeePlan,correctReceipt,enabled,render,schedule,refresh,accepted,clear,selectedWallet,managementSummary,openTools};
 document.querySelector('.nav-btn[data-view="view-finance"]')?.addEventListener('click',()=>{tab='overview';settingsLink=null;schedule();if(enabled()&&Date.now()-lastRead>15000)void refresh();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&enabled()&&Date.now()-lastRead>30000)void refresh();});
 setInterval(()=>{if(enabled()&&!document.hidden&&(snapshot().as_of!==ARHITTEKCash.day()||document.getElementById('view-finance')?.classList.contains('active')&&Date.now()-lastRead>25000))void refresh();},30000);

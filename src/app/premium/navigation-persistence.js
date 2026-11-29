@@ -6,7 +6,6 @@ window.__arhittekRoutePersistenceInstalled=true;
 
 const ROUTE_KEY='arhittek_ui_route_v1';
 let restoring=true;
-let restored=false;
 let saveTimer=null;
 
 function readRoute(){
@@ -15,7 +14,7 @@ function readRoute(){
 const bootRoute=readRoute();
 
 function activeViewId(){
-  return document.querySelector('.view.active')?.id || 'view-overview';
+  return document.querySelector('.view.active')?.id || null;
 }
 function projectTab(){
   return document.querySelector('#projectSheetOverlay.active .project-tabs button[aria-selected="true"]')?.dataset.tab || null;
@@ -25,6 +24,7 @@ function routeSnapshot(){
   return {
     employeeId:(typeof session!=='undefined'&&session?.employeeId)||window.session?.employeeId||null,
     view,
+    finance:view==='view-finance' ? window.ARHITTEKFinanceWorkspace?.routeState() : null,
     objectId:view==='view-object' && typeof currentObjectId!=='undefined' ? currentObjectId : null,
     objectTab:view==='view-object' && typeof activeObjTab!=='undefined' ? activeObjTab : null,
     projectId:document.getElementById('projectSheetOverlay')?.classList.contains('active') && typeof editingProjectId!=='undefined' ? editingProjectId : null,
@@ -34,8 +34,10 @@ function routeSnapshot(){
   };
 }
 function saveRouteNow(){
-  if(restoring) return;
-  try{sessionStorage.setItem(ROUTE_KEY,JSON.stringify(routeSnapshot()));}catch(e){}
+  if(restoring||!hasVerifiedAccess()||!state.financialDataReady)return;
+  const route=routeSnapshot();
+  if(!route.view||!canAccessView(route.view))return;
+  try{sessionStorage.setItem(ROUTE_KEY,JSON.stringify(route));}catch(e){}
 }
 function scheduleRouteSave(){
   if(restoring)return;
@@ -47,7 +49,7 @@ function canUseSavedRoute(r){
   const sid=(typeof session!=='undefined'&&session?.employeeId)||window.session?.employeeId||null;
   if(!sid||!r.employeeId||sid!==r.employeeId)return false;
   if(r.view==='view-settings' && !(typeof session!=='undefined'&&session?.isAdmin))return false;
-  return !!document.getElementById(r.view);
+  return document.getElementById(r.view)?.classList.contains('view');
 }
 function showViewDirect(id){
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
@@ -90,13 +92,14 @@ function restoreRoute(r){
     if(nav&&nav.style.display!=='none')nav.click();else showViewDirect(r.view);
   }
 
+  if(r.view==='view-finance' && r.finance)window.ARHITTEKFinanceWorkspace?.restoreRouteState(r.finance);
+
   // Reopen a saved project card after the underlying screen is restored.
   if(r.projectId && (state.projects||[]).some(p=>p.id===r.projectId) && typeof openProjectSheet==='function'){
     openProjectSheet(r.projectId);
     if(r.projectTab){
-      setTimeout(()=>{
-        document.querySelector('#projectSheetOverlay .project-tabs button[data-tab="'+r.projectTab+'"]')?.click();
-      },80);
+      const tabs=document.querySelectorAll('#projectSheetOverlay .project-tabs button');
+      [...tabs].find(button=>button.dataset.tab===r.projectTab && !button.hidden)?.click();
     }
   }
 
@@ -105,19 +108,11 @@ function restoreRoute(r){
 }
 
 function attemptRestore(){
-  if(restored)return;
-  const login=document.getElementById('loginOverlay');
-  const sid=(typeof session!=='undefined'&&session?.employeeId)||window.session?.employeeId||null;
-  if(!sid || (login&&login.style.display!=='none'))return;
-
-  // For object/project restoration wait until project data has arrived.
-  const needsProject=bootRoute?.objectId||bootRoute?.projectId;
-  if(needsProject && !(state.projects||[]).length)return;
-
-  restored=true;
-  const ok=restoreRoute(bootRoute);
+  if(!restoring||document.readyState==='loading'||!state.financialDataReady||!hasVerifiedAccess())return;
+  if(document.getElementById('loginOverlay')?.style.display!=='none')return;
+  restoreRoute(bootRoute);
   restoring=false;
-  if(!ok) saveRouteNow();
+  saveRouteNow();
 }
 
 // Observe every view switch and sheet open/close.
@@ -128,37 +123,19 @@ if(projectOverlay)viewObserver.observe(projectOverlay,{attributes:true,attribute
 
 document.addEventListener('click',e=>{
   if(restoring && e.isTrusted && e.target.closest('.nav-btn,#settingsBtn') && hasVerifiedAccess()){
-    restored=true;
     restoring=false;
   }
   if(e.target.closest('.nav-btn,#objTabs,.project-tabs,#kpBack,#contractsBack,#settingsBack,#objBack'))setTimeout(scheduleRouteSave,0);
 },true);
 window.addEventListener('scroll',scheduleRouteSave,{passive:true});
-window.addEventListener('beforeunload',()=>{if(!restoring)saveRouteNow();});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&!restoring)saveRouteNow();});
+window.addEventListener('pagehide',saveRouteNow);
+window.addEventListener('beforeunload',saveRouteNow);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveRouteNow();});
 
-// loadAll can run after refresh, login, realtime and visibility changes.
-// Restoring after it keeps the current screen instead of returning to Overview.
-if(typeof loadAll==='function' && !loadAll.__routePersistence){
-  const originalLoadAll=loadAll;
-  loadAll=async function(){
-    const r=await originalLoadAll.apply(this,arguments);
-    setTimeout(attemptRestore,0);
-    return r;
-  };
-  loadAll.__routePersistence=true;
-}
-
-// The first load may have started before premium.js was evaluated.
-let tries=0;
-const timer=setInterval(()=>{
-  tries++;
-  attemptRestore();
-  if(restored||tries>50){
-    clearInterval(timer);
-    if(!restored){restoring=false;saveRouteNow();}
-  }
-},160);
+// A slow or failed first read keeps the saved route for the next successful load.
+window.addEventListener('arhittek-data-ready',attemptRestore);
+document.addEventListener('DOMContentLoaded',attemptRestore,{once:true});
+attemptRestore();
 
 window.__arhittekClearSavedRoute=()=>{try{sessionStorage.removeItem(ROUTE_KEY);}catch(e){}};
 })();

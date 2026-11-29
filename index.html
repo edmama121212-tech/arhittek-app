@@ -2050,7 +2050,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
 
     <div id="payment-before-fields">
     <label style="display:flex;align-items:center;gap:10px"><input type="checkbox" role="switch" id="payment-before-start">Получено до начала текущего учёта, точная дата неизвестна</label>
-    <p class="note">Прежняя оплата уменьшит долг клиента, но не увеличит сегодняшнюю выручку или деньги сверх начального остатка.</p>
+    <p class="note">Укажите дату получения для отчёта за месяц. Без точной даты оплата учитывается только в расчётах с клиентом.</p>
     </div>
     <div class="field">
       <label>Комментарий</label>
@@ -3913,6 +3913,7 @@ async function loadAllData(){
       session.name=emp.name;
       document.getElementById('loginOverlay').style.display = 'none';
       applyRole();
+      window.dispatchEvent(new Event('arhittek-data-ready'));
       if(!window._pushSubscribeAttempted && 'Notification' in window && Notification.permission === 'granted'){
         window._pushSubscribeAttempted = true;
         subscribeToPush();

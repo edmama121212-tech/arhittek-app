@@ -32,33 +32,43 @@ const cases = [
   { task:'Сверка сейфа и обычный расход', rows:[income(10000,{category:'Корректировка резерва (+)'}),expense(2000,{description:'[cash:adjustment] пересчёт'}),expense(503)], expected:[0,503,-503] },
   { task:'Вывод собственника отдельно от хозяйственных расходов', rows:[entry('withdrawal',19000),expense(800,{category:'Вывод средств'}),income(1000)], expected:[1000,0,1000] },
   { task:'Перенос старых расходов и сегодняшняя оплата проекта',rows:[entry('project_expense',10000,{description:'Ранее внесённые расходы'}),entry('project_expense',1300.35)],expected:[0,1300.35,-1300.35] },
-  { task:'Старт учёта в середине месяца', start:'2026-11-15', rows:[income(14999,{income_date:'2026-11-14'}),income(1500,{income_date:'2026-11-15'}),entry('advance',8000,{received_before_start:true})],expected:[1500,0,1500] },
+  { task:'Сверка кассы 14 ноября и полученный 6 ноября аванс за ландшафтный проект', start:'2026-11-14',
+    rows:[entry('advance',50000,{project_id:'land-qa',entry_date:'2026-11-06'}),expense(3000,{expense_date:'2026-11-01',description:'Печать проекта'}),
+      entry('advance',50000,{project_id:'land-qa',received_before_start:true}),expense(2500,{expense_date:'2026-10-31'})],
+    expected:[50000,3000,47000],landscape:50000,expenseBeforeOpening:'Печать проекта' },
+  { task:'Нулевой старт 15 ноября сохраняет весь месяц в отчёте', mode:'zero',start:'2026-11-15',
+    rows:[income(14999,{income_date:'2026-11-14'}),income(1500,{income_date:'2026-11-15'}),entry('advance',8000,{received_before_start:true}),
+      entry('project_expense',250,{entry_date:'2026-11-01',description:'Доставка образцов'})],
+    expected:[16499,250,16249],expenseBeforeOpening:'Доставка образцов' },
+  { task:'Первый день месяца и запланированный нулевой старт',day:'2026-11-01',mode:'zero',start:'2026-11-15',active:false,
+    rows:[entry('advance',7500,{entry_date:'2026-11-01'}),expense(500,{expense_date:'2026-11-01'}),expense(350,{expense_date:'2026-11-02'})],
+    expected:[7500,500,7000] },
   { task:'Оплата будущей датой и аннулированный расход', rows:[expense(1999,{expense_date:'2026-11-20'}),expense(300,{deleted_at:day}),income(1500,{income_date:'2026-11-01'})], expected:[1500,0,1500] }
 ];
 
-function seed({rows,start,day,construction,labels}) {
+function seed({rows,start,mode='reconciled',active=true,day,construction,labels}) {
   window.__db.categories.push({id:'furniture',name:'Дизайн мебели',department_id:'d'});
-  window.__db.projects = ['design','arch','furniture','build'].map(type=>({
+  window.__db.projects = ['design','arch','land','furniture','build'].map(type=>({
     id:type+'-qa', name:'QA '+type, category_id:type,status_id:'active', created_at:day+'T00:00:00Z'
   }));
   window.__db.projects.push({id:'archived-land',category_id:'land',name:'Архивный проект',deleted_at:day});
   rows.forEach(({table,...data},i)=>{
     (window.__db[table] ||= []).push({id:'qa-'+i,created_at:day+'T06:00:00Z',...data});
   });
-  const balances = {reserve:75000};
-  window.__journal = {version:1,active:true,revision:2,balances,operations:[],fingerprint:'monthly-qa',
-    workspace:{version:2,active:true,revision:2,as_of:day,opening_mode:start?'zero':'reconciled',start_date:start,
-      cash:75000,reserve:75000,balances,company_expense_labels:labels||{},construction_month:construction||{revenue:0,expense:0},items:[],forecast:Array(91).fill({}),wallets:[
-        {id:'safe',name:'Сейф',is_default:true,balance:75000,active:true}
+  const cash=active?75000:0,balances={reserve:cash};
+  window.__journal = {version:1,active,revision:2,balances,operations:[],fingerprint:'monthly-qa',
+    workspace:{version:2,active,revision:2,as_of:day,opening_mode:mode,start_date:start,
+      cash,reserve:cash,balances,company_expense_labels:labels||{},construction_month:construction||{revenue:0,expense:0},items:[],forecast:Array(91).fill({}),wallets:[
+        {id:'safe',name:'Сейф',is_default:true,balance:cash,active:true}
       ]}};
 }
 
-function parseRubles(text) { return Number(text.replace(/[\s₽]/gu,'').replace(',','.')); }
+function parseRubles(text) { return text==='—'?null:Number(text.replace(/[\s₽]/gu,'').replace(',','.')); }
 async function run(browser, spec, index) {
   const width=index%2===0?390:1280;
   const context=await browser.newContext({viewport:{width,height:844},locale:'ru-RU',timezoneId:'Europe/Moscow',serviceWorkers:'block',reducedMotion:'reduce'});
   try {
-    await context.addInitScript({content:fs.readFileSync(path.join(__dirname,'mock.js'),'utf8')+';('+seed.toString()+')('+JSON.stringify({...spec,day})+')'});
+    await context.addInitScript({content:fs.readFileSync(path.join(__dirname,'mock.js'),'utf8')+';('+seed.toString()+')('+JSON.stringify({day,...spec})+')'});
     await context.route('**/*', async route=>{
       const url=new URL(route.request().url());
       if (url.hostname!=='app.test') return route.fulfill({body:'',contentType:'text/javascript'});
@@ -76,10 +86,13 @@ async function run(browser, spec, index) {
     assert.equal(homeExpenses,spec.expected[1],spec.task);
     assert.equal(await workspace.getByRole('button').count(),0);
     assert.equal(parseRubles(await workspace.locator('article strong').first().innerText()),spec.expected[2]);
-    assert.equal(parseRubles(await workspace.locator('article strong').last().innerText()),75000);
+    const expectedCash=spec.active===false?null:75000;
+    const period=(await workspace.locator('.fw-overview-title p').innerText()).replace(/\s+/gu,' ');
+    assert.equal(period,spec.day==='2026-11-01'?'1 ноября 2026 г.':'1–19 ноября 2026 г.');
+    if(spec.active===false)assert.match(await workspace.getByRole('status').innerText(),/Учёт остатка начнётся/);
     const report=workspace.locator('.fw-overview-grid');
     const actual=(await report.locator('article strong').allTextContents()).map(parseRubles);
-    assert.deepEqual(actual,[spec.expected[2],spec.expected[1],75000],spec.task);
+    assert.deepEqual(actual,[spec.expected[2],spec.expected[1],expectedCash],spec.task);
     assert.deepEqual(await report.locator('article span').allTextContents(),['Заработали чистыми за месяц','Расходы за месяц','Остаток баланса компании']);
     const table=workspace.getByRole('table',{name:'Доходы по направлениям'});
     const lines=await table.locator('tr[data-direction-row]').evaluateAll(trs=>trs.map(tr=>[tr.cells[0].textContent,tr.cells[1].textContent]));
@@ -88,6 +101,15 @@ async function run(browser, spec, index) {
     assert.equal(await table.locator('tfoot').count(),0);
     assert.ok(await table.locator('tbody[aria-label="Проектирование"]').count());
     assert.ok(await table.locator('tbody[aria-label="Строительство"]').count());
+    if(spec.landscape)assert.equal(amounts['Ландшафтный дизайн'],spec.landscape);
+    if(spec.expenseBeforeOpening){
+      const expensePanel=workspace.locator('.fw-company-expenses');
+      await expensePanel.locator('summary').click();
+      const line=expensePanel.locator('li').filter({hasText:spec.expenseBeforeOpening});
+      assert.match(await line.innerText(),/01\.11\.2026/);
+      assert.equal(parseRubles(await line.locator('b').innerText()),spec.expected[1]);
+      await expensePanel.locator('summary').click();
+    }
     if(spec.labels){
       const expensePanel=workspace.locator('.fw-company-expenses');
       await expensePanel.locator('summary').click();

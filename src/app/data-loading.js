@@ -314,6 +314,7 @@ async function loadAllData(){
       session.name=emp.name;
       document.getElementById('loginOverlay').style.display = 'none';
       applyRole();
+      window.dispatchEvent(new Event('arhittek-data-ready'));
       if(!window._pushSubscribeAttempted && 'Notification' in window && Notification.permission === 'granted'){
         window._pushSubscribeAttempted = true;
         subscribeToPush();

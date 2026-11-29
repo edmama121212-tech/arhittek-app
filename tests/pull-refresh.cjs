@@ -6,10 +6,10 @@ const root = path.resolve(process.env.TEST_APP_ROOT || path.join(__dirname, '..'
   const browser = await chromium.launch({executablePath: process.env.BROWSER_EXECUTABLE || undefined,
     args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'], headless: true});
   const results = [], pageErrors = [];
-  async function createPage(touch = true) {
+  async function createPage(touch = true, fixture = '') {
     const context = await browser.newContext({viewport: {width: touch ? 390 : 1280, height: 844},
       hasTouch: touch, isMobile: touch, serviceWorkers: 'block'});
-    await context.addInitScript({path: path.join(__dirname, 'mock.js')});
+    await context.addInitScript({content: fs.readFileSync(path.join(__dirname, 'mock.js'), 'utf8') + '\n' + fixture});
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
       if (url.hostname === 'app.test') {
@@ -323,6 +323,36 @@ const root = path.resolve(process.env.TEST_APP_ROOT || path.join(__dirname, '..'
     assert.deepEqual(await page.evaluate(() => [document.getElementById('appRefreshIndicator').hidden,
       document.getElementById('appRefreshSpacer').getBoundingClientRect().height,
       document.documentElement.scrollWidth <= innerWidth]), [true, 0, true]);
+  });
+  await context.close();
+  ({page, context} = await createPage(false, `
+    __db.projects.push({id:'reload-project',name:'Проверка обновления',category_id:'arch',status_id:'done',price:108000,advance:54000});
+    __db.company_expenses=[{id:'reload-expense',description:'Печать',amount:500,expense_date:new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'}).format(new Date())}];
+    if(sessionStorage.getItem('holdAccess')){
+      const client=supabase.createClient(), rpc=client.rpc.bind(client);
+      const gate=new Promise(resolve=>window.releaseAccess=resolve);
+      client.rpc=async(name,args)=>{if(name==='get_employee_access')await gate;return rpc(name,args);};
+    }
+  `));
+  await check('Reload during a slow sign-in keeps Finance and its expanded expense list', async () => {
+    await page.locator('#nav-finance').click();
+    await page.locator('.fw-company-expenses summary').click();
+    await page.evaluate(() => sessionStorage.setItem('holdAccess','1'));
+    await page.clock.install();
+    await page.reload();
+    // The old eight-second timeout discarded the saved screen while waiting for the server.
+    await page.clock.runFor(9000);
+    assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('arhittek_ui_route_v1')).view),'view-finance');
+    await page.evaluate(() => {sessionStorage.removeItem('holdAccess');releaseAccess();});
+    await page.waitForFunction(() => document.querySelector('#view-finance.active .fw-company-expenses')?.open);
+  });
+  await check('Reload reopens the same project and its Money tab', async () => {
+    await page.locator('.nav-btn[data-view="view-projects"]').click();
+    await page.locator('.proj-row').filter({hasText:'Проверка обновления'}).click();
+    await page.locator('.project-tabs [data-tab="money"]').click();
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector('#view-projects.active') &&
+      editingProjectId==='reload-project' && document.querySelector('#projectSheetOverlay.active .project-tabs [data-tab="money"]')?.getAttribute('aria-selected')==='true');
   });
   await context.close(); await browser.close();
   results.push({name: 'No uncaught browser errors', pass: pageErrors.length === 0, ...(pageErrors.length ? {error: pageErrors.join('; ')} : {})});
