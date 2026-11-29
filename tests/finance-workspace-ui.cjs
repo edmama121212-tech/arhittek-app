@@ -19,7 +19,7 @@ const snapshot=async()=>(await db.query('select public.get_financial_journal() j
 const cmd=(c,p,id,rev)=>db.query('select public.confirm_financial_operation($1,$2,$3,$4) j',[c,p,U(id),rev]);
 const eq=(a,b)=>{assert.deepEqual(a,b);checks++};
 
-await db.exec(fs.readFileSync('supabase/migrations/20261030192422_finance_workspace.sql','utf8'));await db.exec(fs.readFileSync('supabase/receipt-timing.sql','utf8'));await role(1);
+await db.exec(fs.readFileSync('supabase/migrations/20261030192422_finance_workspace.sql','utf8'));await db.exec(fs.readFileSync('supabase/receipt-timing.sql','utf8'));await db.exec(fs.readFileSync('supabase/migrations/20261129124055_company_and_construction_cash.sql','utf8'));await role(1);
 let j=await snapshot();const activatePayload={reason:'Isolated verified cash',confirmed:true,fingerprint:j.fingerprint,cash:100000,amortization:0,projects:[]};
 const path=require('path'),{chromium,webkit}=require('playwright'),root=path.resolve(__dirname,'..');
 const browser=await(process.env.CATALOG_BROWSER==='webkit'?webkit:chromium).launch({executablePath:process.env.BROWSER_EXECUTABLE||undefined,headless:true,args:process.env.CATALOG_BROWSER==='webkit'?[]:['--no-sandbox','--disable-dev-shm-usage']});
@@ -33,13 +33,14 @@ try{
  await page.exposeFunction('__receiptRows',async()=>(await db.query('select * from public.ledger_entries')).rows);
  await page.exposeFunction('__financeRPC',async({name,args={}})=>{try{let data;
  if(name==='get_financial_journal')data=await snapshot();
+ else if(name==='confirm_financial_operation')data=(await db.query('select public.confirm_financial_operation($1,$2,$3,$4) j',[args.p_command,args.p_payload,args.p_operation,args.p_revision])).rows[0].j;
  else if(name==='confirm_finance_workspace')data=(await db.query('select public.confirm_finance_workspace($1,$2,$3,$4) j',[args.p_command,args.p_payload,args.p_operation,args.p_revision])).rows[0].j;
  else if(name==='get_financial_journal_history')data=(await db.query('select public.get_financial_journal_history($1) j',[args.p_before])).rows[0].j;
  else if(name==='get_finance_request')data=(await db.query('select public.get_finance_request($1) j',[args.p_operation])).rows[0].j;
  else throw new Error('Unexpected isolated RPC '+name);
  return {data,error:null};}catch(e){return {data:null,error:{message:e.message,code:e.code}}}});
  await page.goto('https://app.test/');await page.waitForFunction(()=>state.financialDataReady);
- await page.evaluate(async()=>{const old=sb.rpc.bind(sb);sb.rpc=async(n,a)=>{if(['get_financial_journal','confirm_finance_workspace','get_financial_journal_history','get_finance_request'].includes(n)){const r=await __financeRPC({name:n,args:a});if(window.__loseOnce&&n==='confirm_finance_workspace'&&!r.error){window.__loseOnce=false;return {data:null,error:{message:'Simulated lost response'}};}return r;}return old(n,a)};await loadAll();});
+ await page.evaluate(async()=>{const old=sb.rpc.bind(sb);sb.rpc=async(n,a)=>{if(['get_financial_journal','confirm_financial_operation','confirm_finance_workspace','get_financial_journal_history','get_finance_request'].includes(n)){const r=await __financeRPC({name:n,args:a});if(window.__loseOnce&&n==='confirm_finance_workspace'&&!r.error){window.__loseOnce=false;return {data:null,error:{message:'Simulated lost response'}};}return r;}return old(n,a)};await loadAll();});
  await page.locator('.nav-btn[data-view="view-finance"]').click();await page.waitForSelector('#financeWorkspace');
  eq(await page.locator('#financeWorkspace').getByText('Укажите начальный остаток в настройках денег.',{exact:true}).isVisible(),true);
  await page.evaluate(()=>{window.__beforeZero=state.financialJournal;const j=state.financialJournal;state.financialJournal={...j,opening_mode:'zero',start_date:'2026-11-01',workspace:{...j.workspace,opening_mode:'zero',start_date:'2026-11-01'}};ARHITTEKFinanceWorkspace.render();});
@@ -80,10 +81,27 @@ try{
  eq(await page.locator('[data-finance-tool="history"]').evaluate(b=>document.activeElement===b),true);
  await page.locator('#nav-finance').click();
  const priorJournal=await page.evaluate(()=>state.financialJournal);
+ await page.evaluate(()=>{
+   const j=state.financialJournal,balances={reserve:315800,'project:construction':472000};
+   state.financialJournal={...j,balances,workspace:{...j.workspace,balances,reserve:315800,cash:787800,company_cash:315800,object_cash:472000,
+     wallets:[{...j.workspace.wallets.find(w=>w.is_default),balance:787800}]}};
+   ARHITTEKFinanceWorkspace.render();
+ });
+ eq((await page.locator('.studio-money-grid article strong').last().innerText()).replace(/[^0-9]/g,''),'315800');
+ await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('balance'));
+ const countModal=page.locator('#financeWorkspaceModal');
+ eq((await countModal.locator('.fw-row strong').innerText()).split(',')[0].replace(/[^0-9]/g,''),'315800');
+ await countModal.locator('[name=target]').fill('315800');
+ await countModal.locator('[name=reason]').fill('Сверка собственных денег');
+ await countModal.getByRole('switch').check();
+ await countModal.locator('[type=submit]').click();
+ await countModal.getByText('Указанная сумма уже совпадает с остатком').waitFor();
+ await countModal.locator('[data-close]').click();
+ await page.locator('#nav-finance').click();
  for(const [cash,reserve] of [[400,-2400],[-50,-200],[400,100],[0,0]]){
   await page.evaluate(({journal,cash,reserve})=>{
    const balances={reserve,amortization:cash-reserve};
-   state.financialJournal={...journal,balances,workspace:{...journal.workspace,balances,cash,reserve,wallets:[
+   state.financialJournal={...journal,balances,workspace:{...journal.workspace,balances,cash,company_cash:cash,object_cash:0,reserve,wallets:[
     {...journal.workspace.wallets.find(w=>w.is_default),balance:cash-10},{id:'other-wallet',name:'Банк',active:true,balance:10}]}};
    ARHITTEKFinanceWorkspace.render();
   },{journal:priorJournal,cash,reserve});
@@ -224,6 +242,19 @@ try{
  eq(receipt.received_before_start,true);eq(Number(receipt.amount),50000);
  const excluded=await page.evaluate(()=>!ARHITTEKCash.cashEvents(state).some(x=>x.row.id==='20000000-0000-4000-8000-000000000901'));
  eq(excluded,true);
+ const validReceipt=U(902),designId=U(10);
+ await db.query("insert into public.ledger_entries(id,project_id,type,amount,entry_date,description) values($1,$2,'final_payment',10000,$3,'Partial final payment')",[validReceipt,designId,receiptDay]);
+ await db.query('update public.projects set advance=60000,balance=40000 where id=$1',[designId]);
+ await page.evaluate(async({designId})=>{
+   __db.projects=[{id:designId,name:'Договор',category_id:'design',fee_base:'m2',status_id:'active',price:100000,advance:60000,balance:40000}];
+   __db.ledger_entries=await __receiptRows();await loadAll();openProjectSheet(designId);
+ },{designId});
+ await page.locator('#project-tab-money').click();
+ const cancelReceipt=page.locator('#pf-payment-history .list-item').filter({hasText:'Partial final payment'}).getByTitle('Отменить платёж');
+ await cancelReceipt.click();await page.locator('#journalReason').fill('Неверная сумма второго перевода');
+ await page.locator('#journalConfirm').click();await page.waitForSelector('#financialJournalSheet',{state:'detached'});
+ const reversed=await db.query('select advance,balance,(select deleted_at is not null from public.ledger_entries where id=$2) cancelled from public.projects where id=$1',[designId,validReceipt]);
+ eq([Number(reversed.rows[0].advance),Number(reversed.rows[0].balance),reversed.rows[0].cancelled],[50000,50000,true]);
  eq(errors,[]);console.log(JSON.stringify({passed:checks,failed:[]}));
 }finally{await browser.close();await db.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

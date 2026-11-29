@@ -30,7 +30,7 @@ const original={
   await page.waitForFunction(()=>typeof state!=='undefined'&&state.financialDataReady&&!loadAllInFlight);
   await page.evaluate(async()=>{await loadCards();openCardEditor('legacy-15726')});
   const save=page.locator('#ce-save-btn'),overlay=page.locator('#cardEditorOverlay');
-  assert.equal(await page.locator('#feature-btn-flat').getAttribute('aria-pressed'),'true');
+  assert.equal(await page.locator('#feature-btn-flat').isChecked(),true);
   assert.equal((await page.locator('#ce-tags').inputValue()).includes('Плоская кровля'),false,'System tags belong to switches');
   await page.locator('#feature-btn-flat').click();
   assert.equal((await page.locator('#prev-tags').innerText()).includes('Плоская кровля'),false,'Flat roof disappears from preview');

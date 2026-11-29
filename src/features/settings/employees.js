@@ -63,7 +63,7 @@ function openEmployeeSheet(id){
       const option=new Option(e.role,e.role);option.dataset.legacyRole='true';roleSelect.add(option);
     }
     roleSelect.value=e.role||'Сотрудник';
-    document.getElementById('ef-active').value = e.active===false ? 'false' : 'true';
+    document.getElementById('ef-active').checked = e.active!==false;
     document.getElementById('ef-pin').value = '';
     document.getElementById('ef-can-edit-cards').checked = !!e.can_edit_cards;
     // Если поля can_see_* ещё не заданы явно (null) — подставляем текущее фактическое поведение по роли, как отправную точку
@@ -84,7 +84,7 @@ function openEmployeeSheet(id){
     deleteBtn.textContent = 'Удалить';
     document.getElementById('ef-name').value = '';
     document.getElementById('ef-role').value = 'Сотрудник';
-    document.getElementById('ef-active').value = 'true';
+    document.getElementById('ef-active').checked = true;
     document.getElementById('ef-pin').value = '';
     document.getElementById('ef-can-edit-cards').checked = false;
     document.getElementById('ef-see-projects').checked = true;
@@ -119,7 +119,7 @@ async function saveEmployee(){
   const payload = {
     name,
     role: document.getElementById('ef-role').value.trim(),
-    active: document.getElementById('ef-active').value === 'true',
+    active: document.getElementById('ef-active').checked,
   };
   const pinInput = document.getElementById('ef-pin').value.trim();
   if(session && session.isAdmin){

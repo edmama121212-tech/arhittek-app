@@ -107,7 +107,7 @@ function renderNotifSettings(){
     card.innerHTML = `
       <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
         <div>
-          <div style="font-size:13px; font-weight:600; color:#3ecf6b;">Уведомления включены ✓</div>
+          <div style="font-size:13px; font-weight:600; color:#3ecf6b;">Уведомления включены</div>
           <div class="hint" style="margin-top:2px;">Просрочки и важные события</div>
         </div>
         <button class="btn btn-secondary" id="notifTestBtn" style="width:auto; padding:8px 14px; font-size:12px;">Тест</button>
@@ -115,7 +115,7 @@ function renderNotifSettings(){
     `;
     const testBtn = document.getElementById('notifTestBtn');
     if(testBtn) testBtn.addEventListener('click', ()=>{
-      sendLocalNotification('ARHITTEK', 'Тестовое уведомление ✓', 'test');
+      sendLocalNotification('ARHITTEK', 'Тестовое уведомление', 'test');
       showToast('Уведомление отправлено');
     });
     return;
@@ -147,7 +147,7 @@ function renderNotifSettings(){
   const enableBtn = document.getElementById('notifEnableBtn');
   if(enableBtn) enableBtn.addEventListener('click', async ()=>{
     const ok = await requestNotificationPermission();
-    if(ok) showToast('Уведомления включены ✓');
+    if(ok) showToast('Уведомления включены');
     renderNotifSettings();
   });
 }
@@ -231,7 +231,7 @@ function showNotifPrompt(){
           <div style="font-size:13px;font-weight:600;margin-bottom:2px;">Включить уведомления?</div>
           <div style="font-size:11px;color:rgba(255,255,255,0.5);">Просрочки и важные события</div>
         </div>
-        <button onclick="requestNotificationPermission().then(ok=>{ if(ok) showToast('Уведомления включены ✓'); this.closest('[data-notif-toast]').remove(); })" style="background:var(--blue);color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">Включить</button>
+        <button onclick="requestNotificationPermission().then(ok=>{ if(ok) showToast('Уведомления включены'); this.closest('[data-notif-toast]').remove(); })" style="background:var(--blue);color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">Включить</button>
         <button onclick="this.closest('[data-notif-toast]').remove()" style="background:transparent;color:rgba(255,255,255,0.4);border:none;font-size:18px;cursor:pointer;padding:4px;">×</button>
       `;
       toast.setAttribute('data-notif-toast','1');

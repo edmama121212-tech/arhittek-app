@@ -380,24 +380,18 @@ const root = path.resolve(__dirname, '..');
   });
   for (const width of [390, 360]) {
     await page.setViewportSize({width, height: 900});
-    for (const tab of ['overview', 'team', 'expense', 'reserve']) {
-      await page.evaluate(tab => document.querySelector('[data-fin-tab="' + tab + '"]').click(), tab);
-      await check('Finance ' + tab + ' fits ' + width + 'px', () => {
-        const panel = document.querySelector('.finance-visual-panel:not([hidden]) .cash-panel');
-        return panel.getBoundingClientRect().width > 0 && panel.scrollWidth <= panel.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1;
-      }, true);
-    }
+    await check('Current finance summary fits '+width+'px',()=>{
+      const grid=document.querySelector('#financeWorkspace .fw-overview-grid');
+      const cards=[...grid.querySelectorAll('article')];
+      return cards.length===3&&[grid,...cards].every(el=>{
+        const rect=el.getBoundingClientRect();
+        return rect.width>0&&rect.left>=0&&rect.right<=innerWidth+1&&el.scrollWidth<=el.clientWidth+1;
+      })&&document.documentElement.scrollWidth<=innerWidth+1;
+    },true);
   }
-  if (process.env.TEST_OUTPUT) {
-    await page.evaluate(() => document.querySelector('[data-fin-tab="overview"]').click());
-    await page.waitForTimeout(300);
-    await page.evaluate(() => document.getElementById('toast').classList.remove('show'));
-    await page.screenshot({path: path.join(process.env.TEST_OUTPUT, 'finance-mobile.png'), fullPage: true});
-    for (const tab of ['team', 'reserve']) {
-      await page.evaluate(tab => document.querySelector('[data-fin-tab="' + tab + '"]').click(), tab);
-      await page.waitForTimeout(250);
-      await page.screenshot({path: path.join(process.env.TEST_OUTPUT, 'finance-' + tab + '-mobile.png'), fullPage: true});
-    }
+  if(process.env.TEST_OUTPUT){
+    await page.evaluate(()=>document.getElementById('toast').classList.remove('show'));
+    await page.screenshot({path:path.join(process.env.TEST_OUTPUT,'finance-mobile.png'),fullPage:true});
   }
   const output = process.env.TEST_OUTPUT;
   if (output) { fs.mkdirSync(output, {recursive: true}); fs.writeFileSync(path.join(output, 'reserve-results.json'), JSON.stringify({results, errors}, null, 2)); }

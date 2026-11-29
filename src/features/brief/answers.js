@@ -507,7 +507,7 @@ function renderKpServices(){
       <div class="hint">По тарифу: ${kpMoney(item.rate)}/${escapeHtml(item.unit)}</div>
       <div class="kp-saving" hidden><strong></strong><span></span></div>
       <button type="button" hidden class="icon-btn kp-reset-rate" onclick="updateKpService('${s.id}','customRate','')">Вернуть цену из прайса</button>
-      ${item.unit === 'м²' ? `<label style="display:flex;gap:10px;align-items:center;margin:10px 0"><input type="checkbox" ${s.preliminaryArea?'checked':''} onchange="updateKpService('${s.id}','preliminaryArea',this.checked)" style="width:auto">Предварительная площадь</label>${s.preliminaryArea?'<div class="note">Площадь и стоимость могут увеличиться или уменьшиться в ходе проектирования. Итоговый расчёт — по уточнённой площади и согласованному тарифу за м².</div>':''}` : ''}
+      ${item.unit === 'м²' ? `<label style="display:flex;gap:10px;align-items:center;margin:10px 0"><input type="checkbox" role="switch" ${s.preliminaryArea?'checked':''} onchange="updateKpService('${s.id}','preliminaryArea',this.checked)">Предварительная площадь</label>${s.preliminaryArea?'<div class="note">Площадь и стоимость могут увеличиться или уменьшиться в ходе проектирования. Итоговый расчёт — по уточнённой площади и согласованному тарифу за м².</div>':''}` : ''}
       <div class="kp-service-sum"></div>
     </div>`;
   }).join('');

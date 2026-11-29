@@ -23,7 +23,7 @@ const {chromium}=require('playwright');const root=path.resolve(__dirname,'..');
   });
   await page.click('#ct-project-picker');await page.fill('#ct-project-search','Квартира');await page.locator('#ct-project-results button').filter({hasText:'Квартира'}).click();assert.equal(await page.inputValue('#ct-area'),'100');
   await page.selectOption('#ct-tariff','catalog:0');assert.equal(await page.inputValue('#ct-price'),'160000');
-  await page.selectOption('#ct-discount-mode','discount');await page.fill('#ct-discount-pct','10');
+  await page.check('#ct-discount-mode');await page.fill('#ct-discount-pct','10');
   assert.equal(await page.inputValue('#ct-price'),'144000');
   assert.match(await page.locator('#ct-price-preview').innerText(),/100 м² × 1\s*440 ₽\/м² = 144\s*000 ₽/);
   await page.fill('#ct-number','TARIFF-1');await page.fill('#ct-client-name','Тестовый заказчик');
@@ -46,8 +46,8 @@ const {chromium}=require('playwright');const root=path.resolve(__dirname,'..');
   for(const text of Object.values(exported)){
    assert.match(text,/Площадь объекта: 100 м²/);assert.match(text,/Стандарт/);assert.match(text,/Скидка: 10%/);assert.match(text,/1\s*440/);assert.match(text,/144\s*000/);
   }
-  await page.selectOption('#ct-discount-mode','none');assert.equal(await page.inputValue('#ct-price'),'160000');
-  await page.fill('#ct-area','80.25');await page.fill('#ct-rate','1234.56');await page.selectOption('#ct-discount-mode','discount');await page.fill('#ct-discount-pct','12.5');
+  await page.uncheck('#ct-discount-mode');assert.equal(await page.inputValue('#ct-price'),'160000');
+  await page.fill('#ct-area','80.25');await page.fill('#ct-rate','1234.56');await page.check('#ct-discount-mode');await page.fill('#ct-discount-pct','12.5');
   assert.equal(await page.inputValue('#ct-price'),'86689.26');
   await page.evaluate(()=>{__pdfText=[];exportContractToPdf();exportContractToWord();});
   const decimals=await page.evaluate(async()=>[__pdfText.join('\n'),await __contractBlob.text()]);

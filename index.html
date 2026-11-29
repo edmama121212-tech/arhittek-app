@@ -320,12 +320,7 @@
   .field input, .field select, .field textarea{min-width:0;}
   .field input[type="date"]{-webkit-appearance:none; appearance:none;}
   /* Чек-бокс этапа (встроенный чек-лист) */
-  .stage-check{position:relative; width:22px; height:22px; flex-shrink:0; padding:0; background:transparent; border:2px solid var(--line-strong); border-radius:6px; cursor:pointer; margin-right:10px; display:flex; align-items:center; justify-content:center; font-size:14px; font-weight:800; color:#fff; transition:all .12s;}
-  .stage-check::before{content:""; position:absolute; inset:-13px;}
-  .list-item.stage-item > .stage-check{flex:0 0 22px; min-width:22px; max-width:22px;}
   .stage-item .li-name{white-space:normal; overflow-wrap:anywhere;}
-  .stage-check:hover{border-color:var(--blue);}
-  .stage-check.done{background:var(--green, #52b788); border-color:var(--green, #52b788);}
   /* Блок «Активные проекты · Дизайн и Архитектура» */
   .dept-split{display:flex; gap:16px;}
   .dept-col{flex:1; min-width:0;}
@@ -845,15 +840,15 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       <div class="studio-groups">
 <details class="studio-group" id="studio-look"><summary><span><strong>Внешний вид</strong><small>Тема и анимация</small></span></summary><div class="studio-group-body">
 <div class="studio-option"><label for="pref-theme">Тема приложения</label><select id="pref-theme" data-studio-key="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option><option value="system">Как на устройстве</option></select></div>
-<div class="studio-option"><label for="pref-motion">Анимация интерфейса</label><input type="checkbox" role="switch" class="studio-switch" id="pref-motion" data-studio-key="motion"></div>
+<div class="studio-option"><label for="pref-motion">Анимация интерфейса</label><input type="checkbox" role="switch" id="pref-motion" data-studio-key="motion"></div>
 </div></details>
 <details class="studio-group" id="studio-projects"><summary><span><strong>Карточки проектов</strong><small>Список, вкладки и оплата команды</small></span></summary><div class="studio-group-body">
 <div class="studio-option"><label for="pref-projectTab">При открытии карточки</label><select id="pref-projectTab" data-studio-key="projectTab"><option value="overview">Обзор</option><option value="team">Команда</option><option value="money">Деньги</option><option value="files">Документы</option></select></div>
 <div class="studio-option"><label for="pref-projectOrder">Порядок проектов</label><select id="pref-projectOrder" data-studio-key="projectOrder"><option value="number">По номеру, новые сверху</option><option value="name">По названию</option><option value="deadline">По ближайшему сроку</option></select></div>
-<div class="studio-option"><label for="pref-projectClient">Имя заказчика в списке</label><input type="checkbox" role="switch" class="studio-switch" id="pref-projectClient" data-studio-key="projectClient"></div>
-<div class="studio-option"><label for="pref-projectAddress">Адрес в списке</label><input type="checkbox" role="switch" class="studio-switch" id="pref-projectAddress" data-studio-key="projectAddress"></div>
-<div class="studio-option"><label for="pref-projectTeam">Исполнители в списке</label><input type="checkbox" role="switch" class="studio-switch" id="pref-projectTeam" data-studio-key="projectTeam"></div>
-<div class="studio-option"><label for="pref-projectMoney">Стоимость и остаток в списке владельца</label><input type="checkbox" role="switch" class="studio-switch" id="pref-projectMoney" data-studio-key="projectMoney"></div>
+<div class="studio-option"><label for="pref-projectClient">Имя заказчика в списке</label><input type="checkbox" role="switch" id="pref-projectClient" data-studio-key="projectClient"></div>
+<div class="studio-option"><label for="pref-projectAddress">Адрес в списке</label><input type="checkbox" role="switch" id="pref-projectAddress" data-studio-key="projectAddress"></div>
+<div class="studio-option"><label for="pref-projectTeam">Исполнители в списке</label><input type="checkbox" role="switch" id="pref-projectTeam" data-studio-key="projectTeam"></div>
+<div class="studio-option"><label for="pref-projectMoney">Стоимость и остаток в списке владельца</label><input type="checkbox" role="switch" id="pref-projectMoney" data-studio-key="projectMoney"></div>
 <div class="studio-option"><label for="pref-designRate">Ставка за м² для нового начисления, ₽<small>Подставляется при добавлении оплаты сотруднику.</small></label><span class="studio-entry"><input type="number" id="pref-designRate" data-studio-key="designRate" min="1" max="100000" step="1" required inputmode="decimal" aria-label="Ставка за м² для нового начисления, ₽"><button type="button" data-save-pref="designRate" aria-label="Сохранить: Ставка за м² для нового начисления, ₽">Сохранить</button></span></div>
       <div class='section-label'><span class='lbl-text'>Категории проектов</span><span class='section-label-line'></span></div>
       <div class='card' id='categoriesCard'>
@@ -863,16 +858,16 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
 </div></details>
 <details class="studio-group" id="studio-construction"><summary><span><strong>Строительные объекты</strong><small>Список объектов, вкладки и наценка</small></span></summary><div class="studio-group-body">
 <div class="studio-option"><label for="pref-objectTab">При открытии объекта</label><select id="pref-objectTab" data-studio-key="objectTab"><option value="materials">Материалы</option><option value="works">Работы</option><option value="photos">Фото</option></select></div>
-<div class="studio-option"><label for="pref-objectCompleted">Завершённые объекты в общем списке</label><input type="checkbox" role="switch" class="studio-switch" id="pref-objectCompleted" data-studio-key="objectCompleted"></div>
-<div class="studio-option"><label for="pref-objectAddress">Адрес в списке объектов</label><input type="checkbox" role="switch" class="studio-switch" id="pref-objectAddress" data-studio-key="objectAddress"></div>
-<div class="studio-option"><label for="pref-objectCosts">Подробные расходы в списке владельца</label><input type="checkbox" role="switch" class="studio-switch" id="pref-objectCosts" data-studio-key="objectCosts"></div>
+<div class="studio-option"><label for="pref-objectCompleted">Завершённые объекты в общем списке</label><input type="checkbox" role="switch" id="pref-objectCompleted" data-studio-key="objectCompleted"></div>
+<div class="studio-option"><label for="pref-objectAddress">Адрес в списке объектов</label><input type="checkbox" role="switch" id="pref-objectAddress" data-studio-key="objectAddress"></div>
+<div class="studio-option"><label for="pref-objectCosts">Подробные расходы в списке владельца</label><input type="checkbox" role="switch" id="pref-objectCosts" data-studio-key="objectCosts"></div>
 <div class="studio-option"><label for="pref-objectMarkup">Наценка для новых объектов, %<small>Ставка подставляется в карточку нового строительного объекта.</small></label><span class="studio-entry"><input type="number" id="pref-objectMarkup" data-studio-key="objectMarkup" min="0" max="100" step="0.01" required inputmode="decimal" aria-label="Наценка для новых объектов, %"><button type="button" data-save-pref="objectMarkup" aria-label="Сохранить: Наценка для новых объектов, %">Сохранить</button></span></div>
 </div></details>
 <details class="studio-group" id="studio-catalog"><summary><span><strong>Каталог</strong><small>Карточки, клиентские ссылки, WhatsApp и цены</small></span></summary><div class="studio-group-body">
-<div class="studio-option"><label for="pref-catalogStats">Сводка по этажности и стилю в приложении</label><input type="checkbox" role="switch" class="studio-switch" id="pref-catalogStats" data-studio-key="catalogStats"></div>
+<div class="studio-option"><label for="pref-catalogStats">Сводка по этажности и стилю в приложении</label><input type="checkbox" role="switch" id="pref-catalogStats" data-studio-key="catalogStats"></div>
 <div class="studio-option"><label for="pref-catalogOrder">Порядок карточек<small>В приложении и по клиентской ссылке.</small></label><select id="pref-catalogOrder" data-studio-key="catalogOrder"><option value="number">По номеру, новые сверху</option><option value="area">По площади, от меньшей</option><option value="name">По названию</option></select></div>
-<div class="studio-option"><label for="pref-catalogIncludes">Блок «Что входит и гарантии» у клиента</label><input type="checkbox" role="switch" class="studio-switch" id="pref-catalogIncludes" data-studio-key="catalogIncludes"></div>
-<div class="studio-option"><label for="pref-catalogPrices">Показывать цены в каталоге клиента</label><input type="checkbox" role="switch" class="studio-switch" id="pref-catalogPrices" data-studio-key="catalogPrices"></div>
+<div class="studio-option"><label for="pref-catalogIncludes">Блок «Что входит и гарантии» у клиента</label><input type="checkbox" role="switch" id="pref-catalogIncludes" data-studio-key="catalogIncludes"></div>
+<div class="studio-option"><label for="pref-catalogPrices">Показывать цены в каталоге клиента</label><input type="checkbox" role="switch" id="pref-catalogPrices" data-studio-key="catalogPrices"></div>
 <div class="studio-option"><label for="pref-catalogPhone">Телефон и WhatsApp для заявок<small>С кодом страны, например +7 922 659-38-72.</small></label><span class="studio-entry"><input type="tel" id="pref-catalogPhone" data-studio-key="catalogPhone" maxlength="24" required autocomplete="off" aria-label="Телефон и WhatsApp для заявок"><button type="button" data-save-pref="catalogPhone" aria-label="Сохранить: Телефон и WhatsApp для заявок">Сохранить</button></span></div>
 <div class="studio-option"><label for="pref-shareDays">Срок новой ссылки, созданной вручную</label><select id="pref-shareDays" data-studio-key="shareDays"><option value="2">2 дня</option><option value="3">3 дня</option><option value="4">4 дня</option><option value="5">5 дней</option><option value="6">6 дней</option><option value="7">7 дней</option><option value="14">14 дней</option><option value="30">30 дней</option><option value="90">3 месяца</option><option value="0">Бессрочно</option></select></div>
 <div class='section-label' id='catalogPriceSection' style='display:none;'><span class='lbl-text'>Цена готовых проектов (каталог)</span><span class='section-label-line'></span></div>
@@ -920,8 +915,8 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       <button class='btn btn-secondary' id='addTariffBtn'>+ Добавить тариф</button>
 </div></details>
 <details class="studio-group" id="studio-notifications"><summary><span><strong>Уведомления</strong><small>Напоминания и разрешение на этом устройстве</small></span></summary><div class="studio-group-body">
-<div class="studio-option"><label for="pref-overdueAlerts">Напоминания о просроченных сроках</label><input type="checkbox" role="switch" class="studio-switch" id="pref-overdueAlerts" data-studio-key="overdueAlerts"></div>
-<div class="studio-option"><label for="pref-rentAlerts">Напоминание о доходе от аренды</label><input type="checkbox" role="switch" class="studio-switch" id="pref-rentAlerts" data-studio-key="rentAlerts"></div>
+<div class="studio-option"><label for="pref-overdueAlerts">Напоминания о просроченных сроках</label><input type="checkbox" role="switch" id="pref-overdueAlerts" data-studio-key="overdueAlerts"></div>
+<div class="studio-option"><label for="pref-rentAlerts">Напоминание о доходе от аренды</label><input type="checkbox" role="switch" id="pref-rentAlerts" data-studio-key="rentAlerts"></div>
       <div class='section-label'><span class='lbl-text'>Уведомления</span><span class='section-label-line'></span></div>
       <div class='card' id='notifSettingsCard'>
         <div class='loading-state'>Загрузка…</div>
@@ -982,13 +977,13 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
         <label>Какие блоки показать в PDF</label>
         <div style="display:flex; flex-direction:column; gap:10px; margin-top:6px;">
           <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; text-transform:none; letter-spacing:0; color:var(--text); font-weight:normal;">
-            <input type="checkbox" id="kp-show-company" checked style="width:16px;height:16px;accent-color:var(--blue);"> Реквизиты компании (ИНН, ОГРН, адрес)
+            <input type="checkbox" role="switch" id="kp-show-company" checked> Реквизиты компании (ИНН, ОГРН, адрес)
           </label>
           <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; text-transform:none; letter-spacing:0; color:var(--text); font-weight:normal;">
-            <input type="checkbox" id="kp-show-account" style="width:16px;height:16px;accent-color:var(--blue);"> Реквизиты расчётного счёта
+            <input type="checkbox" role="switch" id="kp-show-account"> Реквизиты расчётного счёта
           </label>
           <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; text-transform:none; letter-spacing:0; color:var(--text); font-weight:normal;">
-            <input type="checkbox" id="kp-show-card" style="width:16px;height:16px;accent-color:var(--blue);"> Банковская карта
+            <input type="checkbox" role="switch" id="kp-show-card"> Банковская карта
           </label>
         </div>
         <div class="hint" style="margin-top:8px;">Выберите один или несколько блоков — они появятся в PDF и Excel.</div>
@@ -1352,8 +1347,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       <div id="ct-discount-fields" hidden>
         <div class="field-row">
           <div class="field">
-            <label for="ct-discount-mode">Цена по тарифу</label>
-            <select id="ct-discount-mode"><option value="none">Без скидки</option><option value="discount">Со скидкой</option></select>
+            <label class="app-switch-row">Применить скидку<input type="checkbox" role="switch" id="ct-discount-mode"></label>
           </div>
           <div class="field" id="ct-discount-value-field" hidden>
             <label for="ct-discount-pct">Скидка, %</label>
@@ -1415,7 +1409,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
           </section>
             <button type="button" class="ce-shot-open" onclick="CatalogScreenshot.open()">📷 Сканировать и вставить</button>
             <div id="ce-shot-panel" class="ce-shot-panel" hidden></div>
-            <button type="button" class="ce-shot-open" onclick="CatalogQuality.checkEditor()">✓ Перепроверить карточку</button>
+            <button type="button" class="ce-shot-open" onclick="CatalogQuality.checkEditor()">Перепроверить карточку</button>
             <p id="ce-quality-status" class="catalog-pdf-import" role="status" aria-live="polite" hidden></p>
 
           <div style="font-size:10px;color:#6b7280;letter-spacing:.08em;text-transform:uppercase;font-weight:600;margin-bottom:8px;">ЭТАЖНОСТЬ</div>
@@ -1428,10 +1422,10 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
         </div>
         <div style="margin-bottom:14px;">
           <div style="font-size:10px;color:#6b7280;letter-spacing:.08em;text-transform:uppercase;font-weight:600;margin-bottom:8px;">ОСОБЕННОСТИ</div>
-          <div style="display:flex;gap:6px;">
-            <button id="feature-btn-basement" onclick="toggleFeature('basement',this)" style="flex:1;padding:9px;border-radius:9px;border:1px solid #374151;background:transparent;color:#6b7280;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">Цокольный эт.</button>
-            <button id="feature-btn-mansard" onclick="toggleFeature('mansard',this)" style="flex:1;padding:9px;border-radius:9px;border:1px solid #374151;background:transparent;color:#6b7280;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">Мансарда</button>
-            <button id="feature-btn-flat" onclick="toggleFeature('flat',this)" style="flex:1;padding:9px;border-radius:9px;border:1px solid #374151;background:transparent;color:#6b7280;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">Плоск. кровля</button>
+          <div>
+            <label class="app-switch-row">Цокольный этаж<input type="checkbox" role="switch" id="feature-btn-basement" onchange="toggleFeature('basement')"></label>
+            <label class="app-switch-row">Мансарда<input type="checkbox" role="switch" id="feature-btn-mansard" onchange="toggleFeature('mansard')"></label>
+            <label class="app-switch-row">Плоская кровля<input type="checkbox" role="switch" id="feature-btn-flat" onchange="toggleFeature('flat')"></label>
           </div>
         </div>
         <div style="margin-bottom:14px;">
@@ -1477,7 +1471,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       </div>
 
       <div style="padding:12px;border-top:1px solid #1f2937;background:#0d1117;flex-shrink:0;">
-        <button onclick="saveCard()" id="ce-save-btn" style="width:100%;background:#3b82f6;color:#fff;border:none;border-radius:10px;padding:14px;font-size:14px;font-weight:700;cursor:pointer;margin-bottom:8px;font-family:inherit;">✓ Сохранить проект</button>
+        <button onclick="saveCard()" id="ce-save-btn" style="width:100%;background:#3b82f6;color:#fff;border:none;border-radius:10px;padding:14px;font-size:14px;font-weight:700;cursor:pointer;margin-bottom:8px;font-family:inherit;">Сохранить проект</button>
         <div id="ce-delete-row" style="display:none;">
           <button onclick="deleteCard()" style="width:100%;background:transparent;border:1px solid rgba(239,68,68,0.3);color:#ef4444;border-radius:10px;padding:12px;font-size:13px;cursor:pointer;font-family:inherit;">Удалить проект</button>
         </div>
@@ -1526,7 +1520,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:14px;">
               <div style="background:#E2E2E2;border:1px solid #D0D0D0;border-radius:10px;padding:8px;display:flex;gap:6px;"><span>📐</span><span style="font-size:11px;color:#1A1A1A;line-height:1.3;">Архитектурные решения (АР)</span></div>
               <div style="background:#E2E2E2;border:1px solid #D0D0D0;border-radius:10px;padding:8px;display:flex;gap:6px;"><span>🎨</span><span style="font-size:11px;color:#1A1A1A;line-height:1.3;">3D-визуализация всех фасадов</span></div>
-              <div style="background:#E2E2E2;border:1px solid #D0D0D0;border-radius:10px;padding:8px;display:flex;gap:6px;"><span>✅</span><span style="font-size:11px;color:#1A1A1A;line-height:1.3;">Адаптация под ваш участок</span></div>
+              <div style="background:#E2E2E2;border:1px solid #D0D0D0;border-radius:10px;padding:8px;display:flex;gap:6px;"><span>📍</span><span style="font-size:11px;color:#1A1A1A;line-height:1.3;">Адаптация под ваш участок</span></div>
               <div style="background:#E2E2E2;border:1px solid #D0D0D0;border-radius:10px;padding:8px;display:flex;gap:6px;"><span>✏️</span><span style="font-size:11px;color:#1A1A1A;line-height:1.3;">Возможны правки</span></div>
             </div>
           </div>
@@ -1740,20 +1734,20 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
     <div class="accent-title">Цена и оплата</div>
     <div class="field-row3">
       <div class="field">
-        <label>Цена, ₽</label>
+        <label for="pf-price">Цена договора, ₽</label>
         <input type="number" id="pf-price" placeholder="0">
       </div>
       <div class="field">
-        <label>Получено, ₽</label>
+        <label for="pf-advance">Получено от клиента, ₽</label>
         <input type="number" id="pf-advance" placeholder="0" readonly title="Изменяется только через «Принять платёж»">
       </div>
       <div class="field">
-        <label>Остаток, ₽</label>
+        <label for="pf-balance">Осталось получить, ₽</label>
         <input type="number" id="pf-balance" placeholder="0" readonly title="Рассчитывается автоматически">
         <small id="pf-cash-overspend" style="color:var(--red)" hidden></small>
       </div>
     </div>
-    <div class="hint" style="margin:-6px 0 0;">«Получено» и «Остаток» обновляются автоматически после платежей (кнопка «Принять платёж» ниже).</div>
+    <div class="hint" id="pf-payment-hint" style="margin:-6px 0 0;">Записывайте платёж, когда деньги поступили. Аванс уже входит в полученную сумму.</div>
     </div>
 
     <div class="accent-block ab-gold" id="pf-compensation-block">
@@ -1993,7 +1987,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
     </div>
 
     <div class="field" style="display:flex;align-items:center;gap:8px;flex-direction:row;">
-      <input type="checkbox" id="invSheet-paid-client" style="width:auto;">
+      <input type="checkbox" role="switch" id="invSheet-paid-client">
       <label style="margin:0;" for="invSheet-paid-client">🤝 Оплачено заказчиком напрямую (минуя компанию)</label>
     </div>
 
@@ -2051,7 +2045,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       </div>
     </div>
 
-    <label style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="payment-before-start" style="width:auto">Получено до начала текущего учёта, точная дата неизвестна</label>
+    <label style="display:flex;align-items:center;gap:10px"><input type="checkbox" role="switch" id="payment-before-start">Получено до начала текущего учёта, точная дата неизвестна</label>
     <p class="note">Прежняя оплата уменьшит долг клиента, но не увеличит сегодняшнюю выручку или деньги сверх начального остатка.</p>
     <div class="field">
       <label>Комментарий</label>
@@ -2082,11 +2076,8 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       <div class="hint" id="ef-role-access" style="margin-top:8px;" aria-live="polite"></div>
     </div>
     <div class="field">
-      <label>Статус</label>
-      <select id="ef-active">
-        <option value="true">Активен</option>
-        <option value="false">Неактивен (архив)</option>
-      </select>
+      <label class="app-switch-row">Сотрудник активен<input type="checkbox" role="switch" id="ef-active" aria-describedby="ef-active-hint"></label>
+      <div class="hint" id="ef-active-hint">Выключите, чтобы перевести сотрудника в архив.</div>
     </div>
     <div class="field" id="ef-pin-field" style="display:none;">
       <label for="ef-pin">Новый PIN-код (до 6 цифр). Оставьте пустым, чтобы не менять текущий</label>
@@ -2100,24 +2091,24 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
     </div>
     <div class="field" id="ef-card-edit-field" style="display:none;">
       <label style="display:flex; align-items:center; gap:10px; cursor:pointer;">
-        <input type="checkbox" id="ef-can-edit-cards" style="width:18px;height:18px;cursor:pointer;">
+        <input type="checkbox" role="switch" id="ef-can-edit-cards">
         <span>Может редактировать каталог готовых проектов</span>
       </label>
     </div>
     <div class="field" id="ef-sections-field" style="display:none;">
       <label>Видимые разделы приложения</label>
       <label style="display:flex; align-items:center; gap:10px; cursor:pointer; margin-bottom:8px;">
-        <input type="checkbox" id="ef-see-projects" style="width:18px;height:18px;cursor:pointer;">
+        <input type="checkbox" role="switch" id="ef-see-projects">
         <span>Проектный (только свои проекты)</span>
       </label>
       <label style="display:flex; align-items:center; gap:10px; cursor:pointer;">
-        <input type="checkbox" id="ef-see-construction" style="width:18px;height:18px;cursor:pointer;">
+        <input type="checkbox" role="switch" id="ef-see-construction">
         <span>Стройка (только свои объекты)</span>
       </label>
     </div>
     <div class="field" id="ef-salary-field" style="display:none;">
       <label style="display:flex; align-items:center; gap:10px; cursor:pointer; margin-bottom:8px;">
-        <input type="checkbox" id="ef-is-salaried" style="width:18px;height:18px;cursor:pointer;" onchange="document.getElementById('ef-fixed-salary-row').style.display=this.checked?'':'none';">
+        <input type="checkbox" role="switch" id="ef-is-salaried" onchange="document.getElementById('ef-fixed-salary-row').style.display=this.checked?'':'none';">
         <span>Фиксированная ЗП без проектных доплат (например, Ген. директор)</span>
       </label>
       <div id="ef-fixed-salary-row" style="display:none;">
@@ -3025,17 +3016,19 @@ function renderStagesList(projectId){
   }
 
   const warning=state.stageDataError ? '<div class="note" role="status">Не удалось обновить этапы. Показаны последние загруженные отметки.</div>' : '';
+  const focusedStage=container.contains(document.activeElement)?document.activeElement.dataset.stageKey:null;
   container.innerHTML = warning+display.map(s=>{
     const overdue = s.due_date && !s.done && daysUntil(s.due_date) < 0;
     const dueTxt = s.due_date ? fmtDate(s.due_date) : '';
     const doneTxt = s.done && s.done_at ? ' · выполнен '+fmtDate(s.done_at) : '';
-    const nameEnc = encodeURIComponent(s.name);
-    // клик по чекбоксу: для канонических — по имени (создаёт строку при необходимости), для кастомных — по id
+    const nameEnc = encodeURIComponent(s.name).replace(/'/g,'%27');
+    // Переключение этапа: для канонических — по имени (создаёт строку при необходимости), для кастомных — по id
     const toggleCall = s.canonical
       ? `toggleStageByName('${projectId}','${nameEnc}',${s.done ? 'false' : 'true'})`
       : (s.done ? `markStageUndone('${s.id}','${projectId}')` : `markStageDone('${s.id}','${projectId}')`);
     const saving = pendingStageChanges.has(stageChangeKey(projectId,s.name,s.id,s.canonical));
-    const box = `<button type="button" class="stage-check${s.done ? ' done' : ''}" onclick="${toggleCall}" aria-pressed="${s.done}" aria-label="${escapeHtml((s.done ? 'Снять отметку: ' : 'Выполнить: ')+s.name)}" title="${s.done ? 'Снять отметку' : 'Отметить выполненным'}">${s.done ? '✓' : ''}</button>`;
+    const key=s.canonical?'template:'+s.name:'stage:'+s.id;
+    const box = `<button type="button" class="app-switch" role="switch" data-stage-key="${escapeHtml(key)}" onclick="${toggleCall}" aria-checked="${!!s.done}" aria-label="${escapeHtml('Этап «'+s.name+'» выполнен')}"></button>`;
     const delBtn = (isAdmin && !s.canonical && s.id)
       ? `<button class="icon-btn danger" onclick="deleteStage('${s.id}','${projectId}')" title="Удалить этап">🗑</button>` : '';
     return `<div class="list-item stage-item" style="align-items:center;">
@@ -3048,6 +3041,7 @@ function renderStagesList(projectId){
       <div class="li-actions">${delBtn}</div>
     </div>`;
   }).join('');
+  if(focusedStage)container.querySelector('[data-stage-key="'+CSS.escape(focusedStage)+'"]')?.focus({preventScroll:true});
 }
 
 // Каждый этап сохраняется своей очередью: следующий клик виден сразу, даже пока
@@ -3301,7 +3295,7 @@ function renderTasksList(projectId){
   const todo = tasks.filter(t=>!t.done);
 
   const renderTask = t => `
-    <div class="list-item" style="${t.done?'opacity:0.5;':''}">
+    <div class="list-item">
       <div style="display:flex; align-items:center; gap:8px; flex:1; min-width:0;">
         <span style="font-size:14px; flex-shrink:0;">${TASK_PRIORITY[t.priority]||'🔵'}</span>
         <div style="flex:1; min-width:0;">
@@ -3310,10 +3304,7 @@ function renderTasksList(projectId){
         </div>
       </div>
       <div class="li-actions">
-        ${!t.done
-          ? `<button class="icon-btn" onclick="toggleTask('${projectId}','${t.id}',true)" title="Выполнено">✅</button>`
-          : `<button class="icon-btn" style="opacity:0.5;" onclick="toggleTask('${projectId}','${t.id}',false)" title="Вернуть">↩</button>`
-        }
+        <button type="button" class="app-switch" role="switch" data-task-id="${escapeHtml(t.id)}" aria-checked="${!!t.done}" aria-label="${escapeHtml('Задача «'+t.name+'» выполнена')}"></button>
         ${isAdmin ? `<button class="icon-btn danger" onclick="deleteTask('${projectId}','${t.id}')">🗑</button>` : ''}
       </div>
     </div>`;
@@ -3325,7 +3316,12 @@ function renderTasksList(projectId){
     </div>`;
     html += done.map(renderTask).join('');
   }
+  const focusedTask=container.contains(document.activeElement)?document.activeElement.dataset.taskId:null;
   container.innerHTML = html;
+  container.querySelectorAll('[data-task-id]').forEach(button=>{
+    button.onclick=()=>toggleTask(projectId,button.dataset.taskId,button.getAttribute('aria-checked')!=='true');
+  });
+  if(focusedTask)container.querySelector('[data-task-id="'+CSS.escape(focusedTask)+'"]')?.focus({preventScroll:true});
 }
 
 function getProjectTasks(projectId){
@@ -4947,6 +4943,14 @@ function renderEmployeeFilters(){
   projectFilter(el,'Исполнитель',choices,activeEmployeeFilter,value=>{activeEmployeeFilter=value;});
 }
 
+function projectClientPayment(project){
+  const price=Math.round((Number(project.price)||0)*100);
+  const received=Math.round((Number(project.advance)||0)*100);
+  const remaining=Math.max(0,price-received);
+  const status=price>0&&received>=price?'Оплачен':received>0?'Частично оплачен':'Ждём оплату';
+  return {received:received/100,remaining:remaining/100,status};
+}
+
 function paymentBadgeColor(status){
   if(status === 'Оплачен') return {bg:'rgba(111,174,140,0.18)', fg:'var(--green)'};
   if(status === 'Частично оплачен') return {bg:'rgba(232,163,61,0.18)', fg:'var(--gold)'};
@@ -4979,7 +4983,7 @@ function renderProjects(){
 
   if(activeCategoryFilter !== 'all') list = list.filter(p=>p.category_id === activeCategoryFilter);
   if(activeStatusFilter !== 'all') list = list.filter(p=>p.status_id === activeStatusFilter);
-  if(activePaymentFilter !== 'all') list = list.filter(p=>(p.payment_status||'Ждём оплату') === activePaymentFilter);
+  if(activePaymentFilter !== 'all') list = list.filter(p=>projectClientPayment(p).status === activePaymentFilter);
   const hasAnyAssignedEmployee = p => !!(p.employee_id || p.co_employee_id || (state.projectMembers||[]).some(m=>m.project_id===p.id));
   const employeeParticipates = (p, employeeId) => p.employee_id === employeeId || p.co_employee_id === employeeId || (state.projectMembers||[]).some(m=>m.project_id===p.id && m.employee_id===employeeId);
   if(activeEmployeeFilter === 'none') list = list.filter(p=>!hasAnyAssignedEmployee(p));
@@ -5027,7 +5031,8 @@ function renderProjectRow(p){
     const st = findStatus(p.status_id);
     const emp = findEmployee(p.employee_id);
     const d = p.end_date ? daysUntil(p.end_date) : null;
-    const payStatus = p.payment_status || 'Ждём оплату';
+    const payment = projectClientPayment(p);
+    const payStatus = payment.status;
     const payColor = paymentBadgeColor(payStatus);
     const isDone = st && st.name === 'Завершён';
     const frozen = isFrozen(p);
@@ -5055,20 +5060,19 @@ function renderProjectRow(p){
       statusChips += `<span class="status-chip overdue">⚠ этап просрочен (${overdueStages.length})</span>`;
     }
 
-    const balance = Number(p.balance) || 0;
     const showFinance = studioPrefs.projectMoney && (!session || session.isAdmin);
 
-    const donePrefix = isDone ? '✓ ' : (frozen ? '❄ ' : '');
+    const statusPrefix = frozen ? '❄ ' : '';
 
     return `<div data-key-activate tabindex="0" role="button" class="proj-row" onclick="openProjectSheet('${p.id}')">
       <div>
-        <div class="proj-name" title="${escapeHtml(p.name)}">${donePrefix}${escapeHtml(p.name)}</div>
+        <div class="proj-name" title="${escapeHtml(p.name)}">${statusPrefix}${escapeHtml(p.name)}</div>
         <div class="proj-meta">${metaParts.join(' · ')}</div>
         ${statusChips}
       </div>
       ${showFinance ? `<div class="proj-right">
-        <div class="proj-sum">${fmtMoney(p.price)}</div>
-        <div class="proj-rest ${balance>0&&!isDone?'has-balance':''}">${balance>0&&!isDone ? 'остаток '+fmtMoney(balance) : '✓ закрыт'}</div>
+        <div class="proj-sum">Получено ${fmtMoney(payment.received)}</div>
+        <div class="proj-rest ${payment.remaining>0?'has-balance':''}">Осталось получить ${fmtMoney(payment.remaining)}</div>
       </div>` : ''}
     </div>`;
 }
@@ -6011,7 +6015,7 @@ function renderTimesheet(){
     return `
     <div class="list-item" style="cursor:pointer;" onclick="toggleTimesheetRow('${r.id}')">
       <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:0;">
-        <input type="checkbox" ${r.paid?'checked':''} ${session?.isAdmin?'':'disabled'} aria-label="Выплата ${escapeHtml(r.name)}" style="width:20px;height:20px;flex-shrink:0;cursor:pointer;"
+        <input type="checkbox" role="switch" ${r.paid?'checked':''} ${session?.isAdmin?'':'disabled'} aria-label="Выплата ${escapeHtml(r.name)}"
           onclick="event.stopPropagation();" onchange="toggleTimesheetPaid('${r.id}','${monthStr}', this.checked)">
         <div style="min-width:0;">
           <div class="li-name">${expanded?'▾':'▸'} ${escapeHtml(r.name)}${r.isSalaried?' <span style="color:var(--text-dim); font-weight:400;">(фикс. ЗП)</span>':''}</div>
@@ -7139,12 +7143,25 @@ let paymentType = 'advance';
 let paymentProjectId = null;
 
 const paymentHints = {
-  advance: 'Увеличит «Получено» и уменьшит «Остаток» по проекту.',
-  final_payment: 'Увеличит «Получено» и уменьшит «Остаток» по проекту — оплата финального остатка.',
-  materials_budget: 'Деньги клиента на закупку материалов — увеличит «Получено» и уменьшит «Остаток» (учитывается в общем приходе по проекту).',
+  advance: 'Запишите сумму аванса, которую уже получили от клиента.',
+  final_payment: 'Запишите сумму, которую клиент уже перечислил в счёт оставшейся оплаты.',
+  materials_budget: 'Запишите деньги, которые клиент передал на закупку материалов.',
   fee_payment: 'Фактическая выплата выбранному сотруднику. Уменьшит деньги компании и будет учтена в табеле; оплату клиента не меняет.',
-  withdrawal: 'Запись о выводе средств из бюджета объекта (например, наличные на материалы). Не влияет на «Получено»/«Остаток» — только запись в истории с указанием причины. Укажите причину в комментарии.',
+  withdrawal: 'Укажите сумму, которую забрали из бюджета объекта, и причину вывода.',
 };
+
+function updateProjectPaymentHint(){
+  const project=state.projects.find(item=>item.id===paymentProjectId);
+  let hint=paymentHints[paymentType]||'';
+  if(project&&!isConstructionProject(project)&&['advance','final_payment'].includes(paymentType)){
+    const {remaining}=projectClientPayment(project);
+    const entered=Number(document.getElementById('payment-amount').value)||0;
+    hint+=' По договору осталось получить '+fmtMoney(remaining)+'.';
+    if(entered>remaining&&Number(project.price)>0)hint+=' Вы указали на '+fmtMoney(Math.round((entered-remaining)*100)/100)+' больше.';
+  }
+  document.getElementById('payment-hint').textContent=hint;
+}
+document.getElementById('payment-amount').addEventListener('input',updateProjectPaymentHint);
 
 function openPaymentSheet(projectId){
   paymentProjectId = projectId || editingProjectId;
@@ -7154,8 +7171,9 @@ function openPaymentSheet(projectId){
   document.querySelectorAll('#payment-type .yn-btn').forEach(b=>b.classList.toggle('selected', b.dataset.value==='advance'));
   document.getElementById('payment-amount').value = '';
   document.getElementById('payment-note').value = '';
+  document.getElementById('payment-date').max = financeToday();
   document.getElementById('payment-date').value = financeToday();
-  document.getElementById('payment-hint').textContent = paymentHints.advance;
+  updateProjectPaymentHint();
   const p=state.projects.find(p=>p.id===paymentProjectId);
   const ids=[...new Set([p?.employee_id,p?.co_employee_id,...projectRolePayoutEntries(paymentProjectId).map(r=>r.payee_employee_id)].filter(Boolean))];
   document.getElementById('payment-payee').innerHTML=ids.map(id=>`<option value="${escapeHtml(id)}">${escapeHtml(findEmployee(id)?.name||'Сотрудник')}</option>`).join('');
@@ -7170,7 +7188,13 @@ document.querySelectorAll('#payment-type .yn-btn').forEach(btn=>{
     btn.classList.add('selected');
     paymentType = btn.dataset.value;
     document.getElementById('payment-payee-field').hidden=paymentType!=='fee_payment';
-    document.getElementById('payment-hint').textContent = paymentHints[paymentType] || '';
+    const project=state.projects.find(item=>item.id===paymentProjectId);
+    const amount=document.getElementById('payment-amount');
+    if(paymentType==='final_payment'&&project&&!isConstructionProject(project)&&!amount.value){
+      const {remaining}=projectClientPayment(project);
+      if(remaining>0)amount.value=remaining;
+    }
+    updateProjectPaymentHint();
   });
 });
 
@@ -7192,6 +7216,7 @@ async function savePayment(){
   const entry_date = document.getElementById('payment-date').value || financeToday();
   const note = document.getElementById('payment-note').value.trim();
 
+  if(entry_date>financeToday()){showToast('Укажите день, когда деньги уже поступили или были выплачены');return;}
   if(!Number.isFinite(amount) || amount <= 0){ showToast('Укажите сумму платежа'); return; }
   if(paymentType === 'withdrawal' && !note){ showToast('Укажите причину вывода средств'); return; }
 
@@ -7262,6 +7287,7 @@ async function savePayment(){
       }
       renderPaymentHistory(projectId);
       renderFeeSummaryForProject(updated);
+      window.refreshProjectWorkspace?.();
     }
 
     // Refresh construction object detail view if it's open behind the sheet
@@ -7314,6 +7340,13 @@ async function deleteLedgerEntry(id){
 const paymentCancellationsInFlight=new Set();
 async function cancelPayment(entryId){
   if(paymentCancellationsInFlight.has(entryId))return;
+  if(window.ARHITTEKJournal?.active()){
+    paymentCancellationsInFlight.add(entryId);
+    try{await ARHITTEKJournal.reverseProjectPayment(entryId);}
+    catch(error){showToast(error.message||'Не удалось загрузить платёж для отмены');}
+    finally{paymentCancellationsInFlight.delete(entryId);}
+    return;
+  }
   if(!confirm('Отменить этот платёж? Сумма будет возвращена в расчёты проекта.')) return;
   paymentCancellationsInFlight.add(entryId);
   let cancelledEntry=null,projectSynced=false;
@@ -7370,6 +7403,7 @@ async function cancelPayment(entryId){
       }
       renderPaymentHistory(e.project_id);
       if(updated) renderFeeSummaryForProject(updated);
+      window.refreshProjectWorkspace?.();
     }
     if(currentObjectId === e.project_id){
       const updatedObj = state.projects.find(x => x.id === e.project_id);
@@ -7452,7 +7486,7 @@ function openEmployeeSheet(id){
       const option=new Option(e.role,e.role);option.dataset.legacyRole='true';roleSelect.add(option);
     }
     roleSelect.value=e.role||'Сотрудник';
-    document.getElementById('ef-active').value = e.active===false ? 'false' : 'true';
+    document.getElementById('ef-active').checked = e.active!==false;
     document.getElementById('ef-pin').value = '';
     document.getElementById('ef-can-edit-cards').checked = !!e.can_edit_cards;
     // Если поля can_see_* ещё не заданы явно (null) — подставляем текущее фактическое поведение по роли, как отправную точку
@@ -7473,7 +7507,7 @@ function openEmployeeSheet(id){
     deleteBtn.textContent = 'Удалить';
     document.getElementById('ef-name').value = '';
     document.getElementById('ef-role').value = 'Сотрудник';
-    document.getElementById('ef-active').value = 'true';
+    document.getElementById('ef-active').checked = true;
     document.getElementById('ef-pin').value = '';
     document.getElementById('ef-can-edit-cards').checked = false;
     document.getElementById('ef-see-projects').checked = true;
@@ -7508,7 +7542,7 @@ async function saveEmployee(){
   const payload = {
     name,
     role: document.getElementById('ef-role').value.trim(),
-    active: document.getElementById('ef-active').value === 'true',
+    active: document.getElementById('ef-active').checked,
   };
   const pinInput = document.getElementById('ef-pin').value.trim();
   if(session && session.isAdmin){
@@ -8386,7 +8420,7 @@ function renderObjTabContent(){
         <label for="inv-amount-obj">Сумма, ₽</label>
         <input type="number" id="inv-amount-obj" min="0.01" step="0.01" placeholder="0">
         <div style="display:flex;align-items:center;gap:8px;margin:6px 0;">
-          <input type="checkbox" id="inv-paid-client-obj" style="width:auto;">
+          <input type="checkbox" role="switch" id="inv-paid-client-obj">
           <label style="margin:0;" for="inv-paid-client-obj">🤝 Оплачено заказчиком напрямую (минуя компанию)</label>
         </div>
         <label>Документы и фотографии (необязательно)</label>
@@ -9889,7 +9923,7 @@ function renderKpServices(){
       <div class="hint">По тарифу: ${kpMoney(item.rate)}/${escapeHtml(item.unit)}</div>
       <div class="kp-saving" hidden><strong></strong><span></span></div>
       <button type="button" hidden class="icon-btn kp-reset-rate" onclick="updateKpService('${s.id}','customRate','')">Вернуть цену из прайса</button>
-      ${item.unit === 'м²' ? `<label style="display:flex;gap:10px;align-items:center;margin:10px 0"><input type="checkbox" ${s.preliminaryArea?'checked':''} onchange="updateKpService('${s.id}','preliminaryArea',this.checked)" style="width:auto">Предварительная площадь</label>${s.preliminaryArea?'<div class="note">Площадь и стоимость могут увеличиться или уменьшиться в ходе проектирования. Итоговый расчёт — по уточнённой площади и согласованному тарифу за м².</div>':''}` : ''}
+      ${item.unit === 'м²' ? `<label style="display:flex;gap:10px;align-items:center;margin:10px 0"><input type="checkbox" role="switch" ${s.preliminaryArea?'checked':''} onchange="updateKpService('${s.id}','preliminaryArea',this.checked)">Предварительная площадь</label>${s.preliminaryArea?'<div class="note">Площадь и стоимость могут увеличиться или уменьшиться в ходе проектирования. Итоговый расчёт — по уточнённой площади и согласованному тарифу за м².</div>':''}` : ''}
       <div class="kp-service-sum"></div>
     </div>`;
   }).join('');
@@ -11805,7 +11839,6 @@ function openCardEditor(id){
   ceStyleSelected = '';
   ceFeatureSelected = [];
   selectStyle('');
-  ['basement','mansard','flat'].forEach(id=>{const b=document.getElementById('feature-btn-'+id);b.style.borderColor='#374151';b.style.background='transparent';b.style.color='#6b7280';b.setAttribute('aria-pressed','false');});
   selectFloors(2);
 
   if(id){
@@ -11843,10 +11876,9 @@ function openCardEditor(id){
       else if(cardTags.includes('Современный')) selectStyle('modern');
       else { ceStyleSelected=''; ['classic','modern'].forEach(id=>{const btn=document.getElementById('style-btn-'+id);if(btn){btn.style.borderColor='#374151';btn.style.background='transparent';btn.style.color='#6b7280';}}); }
       ceFeatureSelected=[];
-      ['basement','mansard','flat'].forEach(id=>{const btn=document.getElementById('feature-btn-'+id);if(btn){btn.style.borderColor='#374151';btn.style.background='transparent';btn.style.color='#6b7280';}});
-      if(cardTags.includes('Цокольный этаж')){ceFeatureSelected.push('basement');const b=document.getElementById('feature-btn-basement');if(b){b.style.borderColor='#3b82f6';b.style.background='rgba(59,130,246,0.15)';b.style.color='#3b82f6';}}
-      if(cardTags.includes('Мансарда')){ceFeatureSelected.push('mansard');const b=document.getElementById('feature-btn-mansard');if(b){b.style.borderColor='#3b82f6';b.style.background='rgba(59,130,246,0.15)';b.style.color='#3b82f6';}}
-      if(cardTags.includes('Плоская кровля')){ceFeatureSelected.push('flat');const b=document.getElementById('feature-btn-flat');if(b){b.style.borderColor='#3b82f6';b.style.background='rgba(59,130,246,0.15)';b.style.color='#3b82f6';}}
+      if(cardTags.includes('Цокольный этаж'))ceFeatureSelected.push('basement');
+      if(cardTags.includes('Мансарда'))ceFeatureSelected.push('mansard');
+      if(cardTags.includes('Плоская кровля'))ceFeatureSelected.push('flat');
       // Show stored images as previews
       if(card.images){
         const previews = ['ce-facade-preview','ce-facade2-preview','ce-plan1-preview','ce-plan2-preview','ce-plan3-preview','ce-planb-preview'];
@@ -11926,19 +11958,10 @@ function selectStyle(s){
   });
 }
 
-function toggleFeature(f, el){
+function toggleFeature(f){
   const idx = ceFeatureSelected.indexOf(f);
   if(idx === -1){ ceFeatureSelected.push(f); }
   else { ceFeatureSelected.splice(idx,1); }
-  ['basement','mansard','flat'].forEach(id=>{
-    const btn=document.getElementById('feature-btn-'+id);
-    if(!btn) return;
-    if(ceFeatureSelected.includes(id)){
-      btn.style.borderColor='#3b82f6';btn.style.background='rgba(59,130,246,0.15)';btn.style.color='#3b82f6';
-    } else {
-      btn.style.borderColor='#374151';btn.style.background='transparent';btn.style.color='#6b7280';
-    }
-  });
   markCardEditorDirty();
   cePreview();
 }
@@ -12295,7 +12318,10 @@ function cePreview(){
   if(ceImages[0])facade.src=ceImages[0];else facade.removeAttribute('src');
   facade.style.display=ceImages[0]?'block':'none';
   document.getElementById('prev-facade-ph').style.display=ceImages[0]?'none':'flex';
-  ['basement','mansard','flat'].forEach(id=>document.getElementById('feature-btn-'+id)?.setAttribute('aria-pressed',String(ceFeatureSelected.includes(id))));
+  ['basement','mansard','flat'].forEach(id=>{
+    const field=document.getElementById('feature-btn-'+id);
+    if(field)field.checked=ceFeatureSelected.includes(id);
+  });
 }
 
 function parseExpl(text,expectedArea){return CatalogFloors.normalizeRooms(text,{expectedArea});}
@@ -12589,7 +12615,7 @@ async function renderShareLinks(){
     const expiresText = link.expires_at
       ? isExpired
         ? `<span style="color:var(--red);">⛔ Истекла ${new Date(link.expires_at).toLocaleDateString('ru')}</span>`
-        : `<span style="color:var(--green);">✓ до ${new Date(link.expires_at).toLocaleDateString('ru')}</span>`
+        : `<span style="color:var(--green);">Действует до ${new Date(link.expires_at).toLocaleDateString('ru')}</span>`
       : `<span style="color:var(--text-dim);">Бессрочная</span>`;
 
     return `<div style="padding:10px 0;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;${isExpired?'opacity:0.55;':''}">
@@ -12795,7 +12821,7 @@ ${CatalogFloors.panels(card)}
   <div class="includes-grid">
     <div class="include-cell"><div class="include-icon">📐</div><div class="include-text">Архитектурные решения (АР)</div></div>
     <div class="include-cell"><div class="include-icon">🎨</div><div class="include-text">3D-визуализация всех фасадов</div></div>
-    <div class="include-cell"><div class="include-icon">✅</div><div class="include-text">Адаптация под ваш участок</div></div>
+    <div class="include-cell"><div class="include-icon">📍</div><div class="include-text">Адаптация под ваш участок</div></div>
     <div class="include-cell"><div class="include-icon">✏️</div><div class="include-text">Возможны правки</div></div>
   </div>
 </div>
@@ -12992,7 +13018,7 @@ async function downloadCurrentCardPdf(button){
  }
  function receive(e){const data=e.clipboardData||e.dataTransfer,files=[...(data?.files||[]),...[...(data?.items||[])].map(i=>i.getAsFile?.()).filter(Boolean)];const f=files.find(f=>/^image\//.test(f.type));if(f){e.preventDefault();e.stopPropagation();file(f);}}
  function renderProperties(values,snapshot){
-  el('result').innerHTML='<p>Выберите поля для вставки. Заполненные поля по умолчанию защищены.</p>'+Object.entries(values).map(([key,value])=>{const [id,label]=fields[key],current=snapshot[id];return `<label class="ce-shot-field"><input type="checkbox" data-field="${key}" ${current?'':'checked'}><span>${label}${current?'<small>Сейчас: '+esc(current)+'</small>':''}</span><input class="ce-inp" data-value="${key}" value="${esc(value)}"></label>`;}).join('')+'<button type="button" class="btn btn-primary" data-shot-apply>Вставить выбранные данные</button>';
+  el('result').innerHTML='<p>Выберите поля для вставки. Заполненные поля по умолчанию защищены.</p>'+Object.entries(values).map(([key,value])=>{const [id,label]=fields[key],current=snapshot[id];return `<label class="ce-shot-field"><input type="checkbox" role="switch" data-field="${key}" ${current?'':'checked'}><span>${label}${current?'<small>Сейчас: '+esc(current)+'</small>':''}</span><input class="ce-inp" data-value="${key}" value="${esc(value)}"></label>`;}).join('')+'<button type="button" class="btn btn-primary" data-shot-apply>Вставить выбранные данные</button>';
  }
  async function scan(){
   if(!source||!canEditCards())return;if(CatalogPdfImport.busyReading()){message('Дождитесь окончания импорта PDF.');return;}
@@ -13010,7 +13036,7 @@ async function downloadCurrentCardPdf(button){
    if(mode==='table'){
     const rows=result.rows||[];if(!rows.length){message('Не найдены комнаты с площадями. Выделите таблицу крупнее, включая правый столбец.');el('result').textContent=result.text||'Текст не найден';return;}
     pending={mode,floor,own,generation,before:document.getElementById('ce-expl'+floor.suffix).value};
-    el('result').innerHTML=`<p>${esc(floor.title)} · найдено помещений: ${rows.length}. Проверьте числа перед вставкой.${result.table&&!result.table.verified?' Сумма не совпала с итогом таблицы.':''}</p><textarea class="ce-inp" id="ce-shot-rows" rows="7" aria-label="Распознанная экспликация">${esc(rows.map(r=>r.name+': '+r.area).join('\n'))}</textarea><label><input type="checkbox" id="ce-shot-replace"> Заменить существующую экспликацию</label><label><input type="checkbox" id="ce-shot-totals" checked> Пересчитать площадь, спальни и санузлы по всем заполненным этажам</label><button type="button" class="btn btn-primary" data-shot-apply>Вставить: ${esc(floor.title)}</button>`;
+    el('result').innerHTML=`<p>${esc(floor.title)} · найдено помещений: ${rows.length}. Проверьте числа перед вставкой.${result.table&&!result.table.verified?' Сумма не совпала с итогом таблицы.':''}</p><textarea class="ce-inp" id="ce-shot-rows" rows="7" aria-label="Распознанная экспликация">${esc(rows.map(r=>r.name+': '+r.area).join('\n'))}</textarea><label><input type="checkbox" role="switch" id="ce-shot-replace"> Заменить существующую экспликацию</label><label><input type="checkbox" role="switch" id="ce-shot-totals" checked> Пересчитать площадь, спальни и санузлы по всем заполненным этажам</label><button type="button" class="btn btn-primary" data-shot-apply>Вставить: ${esc(floor.title)}</button>`;
    }else {const values=properties(result.text);if(!Object.keys(values).length){message('Характеристики не найдены. Выделите строки с названиями показателей и значениями.');el('result').textContent=result.text||'Текст не найден';return;}pending={mode,own,generation,snapshot};renderProperties(values,snapshot);}
    message('Результат готов к проверке и вставке.');
   }catch(e){if(e.name!=='AbortError'&&own===token)message(e.message||'Не удалось распознать изображение.');}
@@ -13232,7 +13258,7 @@ function renderNotifSettings(){
     card.innerHTML = `
       <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
         <div>
-          <div style="font-size:13px; font-weight:600; color:#3ecf6b;">Уведомления включены ✓</div>
+          <div style="font-size:13px; font-weight:600; color:#3ecf6b;">Уведомления включены</div>
           <div class="hint" style="margin-top:2px;">Просрочки и важные события</div>
         </div>
         <button class="btn btn-secondary" id="notifTestBtn" style="width:auto; padding:8px 14px; font-size:12px;">Тест</button>
@@ -13240,7 +13266,7 @@ function renderNotifSettings(){
     `;
     const testBtn = document.getElementById('notifTestBtn');
     if(testBtn) testBtn.addEventListener('click', ()=>{
-      sendLocalNotification('ARHITTEK', 'Тестовое уведомление ✓', 'test');
+      sendLocalNotification('ARHITTEK', 'Тестовое уведомление', 'test');
       showToast('Уведомление отправлено');
     });
     return;
@@ -13272,7 +13298,7 @@ function renderNotifSettings(){
   const enableBtn = document.getElementById('notifEnableBtn');
   if(enableBtn) enableBtn.addEventListener('click', async ()=>{
     const ok = await requestNotificationPermission();
-    if(ok) showToast('Уведомления включены ✓');
+    if(ok) showToast('Уведомления включены');
     renderNotifSettings();
   });
 }
@@ -13356,7 +13382,7 @@ function showNotifPrompt(){
           <div style="font-size:13px;font-weight:600;margin-bottom:2px;">Включить уведомления?</div>
           <div style="font-size:11px;color:rgba(255,255,255,0.5);">Просрочки и важные события</div>
         </div>
-        <button onclick="requestNotificationPermission().then(ok=>{ if(ok) showToast('Уведомления включены ✓'); this.closest('[data-notif-toast]').remove(); })" style="background:var(--blue);color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">Включить</button>
+        <button onclick="requestNotificationPermission().then(ok=>{ if(ok) showToast('Уведомления включены'); this.closest('[data-notif-toast]').remove(); })" style="background:var(--blue);color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">Включить</button>
         <button onclick="this.closest('[data-notif-toast]').remove()" style="background:transparent;color:rgba(255,255,255,0.4);border:none;font-size:18px;cursor:pointer;padding:4px;">×</button>
       `;
       toast.setAttribute('data-notif-toast','1');

@@ -78,12 +78,12 @@ unit('Stages from another object and deleted rows do not suppress this object pl
  },[true,8,0]);
  await check('Mobile stages retain a compact indicator, a 44px hit target and readable names',()=>{
   const section=document.getElementById('constructionWorkflow');
-  const button=section.querySelector('.stage-check');
+  const button=section.querySelector('.app-switch[role=switch]');
   button.scrollIntoView({block:'center',behavior:'instant'});
   const rect=button.getBoundingClientRect(),cx=rect.left+rect.width/2,cy=rect.top+rect.height/2;
-  const compact=rect.width>=22&&rect.width<=26&&rect.height>=22&&rect.height<=26;
+  const compact=rect.width>=38&&rect.width<=41&&rect.height>=22&&rect.height<=26;
   const hitArea=[-21.5,0,21.5].every(dx=>[-21.5,0,21.5].every(dy=>
-    document.elementFromPoint(cx+dx,cy+dy)?.closest('.stage-check')===button));
+    document.elementFromPoint(cx+dx,cy+dy)?.closest('.app-switch[role=switch]')===button));
   const names=[...section.querySelectorAll('.li-name')];
   return [compact,hitArea,names.length===8,names.every(node=>getComputedStyle(node).whiteSpace!=='nowrap'&&node.scrollWidth<=node.clientWidth+1)];
  },[true,true,true,true]);

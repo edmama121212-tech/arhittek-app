@@ -281,12 +281,7 @@
   .field input, .field select, .field textarea{min-width:0;}
   .field input[type="date"]{-webkit-appearance:none; appearance:none;}
   /* Чек-бокс этапа (встроенный чек-лист) */
-  .stage-check{position:relative; width:22px; height:22px; flex-shrink:0; padding:0; background:transparent; border:2px solid var(--line-strong); border-radius:6px; cursor:pointer; margin-right:10px; display:flex; align-items:center; justify-content:center; font-size:14px; font-weight:800; color:#fff; transition:all .12s;}
-  .stage-check::before{content:""; position:absolute; inset:-13px;}
-  .list-item.stage-item > .stage-check{flex:0 0 22px; min-width:22px; max-width:22px;}
   .stage-item .li-name{white-space:normal; overflow-wrap:anywhere;}
-  .stage-check:hover{border-color:var(--blue);}
-  .stage-check.done{background:var(--green, #52b788); border-color:var(--green, #52b788);}
   /* Блок «Активные проекты · Дизайн и Архитектура» */
   .dept-split{display:flex; gap:16px;}
   .dept-col{flex:1; min-width:0;}

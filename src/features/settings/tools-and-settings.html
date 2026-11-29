@@ -52,15 +52,15 @@
       <div class="studio-groups">
 <details class="studio-group" id="studio-look"><summary><span><strong>Внешний вид</strong><small>Тема и анимация</small></span></summary><div class="studio-group-body">
 <div class="studio-option"><label for="pref-theme">Тема приложения</label><select id="pref-theme" data-studio-key="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option><option value="system">Как на устройстве</option></select></div>
-<div class="studio-option"><label for="pref-motion">Анимация интерфейса</label><input type="checkbox" role="switch" class="studio-switch" id="pref-motion" data-studio-key="motion"></div>
+<div class="studio-option"><label for="pref-motion">Анимация интерфейса</label><input type="checkbox" role="switch" id="pref-motion" data-studio-key="motion"></div>
 </div></details>
 <details class="studio-group" id="studio-projects"><summary><span><strong>Карточки проектов</strong><small>Список, вкладки и оплата команды</small></span></summary><div class="studio-group-body">
 <div class="studio-option"><label for="pref-projectTab">При открытии карточки</label><select id="pref-projectTab" data-studio-key="projectTab"><option value="overview">Обзор</option><option value="team">Команда</option><option value="money">Деньги</option><option value="files">Документы</option></select></div>
 <div class="studio-option"><label for="pref-projectOrder">Порядок проектов</label><select id="pref-projectOrder" data-studio-key="projectOrder"><option value="number">По номеру, новые сверху</option><option value="name">По названию</option><option value="deadline">По ближайшему сроку</option></select></div>
-<div class="studio-option"><label for="pref-projectClient">Имя заказчика в списке</label><input type="checkbox" role="switch" class="studio-switch" id="pref-projectClient" data-studio-key="projectClient"></div>
-<div class="studio-option"><label for="pref-projectAddress">Адрес в списке</label><input type="checkbox" role="switch" class="studio-switch" id="pref-projectAddress" data-studio-key="projectAddress"></div>
-<div class="studio-option"><label for="pref-projectTeam">Исполнители в списке</label><input type="checkbox" role="switch" class="studio-switch" id="pref-projectTeam" data-studio-key="projectTeam"></div>
-<div class="studio-option"><label for="pref-projectMoney">Стоимость и остаток в списке владельца</label><input type="checkbox" role="switch" class="studio-switch" id="pref-projectMoney" data-studio-key="projectMoney"></div>
+<div class="studio-option"><label for="pref-projectClient">Имя заказчика в списке</label><input type="checkbox" role="switch" id="pref-projectClient" data-studio-key="projectClient"></div>
+<div class="studio-option"><label for="pref-projectAddress">Адрес в списке</label><input type="checkbox" role="switch" id="pref-projectAddress" data-studio-key="projectAddress"></div>
+<div class="studio-option"><label for="pref-projectTeam">Исполнители в списке</label><input type="checkbox" role="switch" id="pref-projectTeam" data-studio-key="projectTeam"></div>
+<div class="studio-option"><label for="pref-projectMoney">Стоимость и остаток в списке владельца</label><input type="checkbox" role="switch" id="pref-projectMoney" data-studio-key="projectMoney"></div>
 <div class="studio-option"><label for="pref-designRate">Ставка за м² для нового начисления, ₽<small>Подставляется при добавлении оплаты сотруднику.</small></label><span class="studio-entry"><input type="number" id="pref-designRate" data-studio-key="designRate" min="1" max="100000" step="1" required inputmode="decimal" aria-label="Ставка за м² для нового начисления, ₽"><button type="button" data-save-pref="designRate" aria-label="Сохранить: Ставка за м² для нового начисления, ₽">Сохранить</button></span></div>
       <div class='section-label'><span class='lbl-text'>Категории проектов</span><span class='section-label-line'></span></div>
       <div class='card' id='categoriesCard'>
@@ -70,16 +70,16 @@
 </div></details>
 <details class="studio-group" id="studio-construction"><summary><span><strong>Строительные объекты</strong><small>Список объектов, вкладки и наценка</small></span></summary><div class="studio-group-body">
 <div class="studio-option"><label for="pref-objectTab">При открытии объекта</label><select id="pref-objectTab" data-studio-key="objectTab"><option value="materials">Материалы</option><option value="works">Работы</option><option value="photos">Фото</option></select></div>
-<div class="studio-option"><label for="pref-objectCompleted">Завершённые объекты в общем списке</label><input type="checkbox" role="switch" class="studio-switch" id="pref-objectCompleted" data-studio-key="objectCompleted"></div>
-<div class="studio-option"><label for="pref-objectAddress">Адрес в списке объектов</label><input type="checkbox" role="switch" class="studio-switch" id="pref-objectAddress" data-studio-key="objectAddress"></div>
-<div class="studio-option"><label for="pref-objectCosts">Подробные расходы в списке владельца</label><input type="checkbox" role="switch" class="studio-switch" id="pref-objectCosts" data-studio-key="objectCosts"></div>
+<div class="studio-option"><label for="pref-objectCompleted">Завершённые объекты в общем списке</label><input type="checkbox" role="switch" id="pref-objectCompleted" data-studio-key="objectCompleted"></div>
+<div class="studio-option"><label for="pref-objectAddress">Адрес в списке объектов</label><input type="checkbox" role="switch" id="pref-objectAddress" data-studio-key="objectAddress"></div>
+<div class="studio-option"><label for="pref-objectCosts">Подробные расходы в списке владельца</label><input type="checkbox" role="switch" id="pref-objectCosts" data-studio-key="objectCosts"></div>
 <div class="studio-option"><label for="pref-objectMarkup">Наценка для новых объектов, %<small>Ставка подставляется в карточку нового строительного объекта.</small></label><span class="studio-entry"><input type="number" id="pref-objectMarkup" data-studio-key="objectMarkup" min="0" max="100" step="0.01" required inputmode="decimal" aria-label="Наценка для новых объектов, %"><button type="button" data-save-pref="objectMarkup" aria-label="Сохранить: Наценка для новых объектов, %">Сохранить</button></span></div>
 </div></details>
 <details class="studio-group" id="studio-catalog"><summary><span><strong>Каталог</strong><small>Карточки, клиентские ссылки, WhatsApp и цены</small></span></summary><div class="studio-group-body">
-<div class="studio-option"><label for="pref-catalogStats">Сводка по этажности и стилю в приложении</label><input type="checkbox" role="switch" class="studio-switch" id="pref-catalogStats" data-studio-key="catalogStats"></div>
+<div class="studio-option"><label for="pref-catalogStats">Сводка по этажности и стилю в приложении</label><input type="checkbox" role="switch" id="pref-catalogStats" data-studio-key="catalogStats"></div>
 <div class="studio-option"><label for="pref-catalogOrder">Порядок карточек<small>В приложении и по клиентской ссылке.</small></label><select id="pref-catalogOrder" data-studio-key="catalogOrder"><option value="number">По номеру, новые сверху</option><option value="area">По площади, от меньшей</option><option value="name">По названию</option></select></div>
-<div class="studio-option"><label for="pref-catalogIncludes">Блок «Что входит и гарантии» у клиента</label><input type="checkbox" role="switch" class="studio-switch" id="pref-catalogIncludes" data-studio-key="catalogIncludes"></div>
-<div class="studio-option"><label for="pref-catalogPrices">Показывать цены в каталоге клиента</label><input type="checkbox" role="switch" class="studio-switch" id="pref-catalogPrices" data-studio-key="catalogPrices"></div>
+<div class="studio-option"><label for="pref-catalogIncludes">Блок «Что входит и гарантии» у клиента</label><input type="checkbox" role="switch" id="pref-catalogIncludes" data-studio-key="catalogIncludes"></div>
+<div class="studio-option"><label for="pref-catalogPrices">Показывать цены в каталоге клиента</label><input type="checkbox" role="switch" id="pref-catalogPrices" data-studio-key="catalogPrices"></div>
 <div class="studio-option"><label for="pref-catalogPhone">Телефон и WhatsApp для заявок<small>С кодом страны, например +7 922 659-38-72.</small></label><span class="studio-entry"><input type="tel" id="pref-catalogPhone" data-studio-key="catalogPhone" maxlength="24" required autocomplete="off" aria-label="Телефон и WhatsApp для заявок"><button type="button" data-save-pref="catalogPhone" aria-label="Сохранить: Телефон и WhatsApp для заявок">Сохранить</button></span></div>
 <div class="studio-option"><label for="pref-shareDays">Срок новой ссылки, созданной вручную</label><select id="pref-shareDays" data-studio-key="shareDays"><option value="2">2 дня</option><option value="3">3 дня</option><option value="4">4 дня</option><option value="5">5 дней</option><option value="6">6 дней</option><option value="7">7 дней</option><option value="14">14 дней</option><option value="30">30 дней</option><option value="90">3 месяца</option><option value="0">Бессрочно</option></select></div>
 <div class='section-label' id='catalogPriceSection' style='display:none;'><span class='lbl-text'>Цена готовых проектов (каталог)</span><span class='section-label-line'></span></div>
@@ -127,8 +127,8 @@
       <button class='btn btn-secondary' id='addTariffBtn'>+ Добавить тариф</button>
 </div></details>
 <details class="studio-group" id="studio-notifications"><summary><span><strong>Уведомления</strong><small>Напоминания и разрешение на этом устройстве</small></span></summary><div class="studio-group-body">
-<div class="studio-option"><label for="pref-overdueAlerts">Напоминания о просроченных сроках</label><input type="checkbox" role="switch" class="studio-switch" id="pref-overdueAlerts" data-studio-key="overdueAlerts"></div>
-<div class="studio-option"><label for="pref-rentAlerts">Напоминание о доходе от аренды</label><input type="checkbox" role="switch" class="studio-switch" id="pref-rentAlerts" data-studio-key="rentAlerts"></div>
+<div class="studio-option"><label for="pref-overdueAlerts">Напоминания о просроченных сроках</label><input type="checkbox" role="switch" id="pref-overdueAlerts" data-studio-key="overdueAlerts"></div>
+<div class="studio-option"><label for="pref-rentAlerts">Напоминание о доходе от аренды</label><input type="checkbox" role="switch" id="pref-rentAlerts" data-studio-key="rentAlerts"></div>
       <div class='section-label'><span class='lbl-text'>Уведомления</span><span class='section-label-line'></span></div>
       <div class='card' id='notifSettingsCard'>
         <div class='loading-state'>Загрузка…</div>

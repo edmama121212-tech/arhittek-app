@@ -146,8 +146,8 @@
       const rate=settings.saved_markup_percent??project.fee_percent;
       panel.innerHTML='<h3>Доступ заказчика</h3><p class="note">Заказчик увидит только свой объект: этапы, работы, накладные, расходы, наценку компании и сведения об оплатах. Данные команды и резерв компании скрыты.</p>'+
         (!settings.portal_enabled?'<p class="note">Клиентский доступ ещё не включён. Новые ссылки пока недоступны.</p>':'')+
-        '<label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0"><input type="checkbox" data-confirm-markup><span>Расходы по документам и ставка наценки '+escapeHtml(rate===null||rate===undefined?'не указана':rate+'%')+' проверены</span></label>'+
-        '<label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0"><input type="checkbox" data-confirm-cash><span>История всех поступлений и выплат объекта сверена. Можно показывать остаток денег.</span></label>'+
+        '<label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0"><input type="checkbox" role="switch" data-confirm-markup><span>Расходы по документам и ставка наценки '+escapeHtml(rate===null||rate===undefined?'не указана':rate+'%')+' проверены</span></label>'+
+        '<label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0"><input type="checkbox" role="switch" data-confirm-cash><span>История всех поступлений и выплат объекта сверена. Можно показывать остаток денег.</span></label>'+
         '<p class="note">Без сверки заказчик увидит документы и расчётную наценку; денежный остаток будет обозначен как неподтверждённый. Новые финансовые записи требуют повторной проверки публикации.</p>'+
         '<div class="btn-row"><button type="button" class="btn btn-secondary" data-publish>'+ (settings.published?'Обновить опубликованные данные':'Подготовить доступ')+'</button>'+
         (settings.published?'<button type="button" class="btn btn-secondary" data-issue>Создать ссылку на 30 дней</button><button type="button" class="btn btn-secondary" data-unpublish>Закрыть доступ к объекту</button>':'')+'</div>'+

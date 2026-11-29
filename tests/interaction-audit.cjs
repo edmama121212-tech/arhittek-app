@@ -92,15 +92,15 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
    __queryHold={table:'project_stages',op:'update',remaining:1};window.__stageSave=markStageDone('audit-stage-a','audit-a');
   });
   await page.waitForFunction(()=>__heldQueries.length===1);
-  assert.equal(await page.evaluate(()=>[...document.querySelectorAll('#pf-stages-list .stage-item')].find(e=>e.textContent.includes('A custom stage')).querySelector('.stage-check').classList.contains('done')),true);
+  assert.equal(await page.evaluate(()=>[...document.querySelectorAll('#pf-stages-list .stage-item')].find(e=>e.textContent.includes('A custom stage')).querySelector('.app-switch[role=switch]').getAttribute('aria-checked')==='true'),true);
   await page.evaluate(()=>__releaseQueries());await page.evaluate(()=>window.__stageSave);
   assert.equal(await page.evaluate(()=>JSON.stringify([__db.ledger_entries||[],__db.company_expenses||[],__db.company_income||[]])===__moneyBefore),true);
  });
  await fresh();
- await check('A failed stage change rolls back its checkmark and reports failure',async()=>{
+ await check('A failed stage change restores the switch and reports failure',async()=>{
   const r=await page.evaluate(async()=>{
    openProjectSheet('audit-a');__fail={table:'project_stages',op:'update'};await markStageDone('audit-stage-a','audit-a');__fail=null;
-   return [__db.project_stages.find(s=>s.id==='audit-stage-a').done,[...document.querySelectorAll('#pf-stages-list .stage-item')].find(e=>e.textContent.includes('A custom stage')).querySelector('.stage-check').classList.contains('done'),document.getElementById('toast').textContent.includes('Ошибка')];
+   return [__db.project_stages.find(s=>s.id==='audit-stage-a').done,[...document.querySelectorAll('#pf-stages-list .stage-item')].find(e=>e.textContent.includes('A custom stage')).querySelector('.app-switch[role=switch]').getAttribute('aria-checked')==='true',document.getElementById('toast').textContent.includes('Ошибка')];
   });assert.deepEqual(r,[false,false,true]);
  });
  await fresh();

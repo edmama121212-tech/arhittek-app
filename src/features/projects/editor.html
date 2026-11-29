@@ -79,20 +79,20 @@
     <div class="accent-title">Цена и оплата</div>
     <div class="field-row3">
       <div class="field">
-        <label>Цена, ₽</label>
+        <label for="pf-price">Цена договора, ₽</label>
         <input type="number" id="pf-price" placeholder="0">
       </div>
       <div class="field">
-        <label>Получено, ₽</label>
+        <label for="pf-advance">Получено от клиента, ₽</label>
         <input type="number" id="pf-advance" placeholder="0" readonly title="Изменяется только через «Принять платёж»">
       </div>
       <div class="field">
-        <label>Остаток, ₽</label>
+        <label for="pf-balance">Осталось получить, ₽</label>
         <input type="number" id="pf-balance" placeholder="0" readonly title="Рассчитывается автоматически">
         <small id="pf-cash-overspend" style="color:var(--red)" hidden></small>
       </div>
     </div>
-    <div class="hint" style="margin:-6px 0 0;">«Получено» и «Остаток» обновляются автоматически после платежей (кнопка «Принять платёж» ниже).</div>
+    <div class="hint" id="pf-payment-hint" style="margin:-6px 0 0;">Записывайте платёж, когда деньги поступили. Аванс уже входит в полученную сумму.</div>
     </div>
 
     <div class="accent-block ab-gold" id="pf-compensation-block">

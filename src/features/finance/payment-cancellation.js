@@ -4,6 +4,13 @@
 const paymentCancellationsInFlight=new Set();
 async function cancelPayment(entryId){
   if(paymentCancellationsInFlight.has(entryId))return;
+  if(window.ARHITTEKJournal?.active()){
+    paymentCancellationsInFlight.add(entryId);
+    try{await ARHITTEKJournal.reverseProjectPayment(entryId);}
+    catch(error){showToast(error.message||'Не удалось загрузить платёж для отмены');}
+    finally{paymentCancellationsInFlight.delete(entryId);}
+    return;
+  }
   if(!confirm('Отменить этот платёж? Сумма будет возвращена в расчёты проекта.')) return;
   paymentCancellationsInFlight.add(entryId);
   let cancelledEntry=null,projectSynced=false;
@@ -60,6 +67,7 @@ async function cancelPayment(entryId){
       }
       renderPaymentHistory(e.project_id);
       if(updated) renderFeeSummaryForProject(updated);
+      window.refreshProjectWorkspace?.();
     }
     if(currentObjectId === e.project_id){
       const updatedObj = state.projects.find(x => x.id === e.project_id);

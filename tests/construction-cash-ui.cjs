@@ -26,6 +26,14 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
  }
  async function check(name,fn,expected,args){try{const actual=await page.evaluate(fn,args);assert.deepEqual(actual,expected);results.push({name,pass:true});}catch(e){results.push({name,pass:false,error:e.message});}}
  await fresh();
+ await check('The project card shows available site money, separately from its contract price',()=>{
+  state.ledger.push({id:'cash-cost',project_id:'build-a',type:'expense',amount:30000,entry_date:'2026-10-11'});
+  openProjectSheet('build-a');
+  const values=[document.querySelector('label[for="pf-balance"]').textContent,document.getElementById('pf-advance').value,document.getElementById('pf-balance').value,
+    ...Array.from(document.querySelectorAll('#project-glance .project-metric span'),el=>el.textContent)];
+  closeProjectSheet();return values;
+ },['Деньги на объекте, ₽','100000','70000','Получено от клиента','Деньги на объекте']);
+ await fresh();
  await check('A customer refund reduces site cash without becoming a markup expense',()=>{
   state.ledger.push({id:'customer-refund',project_id:'build-a',type:'client_refund',amount:5000,entry_date:'2026-10-11'});
   const f=getConstructionFinancials(state.projects[0]);return[f.balance,f.cashOutgoing,f.directCosts,f.companyMarkupAmount];

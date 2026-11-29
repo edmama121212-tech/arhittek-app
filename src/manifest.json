@@ -109,7 +109,8 @@
     ],
     "premium.css": [
       "src/app/premium.css",
-      "src/features/settings/studio.css"
+      "src/features/settings/studio.css",
+      "src/app/styles/switches.css"
     ],
     "sw.js": [
       "src/app/sw.js"
@@ -181,7 +182,8 @@
       "src/features/client-portal/client-portal-gateway.js"
     ],
     "client-portal.css": [
-      "src/features/client-portal/client-portal.css"
+      "src/features/client-portal/client-portal.css",
+      "src/app/styles/switches.css"
     ],
     "client-portal.html": [
       "src/features/client-portal/client-portal.html"
@@ -190,7 +192,8 @@
       "src/features/client-portal/client-portal.js"
     ],
     "client.css": [
-      "src/features/client-portal/client.css"
+      "src/features/client-portal/client.css",
+      "src/app/styles/switches.css"
     ],
     "contract-customer.js": [
       "src/features/documents/contract-customer.js"

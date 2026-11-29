@@ -31,7 +31,7 @@ function renderTasksList(projectId){
   const todo = tasks.filter(t=>!t.done);
 
   const renderTask = t => `
-    <div class="list-item" style="${t.done?'opacity:0.5;':''}">
+    <div class="list-item">
       <div style="display:flex; align-items:center; gap:8px; flex:1; min-width:0;">
         <span style="font-size:14px; flex-shrink:0;">${TASK_PRIORITY[t.priority]||'🔵'}</span>
         <div style="flex:1; min-width:0;">
@@ -40,10 +40,7 @@ function renderTasksList(projectId){
         </div>
       </div>
       <div class="li-actions">
-        ${!t.done
-          ? `<button class="icon-btn" onclick="toggleTask('${projectId}','${t.id}',true)" title="Выполнено">✅</button>`
-          : `<button class="icon-btn" style="opacity:0.5;" onclick="toggleTask('${projectId}','${t.id}',false)" title="Вернуть">↩</button>`
-        }
+        <button type="button" class="app-switch" role="switch" data-task-id="${escapeHtml(t.id)}" aria-checked="${!!t.done}" aria-label="${escapeHtml('Задача «'+t.name+'» выполнена')}"></button>
         ${isAdmin ? `<button class="icon-btn danger" onclick="deleteTask('${projectId}','${t.id}')">🗑</button>` : ''}
       </div>
     </div>`;
@@ -55,7 +52,12 @@ function renderTasksList(projectId){
     </div>`;
     html += done.map(renderTask).join('');
   }
+  const focusedTask=container.contains(document.activeElement)?document.activeElement.dataset.taskId:null;
   container.innerHTML = html;
+  container.querySelectorAll('[data-task-id]').forEach(button=>{
+    button.onclick=()=>toggleTask(projectId,button.dataset.taskId,button.getAttribute('aria-checked')!=='true');
+  });
+  if(focusedTask)container.querySelector('[data-task-id="'+CSS.escape(focusedTask)+'"]')?.focus({preventScroll:true});
 }
 
 function getProjectTasks(projectId){

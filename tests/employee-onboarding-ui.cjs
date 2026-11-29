@@ -126,7 +126,7 @@ function actorFixture() {
                 await select('#ef-role','Ведущий дизайнер');
                 assert.match(await $('#ef-role-access').innerText(),/КП и Договор/);
               }
-              if(key==='archive')await select('#ef-active','false');
+              if(key==='archive')await click('#ef-active');
               if(key==='salary'){
                 await click('#ef-is-salaried');
                 await type($('#ef-fixed-salary'),'45000');

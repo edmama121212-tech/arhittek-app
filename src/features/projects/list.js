@@ -54,6 +54,14 @@ function renderEmployeeFilters(){
   projectFilter(el,'Исполнитель',choices,activeEmployeeFilter,value=>{activeEmployeeFilter=value;});
 }
 
+function projectClientPayment(project){
+  const price=Math.round((Number(project.price)||0)*100);
+  const received=Math.round((Number(project.advance)||0)*100);
+  const remaining=Math.max(0,price-received);
+  const status=price>0&&received>=price?'Оплачен':received>0?'Частично оплачен':'Ждём оплату';
+  return {received:received/100,remaining:remaining/100,status};
+}
+
 function paymentBadgeColor(status){
   if(status === 'Оплачен') return {bg:'rgba(111,174,140,0.18)', fg:'var(--green)'};
   if(status === 'Частично оплачен') return {bg:'rgba(232,163,61,0.18)', fg:'var(--gold)'};
@@ -86,7 +94,7 @@ function renderProjects(){
 
   if(activeCategoryFilter !== 'all') list = list.filter(p=>p.category_id === activeCategoryFilter);
   if(activeStatusFilter !== 'all') list = list.filter(p=>p.status_id === activeStatusFilter);
-  if(activePaymentFilter !== 'all') list = list.filter(p=>(p.payment_status||'Ждём оплату') === activePaymentFilter);
+  if(activePaymentFilter !== 'all') list = list.filter(p=>projectClientPayment(p).status === activePaymentFilter);
   const hasAnyAssignedEmployee = p => !!(p.employee_id || p.co_employee_id || (state.projectMembers||[]).some(m=>m.project_id===p.id));
   const employeeParticipates = (p, employeeId) => p.employee_id === employeeId || p.co_employee_id === employeeId || (state.projectMembers||[]).some(m=>m.project_id===p.id && m.employee_id===employeeId);
   if(activeEmployeeFilter === 'none') list = list.filter(p=>!hasAnyAssignedEmployee(p));
@@ -134,7 +142,8 @@ function renderProjectRow(p){
     const st = findStatus(p.status_id);
     const emp = findEmployee(p.employee_id);
     const d = p.end_date ? daysUntil(p.end_date) : null;
-    const payStatus = p.payment_status || 'Ждём оплату';
+    const payment = projectClientPayment(p);
+    const payStatus = payment.status;
     const payColor = paymentBadgeColor(payStatus);
     const isDone = st && st.name === 'Завершён';
     const frozen = isFrozen(p);
@@ -162,20 +171,19 @@ function renderProjectRow(p){
       statusChips += `<span class="status-chip overdue">⚠ этап просрочен (${overdueStages.length})</span>`;
     }
 
-    const balance = Number(p.balance) || 0;
     const showFinance = studioPrefs.projectMoney && (!session || session.isAdmin);
 
-    const donePrefix = isDone ? '✓ ' : (frozen ? '❄ ' : '');
+    const statusPrefix = frozen ? '❄ ' : '';
 
     return `<div data-key-activate tabindex="0" role="button" class="proj-row" onclick="openProjectSheet('${p.id}')">
       <div>
-        <div class="proj-name" title="${escapeHtml(p.name)}">${donePrefix}${escapeHtml(p.name)}</div>
+        <div class="proj-name" title="${escapeHtml(p.name)}">${statusPrefix}${escapeHtml(p.name)}</div>
         <div class="proj-meta">${metaParts.join(' · ')}</div>
         ${statusChips}
       </div>
       ${showFinance ? `<div class="proj-right">
-        <div class="proj-sum">${fmtMoney(p.price)}</div>
-        <div class="proj-rest ${balance>0&&!isDone?'has-balance':''}">${balance>0&&!isDone ? 'остаток '+fmtMoney(balance) : '✓ закрыт'}</div>
+        <div class="proj-sum">Получено ${fmtMoney(payment.received)}</div>
+        <div class="proj-rest ${payment.remaining>0?'has-balance':''}">Осталось получить ${fmtMoney(payment.remaining)}</div>
       </div>` : ''}
     </div>`;
 }

@@ -20,6 +20,7 @@ const cmd=(c,p,id,rev)=>db.query('select public.confirm_financial_operation($1,$
 const eq=(a,b)=>{assert.deepEqual(a,b);checks++};
 
 const migration=fs.readFileSync('supabase/migrations/20261030192422_finance_workspace.sql','utf8');await db.exec(migration);await db.exec(migration);
+const splitMigration=fs.readFileSync('supabase/migrations/20261129124055_company_and_construction_cash.sql','utf8');await db.exec(splitMigration);await db.exec(splitMigration);
 const workspaceCmd=async(c,p,id,rev)=>(await db.query('select public.confirm_finance_workspace($1,$2,$3,$4) j',[c,p,U(id),rev??(await snapshot()).revision])).rows[0].j;
 await role(2);await denied(snapshot);await denied(()=>workspaceCmd('wallet',{name:'Denied',kind:'bank',reason:'No access'},100,0));await role(1);
 let j=await snapshot();eq(j.workspace.active,false);eq(j.workspace.cash,0);eq(j.workspace.wallets.length,1);
@@ -94,5 +95,25 @@ j=await workspaceCmd('plan',{...projectIncome,label:'Planned company distributio
 eq(j.workspace.forecast[0].expected-reserveExpectedBefore,29500);assert(j.workspace.warnings.some(x=>x.includes('ограничено')));checks++;
 await db.exec('reset role');const later=(await db.query("select arhittek_finance.workspace_items((current_date+35)::date) j")).rows[0].j;assert(later.some(x=>x.key===occurrence.key&&x.remaining===1200));checks++;await role(1);
 const wallets=j.workspace.wallets.reduce((a,w)=>a+w.balance,0);eq(wallets,j.workspace.cash);eq(Object.values(j.balances).reduce((a,v)=>a+Number(v),0),wallets);
+// An advance for renovation remains the client's cash through allocation, supplier payment and refund.
+const studioCash=j.workspace.company_cash, initialObject=j.workspace.object_cash, build=U(11), objectAccount='project:'+build;
+const split=(own,object)=>{
+ eq(j.workspace.company_cash,own);eq(j.workspace.object_cash,object);
+ eq(j.workspace.cash,own+object);
+};
+j=await workspaceCmd('record',{label:'Client advance for repair',direction:'income',amount:372000,date:today,wallet_id:pool,project_id:build,funding:objectAccount,reason:'Client repair advance',certainty:'confirmed'},151);
+split(studioCash,initialObject+372000);
+j=await workspaceCmd('plan',{...expense,label:'Outstanding contract installment',direction:'income',amount:100000,project_id:build,funding:objectAccount},152);
+split(studioCash,initialObject+372000);
+j=await workspaceCmd('plan',{...expense,amount:207080,obligation:true,project_id:build,funding:objectAccount},153);
+split(studioCash,initialObject+372000);
+j=await workspaceCmd('pay',{key:U(153),amount:207080,wallet_id:pool,date:today,reason:'Material supplier paid'},154);
+split(studioCash,initialObject+164920);
+j=await workspaceCmd('cancel',{id:U(152),reason:'Cancel unpaid installment'},155);
+split(studioCash,initialObject+164920);
+await cmd('transfer',{from:objectAccount,to:'reserve',amount:3500,reason:'Confirmed company remuneration'},156,j.revision);
+j=await snapshot();split(studioCash+3500,initialObject+161420);
+await cmd('reverse',{operation:U(156),reason:'Reverse company remuneration'},157,j.revision);
+j=await snapshot();split(studioCash,initialObject+164920);
 console.log(JSON.stringify({passed:checks,failed:[]}));await db.close();
 })().catch(e=>{console.error(e);process.exitCode=1});

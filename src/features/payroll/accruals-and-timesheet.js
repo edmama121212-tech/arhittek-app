@@ -277,7 +277,7 @@ function renderTimesheet(){
     return `
     <div class="list-item" style="cursor:pointer;" onclick="toggleTimesheetRow('${r.id}')">
       <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:0;">
-        <input type="checkbox" ${r.paid?'checked':''} ${session?.isAdmin?'':'disabled'} aria-label="Выплата ${escapeHtml(r.name)}" style="width:20px;height:20px;flex-shrink:0;cursor:pointer;"
+        <input type="checkbox" role="switch" ${r.paid?'checked':''} ${session?.isAdmin?'':'disabled'} aria-label="Выплата ${escapeHtml(r.name)}"
           onclick="event.stopPropagation();" onchange="toggleTimesheetPaid('${r.id}','${monthStr}', this.checked)">
         <div style="min-width:0;">
           <div class="li-name">${expanded?'▾':'▸'} ${escapeHtml(r.name)}${r.isSalaried?' <span style="color:var(--text-dim); font-weight:400;">(фикс. ЗП)</span>':''}</div>

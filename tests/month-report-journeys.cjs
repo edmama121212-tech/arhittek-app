@@ -11,6 +11,17 @@ const income = (amount, more) => ({ table:'company_income', amount, income_date:
 const expense = (amount, more) => ({ table:'company_expenses', amount, expense_date:day, ...more });
 const entry = (type, amount, more) => ({ table:'ledger_entries', type, amount, entry_date:day, project_id:'design-qa', ...more });
 const cases = [
+  { task:'Все направления, старые проекты и непроектные поступления',
+    construction:{revenue:3500.05,expense:230},
+    rows:[entry('advance',1000),entry('client_refund',75.08),entry('income',1111.11,{project_id:'arch-qa'}),
+      entry('advance',250.25,{project_id:'furniture-qa'}),entry('advance',100000,{project_id:'build-qa'}),
+      entry('project_expense',8000,{project_id:'build-qa'}),entry('client_refund',83,{project_id:'build-qa'}),
+      income(207.02,{category:'Аренда помещений'}),income(10),entry('income',12.15,{project_id:'missing-project'}),
+      entry('income',47.12,{project_id:'archived-land'}),expense(200.10)],
+    expected:[6062.62,430.10,5632.52],
+    breakdown:{'Дизайн интерьера':924.92,'Архитектурное решение':1111.11,'Ландшафтный дизайн':47.12,
+      'Дизайн мебели':250.25,'Строительство':3500.05,'Аренда помещений':207.02,'Прочие доходы':22.15}},
+  { task:'Направления без выручки показывают ноль',rows:[],expected:[0,0,0] },
   { task:'Офисная аренда при отсутствии продаж', rows:[expense(55000.05)], expected:[0,55000.05,-55000.05] },
   { task:'Возврат заказчику после аванса', rows:[entry('advance',39000),entry('client_refund',4000.25)], expected:[34999.75,0,34999.75] },
   { task:'Возврат по договору прошлого месяца', rows:[entry('advance',12000,{entry_date:'2026-10-31'}),entry('client_refund',8000)], expected:[-8000,0,-8000] },
@@ -23,17 +34,19 @@ const cases = [
   { task:'Оплата будущей датой и аннулированный расход', rows:[expense(1999,{expense_date:'2026-11-20'}),expense(300,{deleted_at:day}),income(1500,{income_date:'2026-11-01'})], expected:[1500,0,1500] }
 ];
 
-function seed({rows,start,day}) {
-  window.__db.projects = ['design','build'].map(type=>({
+function seed({rows,start,day,construction}) {
+  window.__db.categories.push({id:'furniture',name:'Дизайн мебели',department_id:'d'});
+  window.__db.projects = ['design','arch','furniture','build'].map(type=>({
     id:type+'-qa', name:'QA '+type, category_id:type,status_id:'active', created_at:day+'T00:00:00Z'
   }));
+  window.__db.projects.push({id:'archived-land',category_id:'land',name:'Архивный проект',deleted_at:day});
   rows.forEach(({table,...data},i)=>{
     (window.__db[table] ||= []).push({id:'qa-'+i,created_at:day+'T06:00:00Z',...data});
   });
   const balances = {reserve:75000};
   window.__journal = {version:1,active:true,revision:2,balances,operations:[],fingerprint:'monthly-qa',
     workspace:{version:2,active:true,revision:2,as_of:day,opening_mode:start?'zero':'reconciled',start_date:start,
-      cash:75000,reserve:75000,balances,items:[],forecast:Array(91).fill({}),wallets:[
+      cash:75000,reserve:75000,balances,construction_month:construction||{revenue:0,expense:0},items:[],forecast:Array(91).fill({}),wallets:[
         {id:'safe',name:'Сейф',is_default:true,balance:75000,active:true}
       ]}};
 }
@@ -66,6 +79,32 @@ async function run(browser, spec, index) {
     const actual=(await report.locator('article strong').allTextContents()).map(parseRubles);
     assert.deepEqual(actual,[spec.expected[2],spec.expected[1],75000],spec.task);
     assert.deepEqual(await report.locator('article span').allTextContents(),['Заработали чистыми за месяц','Расходы за месяц','Остаток баланса компании']);
+    const table=workspace.getByRole('table',{name:'Доходы по направлениям'});
+    const lines=await table.locator('tbody tr').evaluateAll(trs=>trs.map(tr=>[tr.cells[0].textContent,tr.cells[1].textContent]));
+    const amounts=Object.fromEntries(lines.map(([name,value])=>[name,parseRubles(value)]));
+    assert.equal(lines.length,Object.keys(amounts).length);
+    const total=parseRubles(await table.locator('tfoot td').textContent());
+    assert.equal(total,spec.expected[0]);
+    assert.equal(lines.reduce((sum,[,value])=>sum+Math.round(parseRubles(value)*100),0),Math.round(total*100));
+    assert.equal(Math.round(total*100)-Math.round(homeExpenses*100),Math.round(actual[0]*100));
+    if(spec.breakdown)assert.deepEqual(amounts,spec.breakdown);
+    if(!spec.rows.length)assert.ok(lines.length===7&&Object.values(amounts).every(n=>n===0));
+    assert.ok(await table.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    if(spec.breakdown){
+      await page.evaluate(async()=>{
+        __db.company_income.push({id:'delta-test',income_date:'2026-11-19',category:'Аренда помещений',amount:1.05});await loadAll();
+      });
+      await page.waitForFunction(cents=>{
+        const text=document.querySelector('.fw-direction-income tfoot td')?.textContent||'';
+        return Math.round(Number(text.replace(/[\s₽]/gu,'').replace(',','.'))*100)===cents;
+      },Math.round(spec.expected[0]*100)+105);
+      const rent=table.getByRole('row',{name:/Аренда помещений/}).getByRole('cell');
+      assert.equal(parseRubles(await rent.innerText()),208.07);
+      await page.evaluate(()=>{state.financialDataReady=false;ARHITTEKFinanceWorkspace.render();});
+      assert.equal(await table.count(),0);
+      await page.evaluate(()=>{state.financialDataReady=true;ARHITTEKFinanceWorkspace.render();});
+      assert.equal(parseRubles(await table.locator('tfoot td').innerText()),(Math.round(spec.expected[0]*100)+105)/100);
+    }
     const layout=await report.evaluate(element=>{
       const cards=[...element.querySelectorAll('article')], boxes=cards.map(c=>c.getBoundingClientRect());
       const fits=cards.every(c=>c.scrollWidth<=c.clientWidth+1 && [...c.querySelectorAll('small,strong,p')].every(el=>{
@@ -77,6 +116,11 @@ async function run(browser, spec, index) {
     });
     assert.ok(layout.fits && layout.pageFits,JSON.stringify(layout));
     if(output)await report.screenshot({path:path.join(output,'month-'+index+'.png')});
+    if(spec.breakdown){
+      await page.evaluate(()=>{session.employeeId='designer';ARHITTEKFinanceWorkspace.render();});
+      assert.equal(await table.count(),0);
+      assert.equal(await workspace.count(),0);
+    }
     assert.deepEqual(errors,[]);
     return [spec.task,JSON.stringify(spec.rows),spec.start||'2026-11-01',actual.join(' / '),width,layout.columns];
   } finally { await context.close(); }

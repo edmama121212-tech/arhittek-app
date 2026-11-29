@@ -92,7 +92,7 @@ async function run() {
         if(i===6){await p.waitForFunction(()=>document.getElementById('pf-duration-days').value==='11');await field('duration-days').fill('40');assert.match(await field('end-preview').innerText(),/10.06.2027/);}
         if(i===7){await team();await field('feepercent').fill('25');}
         if(i===8){
-          await p.getByRole('button',{name:'Выполнить: Проверить макет'}).click();
+          await p.getByRole('switch',{name:'Этап «Проверить макет» выполнен'}).click();
           await p.waitForFunction(()=>__db.project_stages.some(s=>s.id==='stage-s'&&s.done));
           await field('notes').fill('Черновик после отметки');
         }
@@ -125,7 +125,7 @@ async function run() {
         if(i===5){await row(b).click();assert.equal(await field('stage-name').inputValue(),'','Черновик другого проекта');}
         if(i===6){await open();await p.waitForFunction(()=>document.getElementById('pf-end-preview').innerText.includes('12.05.2027'));assert.equal(await field('end').inputValue(),'2027-05-12');}
         if(i===7){await open();await team();assert.equal(await field('feepercent').inputValue(),'40');}
-        if(i===8){await open();assert.equal(await p.getByRole('button',{name:'Снять отметку: Проверить макет'}).getAttribute('aria-pressed'),'true');assert.equal(await field('notes').inputValue(),'Согласовано');}
+        if(i===8){await open();assert.equal(await p.getByRole('switch',{name:'Этап «Проверить макет» выполнен'}).getAttribute('aria-checked'),'true');assert.equal(await field('notes').inputValue(),'Согласовано');}
         if(i===9)assert.match(await row(a).innerText(),/Учебная улица, 1/);
         const after=await db();
         if(i!==2 && i!==8)assert.deepEqual(after,before);

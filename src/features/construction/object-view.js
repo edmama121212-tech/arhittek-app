@@ -327,7 +327,7 @@ function renderObjTabContent(){
         <label for="inv-amount-obj">Сумма, ₽</label>
         <input type="number" id="inv-amount-obj" min="0.01" step="0.01" placeholder="0">
         <div style="display:flex;align-items:center;gap:8px;margin:6px 0;">
-          <input type="checkbox" id="inv-paid-client-obj" style="width:auto;">
+          <input type="checkbox" role="switch" id="inv-paid-client-obj">
           <label style="margin:0;" for="inv-paid-client-obj">🤝 Оплачено заказчиком напрямую (минуя компанию)</label>
         </div>
         <label>Документы и фотографии (необязательно)</label>

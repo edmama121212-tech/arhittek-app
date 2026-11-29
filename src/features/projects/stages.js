@@ -51,17 +51,19 @@ function renderStagesList(projectId){
   }
 
   const warning=state.stageDataError ? '<div class="note" role="status">Не удалось обновить этапы. Показаны последние загруженные отметки.</div>' : '';
+  const focusedStage=container.contains(document.activeElement)?document.activeElement.dataset.stageKey:null;
   container.innerHTML = warning+display.map(s=>{
     const overdue = s.due_date && !s.done && daysUntil(s.due_date) < 0;
     const dueTxt = s.due_date ? fmtDate(s.due_date) : '';
     const doneTxt = s.done && s.done_at ? ' · выполнен '+fmtDate(s.done_at) : '';
-    const nameEnc = encodeURIComponent(s.name);
-    // клик по чекбоксу: для канонических — по имени (создаёт строку при необходимости), для кастомных — по id
+    const nameEnc = encodeURIComponent(s.name).replace(/'/g,'%27');
+    // Переключение этапа: для канонических — по имени (создаёт строку при необходимости), для кастомных — по id
     const toggleCall = s.canonical
       ? `toggleStageByName('${projectId}','${nameEnc}',${s.done ? 'false' : 'true'})`
       : (s.done ? `markStageUndone('${s.id}','${projectId}')` : `markStageDone('${s.id}','${projectId}')`);
     const saving = pendingStageChanges.has(stageChangeKey(projectId,s.name,s.id,s.canonical));
-    const box = `<button type="button" class="stage-check${s.done ? ' done' : ''}" onclick="${toggleCall}" aria-pressed="${s.done}" aria-label="${escapeHtml((s.done ? 'Снять отметку: ' : 'Выполнить: ')+s.name)}" title="${s.done ? 'Снять отметку' : 'Отметить выполненным'}">${s.done ? '✓' : ''}</button>`;
+    const key=s.canonical?'template:'+s.name:'stage:'+s.id;
+    const box = `<button type="button" class="app-switch" role="switch" data-stage-key="${escapeHtml(key)}" onclick="${toggleCall}" aria-checked="${!!s.done}" aria-label="${escapeHtml('Этап «'+s.name+'» выполнен')}"></button>`;
     const delBtn = (isAdmin && !s.canonical && s.id)
       ? `<button class="icon-btn danger" onclick="deleteStage('${s.id}','${projectId}')" title="Удалить этап">🗑</button>` : '';
     return `<div class="list-item stage-item" style="align-items:center;">
@@ -74,6 +76,7 @@ function renderStagesList(projectId){
       <div class="li-actions">${delBtn}</div>
     </div>`;
   }).join('');
+  if(focusedStage)container.querySelector('[data-stage-key="'+CSS.escape(focusedStage)+'"]')?.focus({preventScroll:true});
 }
 
 // Каждый этап сохраняется своей очередью: следующий клик виден сразу, даже пока

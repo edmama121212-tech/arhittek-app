@@ -111,26 +111,11 @@
   }
   .chip-option.checked{background:var(--blue-soft); color:var(--blue); border-color:rgba(74,144,226,0.4);}
   .chip-option{position:relative;}
-  .chip-option input{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);}
+  .chip-option input[type="radio"]{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);}
   .chip-option:has(input:focus-visible){outline:2px solid var(--blue);outline-offset:2px;}
 
-  /* Toggle / radio rows */
-  .toggle-row{
-    display:flex; justify-content:space-between; align-items:center;
-    padding:12px 14px; background:var(--card); border:1px solid var(--line); border-radius:var(--radius-sm);
-    margin-bottom:8px; cursor:pointer;
-  }
-  .toggle-row .lbl{font-size:13px; font-weight:500;}
-  .toggle-switch{
-    width:42px; height:24px; border-radius:14px; background:rgba(255,255,255,0.1);
-    position:relative; transition: background .2s; flex-shrink:0;
-  }
-  .toggle-switch.on{background:var(--blue);}
-  .toggle-switch i{
-    position:absolute; top:2px; left:2px; width:20px; height:20px; border-radius:50%;
-    background:#fff; transition: transform .2s;
-  }
-  .toggle-switch.on i{transform:translateX(18px);}
+  .brief-switch-list{display:grid;gap:0}
+  .brief-switch-list .chip-option{display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:center;gap:16px;min-height:44px;padding:4px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;color:var(--text)}
 
   /* Reference photo upload */
   .ref-upload{
@@ -417,7 +402,7 @@ const SCHEMA = [
   },
   {
     id: 'final',
-    icon: '✅',
+    icon: '🏁',
     title: 'Завершение',
     sub: 'Последние детали',
     fields: [
@@ -685,14 +670,14 @@ function renderField(field){
     const optionsHtml = field.options.map(opt=>{
       const checked = selected.includes(opt);
       return `<label class="chip-option ${checked?'checked':''}" data-field="${field.id}" data-value="${escapeHtml(opt)}" data-multi="${!!field.multi}">
-        <input name="brief-${field.id}" type="${field.multi?'checkbox':'radio'}" ${checked?'checked':''}>
+        <input name="brief-${field.id}" ${field.multi?'type="checkbox" role="switch"':'type="radio"'} ${checked?'checked':''}>
         ${escapeHtml(opt)}
       </label>`;
     }).join('');
     return `<div class="q">
       <div class="q-label">${escapeHtml(field.label)}</div>
       ${field.hint?`<div class="q-hint">${escapeHtml(field.hint)}</div>`:''}
-      <div class="chip-group">${optionsHtml}</div>
+      <div class="chip-group${field.multi?' brief-switch-list':''}">${optionsHtml}</div>
     </div>`;
   }
 

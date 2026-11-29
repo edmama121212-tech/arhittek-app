@@ -5,12 +5,25 @@ let paymentType = 'advance';
 let paymentProjectId = null;
 
 const paymentHints = {
-  advance: 'Увеличит «Получено» и уменьшит «Остаток» по проекту.',
-  final_payment: 'Увеличит «Получено» и уменьшит «Остаток» по проекту — оплата финального остатка.',
-  materials_budget: 'Деньги клиента на закупку материалов — увеличит «Получено» и уменьшит «Остаток» (учитывается в общем приходе по проекту).',
+  advance: 'Запишите сумму аванса, которую уже получили от клиента.',
+  final_payment: 'Запишите сумму, которую клиент уже перечислил в счёт оставшейся оплаты.',
+  materials_budget: 'Запишите деньги, которые клиент передал на закупку материалов.',
   fee_payment: 'Фактическая выплата выбранному сотруднику. Уменьшит деньги компании и будет учтена в табеле; оплату клиента не меняет.',
-  withdrawal: 'Запись о выводе средств из бюджета объекта (например, наличные на материалы). Не влияет на «Получено»/«Остаток» — только запись в истории с указанием причины. Укажите причину в комментарии.',
+  withdrawal: 'Укажите сумму, которую забрали из бюджета объекта, и причину вывода.',
 };
+
+function updateProjectPaymentHint(){
+  const project=state.projects.find(item=>item.id===paymentProjectId);
+  let hint=paymentHints[paymentType]||'';
+  if(project&&!isConstructionProject(project)&&['advance','final_payment'].includes(paymentType)){
+    const {remaining}=projectClientPayment(project);
+    const entered=Number(document.getElementById('payment-amount').value)||0;
+    hint+=' По договору осталось получить '+fmtMoney(remaining)+'.';
+    if(entered>remaining&&Number(project.price)>0)hint+=' Вы указали на '+fmtMoney(Math.round((entered-remaining)*100)/100)+' больше.';
+  }
+  document.getElementById('payment-hint').textContent=hint;
+}
+document.getElementById('payment-amount').addEventListener('input',updateProjectPaymentHint);
 
 function openPaymentSheet(projectId){
   paymentProjectId = projectId || editingProjectId;
@@ -20,8 +33,9 @@ function openPaymentSheet(projectId){
   document.querySelectorAll('#payment-type .yn-btn').forEach(b=>b.classList.toggle('selected', b.dataset.value==='advance'));
   document.getElementById('payment-amount').value = '';
   document.getElementById('payment-note').value = '';
+  document.getElementById('payment-date').max = financeToday();
   document.getElementById('payment-date').value = financeToday();
-  document.getElementById('payment-hint').textContent = paymentHints.advance;
+  updateProjectPaymentHint();
   const p=state.projects.find(p=>p.id===paymentProjectId);
   const ids=[...new Set([p?.employee_id,p?.co_employee_id,...projectRolePayoutEntries(paymentProjectId).map(r=>r.payee_employee_id)].filter(Boolean))];
   document.getElementById('payment-payee').innerHTML=ids.map(id=>`<option value="${escapeHtml(id)}">${escapeHtml(findEmployee(id)?.name||'Сотрудник')}</option>`).join('');
@@ -36,7 +50,13 @@ document.querySelectorAll('#payment-type .yn-btn').forEach(btn=>{
     btn.classList.add('selected');
     paymentType = btn.dataset.value;
     document.getElementById('payment-payee-field').hidden=paymentType!=='fee_payment';
-    document.getElementById('payment-hint').textContent = paymentHints[paymentType] || '';
+    const project=state.projects.find(item=>item.id===paymentProjectId);
+    const amount=document.getElementById('payment-amount');
+    if(paymentType==='final_payment'&&project&&!isConstructionProject(project)&&!amount.value){
+      const {remaining}=projectClientPayment(project);
+      if(remaining>0)amount.value=remaining;
+    }
+    updateProjectPaymentHint();
   });
 });
 
@@ -58,6 +78,7 @@ async function savePayment(){
   const entry_date = document.getElementById('payment-date').value || financeToday();
   const note = document.getElementById('payment-note').value.trim();
 
+  if(entry_date>financeToday()){showToast('Укажите день, когда деньги уже поступили или были выплачены');return;}
   if(!Number.isFinite(amount) || amount <= 0){ showToast('Укажите сумму платежа'); return; }
   if(paymentType === 'withdrawal' && !note){ showToast('Укажите причину вывода средств'); return; }
 
@@ -128,6 +149,7 @@ async function savePayment(){
       }
       renderPaymentHistory(projectId);
       renderFeeSummaryForProject(updated);
+      window.refreshProjectWorkspace?.();
     }
 
     // Refresh construction object detail view if it's open behind the sheet

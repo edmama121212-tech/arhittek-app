@@ -327,7 +327,6 @@ function openCardEditor(id){
   ceStyleSelected = '';
   ceFeatureSelected = [];
   selectStyle('');
-  ['basement','mansard','flat'].forEach(id=>{const b=document.getElementById('feature-btn-'+id);b.style.borderColor='#374151';b.style.background='transparent';b.style.color='#6b7280';b.setAttribute('aria-pressed','false');});
   selectFloors(2);
 
   if(id){
@@ -365,10 +364,9 @@ function openCardEditor(id){
       else if(cardTags.includes('Современный')) selectStyle('modern');
       else { ceStyleSelected=''; ['classic','modern'].forEach(id=>{const btn=document.getElementById('style-btn-'+id);if(btn){btn.style.borderColor='#374151';btn.style.background='transparent';btn.style.color='#6b7280';}}); }
       ceFeatureSelected=[];
-      ['basement','mansard','flat'].forEach(id=>{const btn=document.getElementById('feature-btn-'+id);if(btn){btn.style.borderColor='#374151';btn.style.background='transparent';btn.style.color='#6b7280';}});
-      if(cardTags.includes('Цокольный этаж')){ceFeatureSelected.push('basement');const b=document.getElementById('feature-btn-basement');if(b){b.style.borderColor='#3b82f6';b.style.background='rgba(59,130,246,0.15)';b.style.color='#3b82f6';}}
-      if(cardTags.includes('Мансарда')){ceFeatureSelected.push('mansard');const b=document.getElementById('feature-btn-mansard');if(b){b.style.borderColor='#3b82f6';b.style.background='rgba(59,130,246,0.15)';b.style.color='#3b82f6';}}
-      if(cardTags.includes('Плоская кровля')){ceFeatureSelected.push('flat');const b=document.getElementById('feature-btn-flat');if(b){b.style.borderColor='#3b82f6';b.style.background='rgba(59,130,246,0.15)';b.style.color='#3b82f6';}}
+      if(cardTags.includes('Цокольный этаж'))ceFeatureSelected.push('basement');
+      if(cardTags.includes('Мансарда'))ceFeatureSelected.push('mansard');
+      if(cardTags.includes('Плоская кровля'))ceFeatureSelected.push('flat');
       // Show stored images as previews
       if(card.images){
         const previews = ['ce-facade-preview','ce-facade2-preview','ce-plan1-preview','ce-plan2-preview','ce-plan3-preview','ce-planb-preview'];
@@ -448,19 +446,10 @@ function selectStyle(s){
   });
 }
 
-function toggleFeature(f, el){
+function toggleFeature(f){
   const idx = ceFeatureSelected.indexOf(f);
   if(idx === -1){ ceFeatureSelected.push(f); }
   else { ceFeatureSelected.splice(idx,1); }
-  ['basement','mansard','flat'].forEach(id=>{
-    const btn=document.getElementById('feature-btn-'+id);
-    if(!btn) return;
-    if(ceFeatureSelected.includes(id)){
-      btn.style.borderColor='#3b82f6';btn.style.background='rgba(59,130,246,0.15)';btn.style.color='#3b82f6';
-    } else {
-      btn.style.borderColor='#374151';btn.style.background='transparent';btn.style.color='#6b7280';
-    }
-  });
   markCardEditorDirty();
   cePreview();
 }

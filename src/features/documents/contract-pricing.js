@@ -25,8 +25,8 @@ function contractPricingSnapshot(){
     area:ctField('area').value===''?null:Number(ctField('area').value),
     tariff:mode==='manual'?null:{id:contractTariff?.id||null,name:contractTariff?.name||'Индивидуальный тариф'},
     base_rate:mode==='manual'?null:Number(ctField('rate').value),
-    discount_mode:ctField('discount-mode').value,
-    discount_pct:ctField('discount-mode').value==='discount'?Number(ctField('discount-pct').value):0
+    discount_mode:ctField('discount-mode').checked?'discount':'none',
+    discount_pct:ctField('discount-mode').checked?Number(ctField('discount-pct').value):0
   };
 }
 
@@ -83,7 +83,7 @@ function resetContractPricing(area){
   ctField('tariff').value='manual';
   ctField('area').value=Number(area)>0?area:'';
   ctField('rate').value='';
-  ctField('discount-mode').value='none';
+  ctField('discount-mode').checked=false;
   ctField('discount-pct').value='';
   renderContractTariffs();updateContractPricing();
 }
@@ -96,7 +96,7 @@ function applyContractPricing(p){
     contractTariff=p.tariff?{...p.tariff}:null;
     ctField('tariff').value='custom';renderContractTariffs();
     ctField('rate').value=p.base_rate??'';
-    ctField('discount-mode').value=p.discount_mode==='discount'?'discount':'none';
+    ctField('discount-mode').checked=p.discount_mode==='discount';
     ctField('discount-pct').value=p.discount_pct??'';
   }
   updateContractPricing();

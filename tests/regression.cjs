@@ -49,7 +49,7 @@ await test('salary employee has no automatic m2 bonus',async()=>{const n=__db.le
 await test('unsaved area blocked',async()=>{const n=__db.ledger_entries.length;document.getElementById('pf-rp-employee').value='architect';document.getElementById('pf-area').value='120';await addProjectRolePayout();document.getElementById('pf-area').value='100';return __db.ledger_entries.length===n},true);
 await test('method change cannot hide existing earnings',async()=>{document.getElementById('pf-compensation-method').value='percent_profit';await saveProject();const result=__db.projects[0].fee_base;document.getElementById('pf-compensation-method').value='m2';renderCompensationMethodUI();return result},'m2');
 await p.locator('#project-tab-money').click();
-await test('economy separates common costs',()=>{const t=document.getElementById('project-economy').textContent;return t.includes('Остаётся компании')&&t.includes('общие расходы учитываются за месяц отдельно')},true);
+await test('economy separates common costs',()=>{const t=document.getElementById('project-economy').textContent;return t.includes('Компании при полной оплате')&&t.includes('общие расходы учитываются за месяц отдельно')},true);
 await p.locator('#project-tab-files').click();
 await test('documents accessible',()=>!document.getElementById('project-panel-files').hidden&&document.getElementById('project-panel-files').contains(document.getElementById('pf-tz-list')),true);
 await test('interior only m2 choice',()=>document.querySelector('[data-method="percent"]').hidden&&!document.querySelector('[data-method="m2"]').hidden,true);
@@ -67,6 +67,35 @@ await test('architecture revenue percentage rejected',async()=>{const n=__db.pro
 await test('duplicate percent employee rejected',async()=>{const n=__db.projects.length;document.getElementById('pf-name').value='Duplicate';document.getElementById('pf-employee-fee').value='architect';document.getElementById('pf-co-employee-fee').value='architect';await saveProject();return __db.projects.length===n},true);
 await p.evaluate(()=>openProjectSheet(__db.projects[0].id));
 await test('payment saves',async()=>{openPaymentSheet(__db.projects[0].id);document.getElementById('payment-amount').value='50000';await savePayment();return [__db.projects[0].advance,__db.projects[0].balance]},[50000,150000]);
+await test('received advance and unpaid part stay separate after completion',()=>{
+  const project=state.projects.find(p=>p.id===editingProjectId);
+  const node=document.createElement('div');
+  node.innerHTML=renderProjectRow({...project,status_id:'done',balance:0,payment_status:'Оплачен'});
+  return [node.querySelector('.proj-sum').textContent,node.querySelector('.proj-rest').textContent,
+    node.textContent.includes('Частично оплачен'),[...document.querySelectorAll('#project-glance .project-metric')].map(el=>el.textContent)].map(value=>typeof value==='string'?value.replace(/\s/g,''):value===true?true:value.map(v=>v.replace(/\s/g,'')));
+},['Получено50000₽','Осталосьполучить150000₽',true,['Полученоотклиента50000₽','Осталосьполучить150000₽']]);
+await test('final payment uses the unpaid part and only a confirmed receipt changes income',async()=>{
+  const month=financeToday(),ws={as_of:month,items:[]};
+  const totals=()=>ARHITTEKFinanceWorkspace.managementSummary(state,ws).revenue;
+  const initial=totals();
+  const price=document.getElementById('pf-price');
+  price.value='250000';price.dispatchEvent(new Event('input',{bubbles:true}));
+  const shown=document.getElementById('pf-balance').value;
+  const planned=totals();
+  price.value='200000';price.dispatchEvent(new Event('input',{bubbles:true}));
+  openPaymentSheet(editingProjectId);document.querySelector('#payment-type [data-value="final_payment"]').click();
+  const amount=document.getElementById('payment-amount'),suggested=amount.value;
+  amount.value='200000';amount.dispatchEvent(new Event('input',{bubbles:true}));
+  const excess=document.getElementById('payment-hint').textContent.replace(/\s/g,'').includes('на50000₽больше');
+  amount.value='150000';document.getElementById('payment-date').value='2099-12-01';await savePayment();
+  const future=totals();
+  document.getElementById('payment-date').value=month;await savePayment();
+  const confirmed=totals(),paid=document.getElementById('pf-balance').value;
+  await cancelPayment(state.ledger.find(e=>e.type==='final_payment'&&e.project_id===editingProjectId&&e.amount===150000).id);
+  const afterCancel=totals(),remaining=document.getElementById('pf-balance').value;
+  openPaymentSheet(editingProjectId);
+  return [shown,planned-initial,suggested,excess,future-initial,confirmed-initial,paid,afterCancel-initial,remaining];
+},['200000',0,'150000',true,0,150000,'0',0,'150000']);
 await test('double click guard',async()=>{document.getElementById('payment-amount').value='10000';await Promise.all([savePayment(),savePayment()]);return __db.projects[0].advance},60000);
 await test('payment cancellation',async()=>{await cancelPayment(state.ledger.find(e=>e.type==='advance'&&e.amount===10000).id);return __db.projects[0].advance},50000);
 await test('restore cancelled payment recalculates project',async()=>{await loadDeferredData();const row=state.trash.ledger.find(e=>e.type==='advance'&&e.amount===10000);await restoreItem('ledger_entries',row.id,'Тестовый платёж');return [__db.projects[0].advance,__db.projects[0].balance]},[60000,140000]);

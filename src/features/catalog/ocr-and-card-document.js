@@ -215,7 +215,10 @@ function cePreview(){
   if(ceImages[0])facade.src=ceImages[0];else facade.removeAttribute('src');
   facade.style.display=ceImages[0]?'block':'none';
   document.getElementById('prev-facade-ph').style.display=ceImages[0]?'none':'flex';
-  ['basement','mansard','flat'].forEach(id=>document.getElementById('feature-btn-'+id)?.setAttribute('aria-pressed',String(ceFeatureSelected.includes(id))));
+  ['basement','mansard','flat'].forEach(id=>{
+    const field=document.getElementById('feature-btn-'+id);
+    if(field)field.checked=ceFeatureSelected.includes(id);
+  });
 }
 
 function parseExpl(text,expectedArea){return CatalogFloors.normalizeRooms(text,{expectedArea});}
@@ -509,7 +512,7 @@ async function renderShareLinks(){
     const expiresText = link.expires_at
       ? isExpired
         ? `<span style="color:var(--red);">⛔ Истекла ${new Date(link.expires_at).toLocaleDateString('ru')}</span>`
-        : `<span style="color:var(--green);">✓ до ${new Date(link.expires_at).toLocaleDateString('ru')}</span>`
+        : `<span style="color:var(--green);">Действует до ${new Date(link.expires_at).toLocaleDateString('ru')}</span>`
       : `<span style="color:var(--text-dim);">Бессрочная</span>`;
 
     return `<div style="padding:10px 0;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;${isExpired?'opacity:0.55;':''}">
@@ -715,7 +718,7 @@ ${CatalogFloors.panels(card)}
   <div class="includes-grid">
     <div class="include-cell"><div class="include-icon">📐</div><div class="include-text">Архитектурные решения (АР)</div></div>
     <div class="include-cell"><div class="include-icon">🎨</div><div class="include-text">3D-визуализация всех фасадов</div></div>
-    <div class="include-cell"><div class="include-icon">✅</div><div class="include-text">Адаптация под ваш участок</div></div>
+    <div class="include-cell"><div class="include-icon">📍</div><div class="include-text">Адаптация под ваш участок</div></div>
     <div class="include-cell"><div class="include-icon">✏️</div><div class="include-text">Возможны правки</div></div>
   </div>
 </div>

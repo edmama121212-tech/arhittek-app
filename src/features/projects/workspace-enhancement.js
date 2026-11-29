@@ -28,7 +28,7 @@ const methodHint=special.nextElementSibling;if(methodHint?.classList.contains('h
 const methods=document.createElement('div');methods.className='team-methods';methods.setAttribute('role','group');methods.setAttribute('aria-label','Способ расчёта');
 methods.innerHTML='<button type="button" data-method="percent"><strong>Процент</strong><span>Доля от стоимости проекта</span></button><button type="button" data-method="m2"><strong>За м²</strong><span>Площадь работы × ставка</span></button>';
 special.after(methods);
-const baseField=document.createElement('label');baseField.className='team-base';baseField.innerHTML='<input type="checkbox" id="team-deduct-costs"><span>Вычитать прямые расходы перед расчётом процента</span>';
+const baseField=document.createElement('label');baseField.className='team-base';baseField.innerHTML='<input type="checkbox" role="switch" id="team-deduct-costs"><span>Вычитать прямые расходы перед расчётом процента</span>';
 methods.after(baseField);
 const baseNote=document.createElement('div');baseNote.className='team-base-note';baseField.after(baseNote);
 methods.addEventListener('click',e=>{const b=e.target.closest('[data-method]');if(!b)return;if(b.dataset.method==='percent'&&isInterior($('pf-category').value))return;if(b.dataset.method==='m2'&&isArchitecture($('pf-category').value))return;const next=isArchitecture($('pf-category').value)?'percent_profit':b.dataset.method==='m2'?'m2':$('team-deduct-costs').checked?'percent_profit':'percent_price';const saved=state.projects.find(p=>p.id===editingProjectId);if(next!=='m2'&&saved?.fee_base==='m2'&&projectRolePayoutEntries(editingProjectId).length){showToast('Сначала удалите сохранённые начисления по м²');return;}if(isInterior($('pf-category').value)&&saved?.fee_base!=='m2'&&saved&&(Number(saved.fee_percent)>0||Number(saved.co_fee_percent)>0)){if(findStatus(saved.status_id)?.name==='Завершён'){showToast('Старый завершённый расчёт сохранён для истории');return;}if(!confirm('Перейти на оплату за м²? После сохранения прежний процентный расчёт этого проекта будет заменён.'))return;}if(isArchitecture($('pf-category').value)&&saved&&saved.fee_base!=='profit'){if(findStatus(saved.status_id)?.name==='Завершён'){showToast('Старый завершённый расчёт сохранён для истории');return;}if(!confirm('После сохранения процент будет считаться от стоимости за вычетом прямых расходов. Продолжить?'))return;}$('pf-compensation-method').value=next;$('pf-compensation-method').dispatchEvent(new Event('change',{bubbles:true}));});
@@ -126,12 +126,22 @@ function refresh(){
    $('pf-compensation-summary').innerHTML+=`<div class="project-person"><strong>Менеджеру с полученных денег</strong><strong>${esc(money(commission))}</strong></div><p class="team-total-note">Начислено с поступлений клиента; фактические выплаты отмечаются отдельно в табеле.</p>`;
  }
  if(admin&&!isConstructionCategory(p.category_id)){
-   $('pf-compensation-summary').innerHTML+=`<div class="project-person project-total"><strong>Остаётся компании</strong><strong>${esc(money(p.price-getProjectExpenses(p)-total))}</strong></div><p class="team-total-note">При полной оплате договора, после комиссии менеджера, гонораров и прямых расходов. До амортизации 5% и общих расходов.</p>`;
+   $('pf-compensation-summary').innerHTML+=`<div class="project-person project-total"><strong>Компании при полной оплате</strong><strong>${esc(money(p.price-getProjectExpenses(p)-total))}</strong></div><p class="team-total-note">При полной оплате договора, после комиссии менеджера, гонораров и прямых расходов. До амортизации 5% и общих расходов.</p>`;
  }
- const payment=Number($('pf-advance').value)||0;
- overview.innerHTML=`<div class="project-eyebrow">${esc(findCategory(p.category_id)?.name||'Новый проект')}</div><h3>${esc($('pf-name').value||'Начнём с основного')}</h3><p class="project-note">${esc(findStatus(p.status_id)?.name||'В работе')} · ${$('pf-end').value?'Срок: '+esc(fmtDate($('pf-end').value)):'Укажите срок проекта'}</p>`+(admin?`<div class="project-metrics">${card('Стоимость',money(p.price))}${card('Команда · '+(done?'начислено':'план'),money(total))}</div>`:'');
  const construction=isConstructionCategory(p.category_id);
- economy.innerHTML=admin?(construction?'<p class="project-note">Бюджет стройки, накладные и прямые оплаты клиента доступны в карточке объекта.</p>':`<div class="project-metrics">${card('Получено от клиента',money(payment))}${card('Долг клиента',money(Math.max(0,p.price-payment)))}</div><div class="project-equation"><span>Стоимость договора <b>${esc(money(p.price))}</b></span><span>− Прямые расходы <b>${esc(money(p.expenses))}</b></span><span>− Вознаграждения команды <b>${esc(money(total))}</b></span><span class="project-total">Остаётся компании <b>${esc(money(p.price-p.expenses-total))}</b></span></div><p class="project-note">Оклады, аренда и другие общие расходы учитываются за месяц отдельно.</p>`):'';
+ const payment=projectClientPayment(p);
+ const objectMoney=construction?getConstructionFinancials(p):null;
+ $('pf-advance').value=construction?objectMoney.received:payment.received;
+ $('pf-balance').value=construction?objectMoney.cashRemaining:payment.remaining;
+ sheet.querySelector('label[for="pf-balance"]').textContent=construction?'Деньги на объекте, ₽':'Осталось получить, ₽';
+ $('pf-payment-hint').textContent=construction?'Деньги на объекте — поступления заказчика за вычетом оплаченных расходов и возвратов.':'Записывайте платёж, когда деньги поступили. Аванс уже входит в полученную сумму.';
+ const overspend=$('pf-cash-overspend');
+ overspend.hidden=!objectMoney?.isOverspent;
+ if(!overspend.hidden)overspend.textContent='Перерасход: '+money(objectMoney.cashOverspend);
+ const receipts=card('Получено от клиента',money(construction?objectMoney.received:payment.received))+
+   card(construction?'Деньги на объекте':'Осталось получить',money(construction?objectMoney.cashRemaining:payment.remaining));
+ overview.innerHTML=`<div class="project-eyebrow">${esc(findCategory(p.category_id)?.name||'Новый проект')}</div><h3>${esc($('pf-name').value||'Начнём с основного')}</h3><p class="project-note">${esc(findStatus(p.status_id)?.name||'В работе')} · ${$('pf-end').value?'Срок: '+esc(fmtDate($('pf-end').value)):'Укажите срок проекта'}</p>`+(admin?`<div class="project-metrics">${receipts}</div>`:'');
+ economy.innerHTML=admin?(construction?'<p class="project-note">Бюджет стройки, накладные и прямые оплаты клиента доступны в карточке объекта.</p>':`<div class="project-equation"><span>Стоимость договора <b>${esc(money(p.price))}</b></span><span>− Прямые расходы <b>${esc(money(p.expenses))}</b></span><span>− Вознаграждения команды <b>${esc(money(total))}</b></span><span class="project-total">Компании при полной оплате <b>${esc(money(p.price-p.expenses-total))}</b></span></div><p class="project-note">Оклады, аренда и другие общие расходы учитываются за месяц отдельно.</p>`):'';
  if(construction){
    methods.hidden=true;baseField.hidden=true;
    compensation.querySelector('.accent-title').textContent='Открытая наценка компании';
@@ -167,7 +177,13 @@ const oldRole=applyRole;applyRole=function(){oldRole();refresh();};
 const oldRecalc=recalcLiveFeeSummary;recalcLiveFeeSummary=function(){oldRecalc();refresh();};
 const oldRenderRoles=renderProjectRolePayouts;renderProjectRolePayouts=function(id){oldRenderRoles(id);refresh();};
 const oldSummary=renderM2CompensationSummary;renderM2CompensationSummary=function(p){oldSummary(p);refresh();};
-const oldRenderAll=renderAll;renderAll=function(){oldRenderAll();if($('projectSheetOverlay').classList.contains('active'))refresh();};
+const oldRenderAll=renderAll;renderAll=function(){
+ oldRenderAll();
+ if($('projectSheetOverlay').classList.contains('active')){
+   if(isOwner()&&editingProjectId)renderPaymentHistory(editingProjectId);
+   refresh();
+ }
+};
 sheet.addEventListener('click',e=>{
  const edit=e.target.closest('[data-edit-payout]');
  if(edit&&session?.isAdmin){
@@ -252,7 +268,7 @@ const oldSave=saveProject;saveProject=async function(){
  if(old&&old.fee_base!==p.fee_base&&projectRolePayoutEntries(old.id).length){selectTab('team');showToast('Сначала удалите прежние начисления по м², затем меняйте метод');return;}
  if(p.fee_base==='m2'){$('pf-feepercent').value='0';$('pf-co-feepercent').value='0';}
  $('pf-employee').value=p.employee_id||'';$('pf-co-employee').value=p.co_employee_id||'';
- if(!isConstructionCategory(p.category_id))$('pf-payment').value=Number($('pf-advance').value)>=p.price&&p.price>0?'Оплачен':Number($('pf-advance').value)>0?'Частично оплачен':'Ждём оплату';
+ if(!isConstructionCategory(p.category_id))$('pf-payment').value=projectClientPayment(p).status;
  if(!session?.isAdmin){showToast('Условия проекта изменяет администратор');return;}
  $('pf-save').disabled=true;try{await oldSave();}finally{$('pf-save').disabled=false;}
 };

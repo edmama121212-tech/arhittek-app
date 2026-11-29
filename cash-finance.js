@@ -87,7 +87,7 @@ function attachCountField(fieldId){
  const field=$(fieldId);if(!field)return;
  const count=cashCount(state),id='counted-before-'+fieldId;let box=$(id);
  if(!count){box?.closest('.cash-count-field')?.remove();return;}
- if(!box){const label=document.createElement('label');label.className='cash-count-field note';label.style.cssText='display:flex;gap:8px;align-items:flex-start;margin:10px 0';box=document.createElement('input');box.type='checkbox';box.id=id;box.style.cssText='width:18px;height:18px;flex:0 0 auto';const text=document.createElement('span');label.append(box,text);(field.closest('.field')||field).after(label);}
+ if(!box){const label=document.createElement('label');label.className='cash-count-field note';label.style.cssText='display:flex;gap:8px;align-items:flex-start;margin:10px 0';box=document.createElement('input');box.type='checkbox';box.setAttribute('role','switch');box.id=id;const text=document.createElement('span');label.append(box,text);(field.closest('.field')||field).after(label);}
  box.nextElementSibling.textContent='Эти деньги уже входили в фактическую сверку '+fmtDate(count.day)+' (восстанавливаю старую операцию)';
  box.checked=isCountedNote(field.value,count);field.value=displayNote(field.value);
 }

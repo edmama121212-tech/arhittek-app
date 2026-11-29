@@ -84,7 +84,13 @@ async function browserChecks(){
     await page.waitForFunction(()=>document.documentElement.dataset.studioTheme==='light');
     await page.locator('#pref-theme').selectOption('dark');await saved('theme');
     await open('projects');
-    await page.locator('#pref-projectAddress').uncheck();await saved('projectAddress');
+    const address=page.getByRole('switch',{name:'Адрес в списке',exact:true});
+    const appearance=el=>[getComputedStyle(el).width,getComputedStyle(el).height,getComputedStyle(el).backgroundColor,getComputedStyle(el,'::before').backgroundColor];
+    await page.emulateMedia({reducedMotion:'reduce'});
+    assert.deepEqual(await address.evaluate(appearance),['39px','24px','rgb(36, 132, 78)','rgb(255, 255, 255)']);
+    await address.focus();await page.keyboard.press('Space');await saved('projectAddress');
+    assert.equal(await address.isChecked(),false);
+    assert.deepEqual(await address.evaluate(appearance),['39px','24px','rgb(132, 140, 148)','rgb(255, 255, 255)']);
     await page.locator('#pref-projectTab').selectOption('files');await saved('projectTab');
     await page.locator('#pref-designRate').fill('550');
     await page.locator('[data-save-pref=designRate]').click();await saved('designRate');

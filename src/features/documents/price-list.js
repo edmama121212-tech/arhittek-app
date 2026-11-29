@@ -73,7 +73,7 @@ function ensurePriceSheet(){
         <input id="priceListTitle" type="text" value="Прайс-лист услуг ARHITTEK">
       </div>
       <label style="display:flex;align-items:flex-start;gap:9px;margin:4px 0 14px;font-size:12px;color:var(--text-dim)">
-        <input id="priceIncludeDesc" type="checkbox" checked style="width:auto;margin-top:2px">
+        <input id="priceIncludeDesc" type="checkbox" role="switch" checked>
         <span>Показывать краткое описание того, что входит в услугу</span>
       </label>
       <div class="btn-row">
@@ -119,7 +119,7 @@ function renderPricePicker(){
         const key=itemKey(g.group,it,i);
         return `<label class="list-item" style="cursor:pointer">
           <div style="min-width:0"><div class="li-name">${esc(it.name)}</div><div class="li-meta">${Number(it.rate||0).toLocaleString('ru-RU')} ₽ / ${esc(it.unit||'м²')}</div></div>
-          <input type="checkbox" data-price-key="${esc(key)}" ${selectedPriceItems.has(key)?'checked':''} style="width:auto">
+          <input type="checkbox" role="switch" data-price-key="${esc(key)}" ${selectedPriceItems.has(key)?'checked':''}>
         </label>`;
       }).join('')}`).join('');
     cb.querySelectorAll('[data-price-key]').forEach(ch=>ch.addEventListener('change',()=>{

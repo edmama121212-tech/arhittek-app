@@ -44,7 +44,7 @@ const root=path.resolve(__dirname,'..');
     await nav('construction');await key(page.locator('.obj-card').first(),'Enter');
     const add=page.locator('#objTabs button').filter({hasText:'Добавить'});await key(add,'Space');
     assert.equal(await add.getAttribute('aria-pressed'),'true');await page.getByLabel('Дата',{exact:true}).filter({visible:true}).first().waitFor();
-    const upload=page.locator('label[for="inv-photo-obj"]');
+    const upload=page.getByRole('button',{name:'Выбрать файл'});
     const chooser=page.waitForEvent('filechooser');await key(upload,'Enter');
     assert.equal(await (await chooser).element().getAttribute('id'),'inv-photo-obj');
     console.log('Keyboard routes passed: project Space, roving team/files/overview tabs, menu Enter, catalog selection, object Enter, purchase tab Space, labelled date, keyboard photo chooser.');

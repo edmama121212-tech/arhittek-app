@@ -36,7 +36,7 @@ const cases = [
   const token='qa-offline-safe-'+'a'.repeat(48);
   await db.query("insert into public.employees(id,name,role,is_admin) values($1,'Мансур','Директор',true)",[uuid(1)]);
   await db.query("insert into public.employee_sessions(employee_id,token,expires_at) values($1,$2,now()+interval '1 day')",[uuid(1),token]);
-  const migrations=fs.readdirSync(path.join(root,'supabase/migrations')).filter(n=>/finance_|project_completion_accrual|employee_salary_history|company_safe_name/.test(n));
+  const migrations=fs.readdirSync(path.join(root,'supabase/migrations')).filter(n=>/finance_|company_and_construction_cash|project_completion_accrual|employee_salary_history|company_safe_name/.test(n));
   for(const file of ['supabase/install-owner-access.sql','supabase/financial-journal.sql',...migrations.sort().map(n=>'supabase/migrations/'+n)]){
     await db.exec(read(file));
   }
@@ -97,12 +97,12 @@ const cases = [
   for(const [id,task,target,kind] of cases){
     const before=await snapshot(),start=cents(before.workspace.cash),n=calls.length;
     assert.equal(cents(rubles(await tile(page).innerText())),start);
-    assert.equal(await fw.locator('.studio-money-grid article').last().locator('small').innerText(),'Все деньги на сегодня');
+    assert.equal(await fw.locator('.studio-money-grid article').last().locator('small').innerText(),'Без денег заказчиков на ремонт');
     await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('accounts'));
     const opener=btn(fw,'Сверить сейф');
     await opener.evaluate(e=>e.addEventListener('click',()=>window.safeOpen=performance.now(),{once:true,capture:true}));
     await opener.click();
-    const dialog=page.getByRole('dialog'),number=dialog.getByRole('spinbutton'),reason=dialog.getByLabel('Основание операции'),confirmed=dialog.getByRole('checkbox');
+    const dialog=page.getByRole('dialog'),number=dialog.getByRole('spinbutton'),reason=dialog.getByLabel('Основание операции'),confirmed=dialog.getByRole('switch');
     await dialog.waitFor();
     const openMs=Math.round((await frames(page))-await page.evaluate(()=>safeOpen));
     assert.ok(await dialog.getByText(/Сейф ·/).isVisible());
@@ -114,7 +114,7 @@ const cases = [
       const mark=el.getBoundingClientRect(),label=el.closest('label').getBoundingClientRect();
       return {mark:mark.width,row:label.height,aligned:Math.abs(label.left-mark.left)<=1};
     });
-    assert.ok(confirmationBox.mark<=24&&confirmationBox.row>=44&&confirmationBox.aligned);
+    assert.ok(confirmationBox.mark===39&&confirmationBox.row>=44&&confirmationBox.aligned);
     await number.fill(target);await reason.fill(kind==='reason'?'ДО':task);
     const preview=dialog.locator('[data-fw-count-preview]');
     if(target===''||Number(target)<0){

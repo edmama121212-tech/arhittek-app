@@ -65,7 +65,7 @@
     }
     positionIndicator();
     if (changed) label.textContent = messages[next] || '';
-    glyph.textContent = next === 'success' ? '✓' : next === 'error' ? '!' : '↓';
+    glyph.textContent = next === 'success' ? '' : next === 'error' ? '!' : '↓';
     indicator.setAttribute('aria-busy', String(next === 'refreshing'));
     indicator.style.transform = 'translate(-50%,' + (distance == null ? '0' : Math.min(14, Math.max(0, distance * 0.2 - 4))) + 'px)';
   }

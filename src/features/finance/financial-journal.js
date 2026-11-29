@@ -53,7 +53,7 @@ async function activate(){
  const old=ARHITTEKBudget.calculate(state,ARHITTEKCash.day());
  const projects=(state.financialProjects||state.projects).map(p=>{const d=old.projects.find(d=>d.id===p.id);return {id:p.id,name:p.name,funds:d?.projectHeld||0,costs:d?.costsHeld||0,team:(d?.team||[]).filter(t=>t.remaining>0&&d.teamHeld>0).map(t=>({employee:t.employeeId,month:t.month,amount:t.remaining}))};});
  const html='<p>Укажите общую сумму в сейфе, других кассах и на банковских счетах, включая средства заказчиков. Каждую сумму учтите один раз. Ниже — предварительные обязательства из прежнего расчёта: проверьте их, в том числе старые авансы.</p>'+field('Все деньги фактически, ₽','journalCash')+field('Амортизация','journalAmort',old.amortization)+
- '<details open><summary>Деньги и обязательства по проектам</summary>'+projects.map((p,i)=>'<details class="card" '+((p.funds||p.costs||p.team.length)?'open':'')+'><summary>'+esc(p.name)+'</summary>'+field('Деньги, оставшиеся у проекта','journalFunds'+i,p.funds)+field('Неоплаченные прямые расходы','journalCosts'+i,p.costs)+teamFields(p.team,'journalTeam'+i+'-')+'</details>').join('')+'</details><div id="journalExtraTeam"></div>'+reasonField()+'<label><input type="checkbox" id="journalChecked"> Я сверил деньги, авансы и обязательства по всем проектам</label><p id="journalOpeningPreview" class="note"></p>';
+ '<details open><summary>Деньги и обязательства по проектам</summary>'+projects.map((p,i)=>'<details class="card" '+((p.funds||p.costs||p.team.length)?'open':'')+'><summary>'+esc(p.name)+'</summary>'+field('Деньги, оставшиеся у проекта','journalFunds'+i,p.funds)+field('Неоплаченные прямые расходы','journalCosts'+i,p.costs)+teamFields(p.team,'journalTeam'+i+'-')+'</details>').join('')+'</details><div id="journalExtraTeam"></div>'+reasonField()+'<label><input type="checkbox" role="switch" id="journalChecked"> Я сверил деньги, авансы и обязательства по всем проектам</label><p id="journalOpeningPreview" class="note"></p>';
  let extra=()=>[];
  sheet('Начальная сверка',html,async()=>{
   if(!$('journalChecked').checked)throw new Error('Подтвердите сверку денег и обязательств');
@@ -80,14 +80,14 @@ function transfer(){const snap=state.financialJournal,b=snap.balances;const dest
  const select=(id,keys)=>'<select id="'+id+'">'+keys.map(k=>'<option value="'+esc(k)+'">'+esc(accountName(k))+(id==='journalFrom'?' · '+money(b[k]):'')+'</option>').join('')+'</select>';
  sheet('Распределить имеющиеся деньги','<p>Это перевод между назначениями внутри общей суммы. Для стройки укажите договорное основание вознаграждения компании.</p><label class="field">Откуда'+select('journalFrom',Object.keys(b).filter(k=>num(b[k])>0&&!k.startsWith('obligation:')))+'</label><label class="field">Куда'+select('journalTo',destinations)+'</label>'+field('Сумма','journalTransferAmount')+reasonField(),async()=>({command:'transfer',revision:snap.revision,payload:{from:$('journalFrom').value,to:$('journalTo').value,amount:positive('journalTransferAmount'),reason:reason()}}));
 }
-function reconcile(){const snap=state.financialJournal;sheet('Повторная сверка','<p>Все деньги по журналу: '+money(total(snap.balances))+'. Разница будет отдельной записью с вашей причиной и изменит свободный резерв.</p>'+field('Все деньги фактически','journalCash')+reasonField()+'<label><input type="checkbox" id="journalChecked"> Фактическую сумму проверил</label>',async()=>{if(!$('journalChecked').checked)throw new Error('Подтвердите сверку');return {command:'reconcile',revision:snap.revision,payload:{cash:positive('journalCash'),reason:reason(),confirmed:true}};});}
+function reconcile(){const snap=state.financialJournal;sheet('Повторная сверка','<p>Все деньги по журналу: '+money(total(snap.balances))+'. Разница будет отдельной записью с вашей причиной и изменит свободный резерв.</p>'+field('Все деньги фактически','journalCash')+reasonField()+'<label><input type="checkbox" role="switch" id="journalChecked"> Фактическую сумму проверил</label>',async()=>{if(!$('journalChecked').checked)throw new Error('Подтвердите сверку');return {command:'reconcile',revision:snap.revision,payload:{cash:positive('journalCash'),reason:reason(),confirmed:true}};});}
 async function adjustReserve(){
  if(!ready())return;
  const first=await rpc('get_financial_journal');await loadAll();const snap=state.financialJournal;
  if(!ready()||!valid(snap)||first.active!==snap.active||first.revision!==snap.revision||first.fingerprint!==snap.fingerprint)throw new Error('Данные изменились. Повторите корректировку');
  const current=snap.active?budget(state):ARHITTEKBudget.calculate(state,ARHITTEKCash.day());
  const before=current.companyReserve,cash=current.cashBalance;
- sheet('Корректировать резерв','<p>Доступно только Мансуру. Деньги проектов, обязательства команде и амортизация сохранятся. Общая сумма денег изменится на разницу.</p>'+displayedBalance('Свободно для расходов',before)+field('Новый остаток резерва, ₽','journalReserve',before<0?'':before)+reasonField()+'<p id="journalReservePreview"></p><label><input type="checkbox" id="journalChecked"> Подтверждаю сумму и причину корректировки</label>',async()=>{
+ sheet('Корректировать резерв','<p>Доступно только Мансуру. Деньги проектов, обязательства команде и амортизация сохранятся. Общая сумма денег изменится на разницу.</p>'+displayedBalance('Свободно для расходов',before)+field('Новый остаток резерва, ₽','journalReserve',before<0?'':before)+reasonField()+'<p id="journalReservePreview"></p><label><input type="checkbox" role="switch" id="journalChecked"> Подтверждаю сумму и причину корректировки</label>',async()=>{
   const raw=$('journalReserve').value,target=Number(raw);
   if(raw===''||!Number.isFinite(target)||target<0||target>1e12||Math.abs(round(target)-target)>1e-8)throw new Error('Укажите сумму до копейки');
   if(round(cash+target-before)<0)throw new Error('Общая сумма денег не может быть отрицательной');
@@ -125,6 +125,24 @@ async function olderHistory(){
  if(!owner()||session.employeeId!==actor||session.token!==token||state.financialJournal!==snap)return;
  if(!Array.isArray(rows))throw new Error('Не удалось загрузить историю');
  const seen=new Set(ops.map(o=>o.id));snap.history=[...(snap.history||[]),...rows.filter(o=>!seen.has(o.id))];snap.moreHistory=rows.length===100;renderFinance();
+}
+async function reverseProjectPayment(sourceId){
+ if(!ready()){showToast('Обновите финансовые данные перед отменой платежа');return;}
+ const snap=state.financialJournal,actor={employee:session.employeeId,token:session.token};
+ const current=()=>state.financialJournal===snap&&owner()&&actor.employee===session.employeeId&&actor.token===session.token;
+ const operations=()=>[...snap.operations,...(snap.history||[])];
+ const source=()=>operations().find(o=>o.source_table==='ledger_entries'&&o.source_id===sourceId);
+ let original=source();
+ while(!original&&snap.operations.length===100&&snap.moreHistory!==false){
+  await olderHistory();
+  if(!current())return;
+  original=source();
+ }
+ if(!original||original.kind==='historical_receipt'){
+  showToast('Платёж внесён до начала учёта. Дату и период можно изменить в истории платежей проекта.');return;
+ }
+ if(original.is_reversed||operations().some(o=>o.reverses===original.id)){showToast('Платёж уже отменён');return;}
+ reverse(original.id);
 }
 function salaryField(employee,month){
  $('journalSalaryField')?.remove();if(!active())return;
@@ -165,5 +183,5 @@ document.addEventListener('click',async e=>{const button=e.target.closest('[data
  if(action==='adjust-reserve')await adjustReserve();else if(action==='history')await olderHistory();else if(action==='activate')await activate();else if(action==='close')await closeProject(id);else if(action==='transfer')transfer();else if(action==='reconcile')reconcile();else if(action==='reverse')reverse(id);else if(action==='income')openCompanyIncomeSheet(null);
  }catch(error){showToast(error.message);}finally{button.disabled=false;}});
 function clear(){modal?.remove();modal=null;$('journalSalaryField')?.remove();}
-window.ARHITTEKJournal={activate,adjustReserve,clear,active,valid,budget,renderFinance,salaryField,salaryDescription,safeFetch};
+window.ARHITTEKJournal={activate,adjustReserve,clear,active,valid,budget,renderFinance,reverseProjectPayment,salaryField,salaryDescription,safeFetch};
 })();
