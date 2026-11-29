@@ -40,11 +40,11 @@ module.exports = async function run({page,fw,db,command,snap,day,wallet,uuid,shi
   ];
   const cents=x=>Math.round(Number(x)*100);
   const home=()=>fw.getByRole('button',{name:'Финансы',exact:true}).click();
-  const history=async()=>{await fw.getByRole('button',{name:/Ещё/}).click();await fw.getByRole('button',{name:'История операций',exact:true}).click();};
+  const history=async()=>{await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('more'));await fw.getByRole('button',{name:'История операций',exact:true}).click();};
   const buttonName='Записать поступление';
   const noExpense=fw.getByRole('button',{name:'Записать расход',exact:true});
   assert.equal(await noExpense.count(),0);
-  await fw.getByRole('button',{name:/Ещё/}).click();
+  await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('more'));
   assert.equal(await noExpense.count(),0);
   await home();
     for(const [i,[mode,scenario,amount]] of modes.entries()){
@@ -57,12 +57,12 @@ module.exports = async function run({page,fw,db,command,snap,day,wallet,uuid,shi
       await page.setViewportSize(size);
       const opener=fw.getByRole('button',{name:buttonName,exact:true});
       const before=await snap(), sourcesBefore=await readSources();
-      const expected=await expectedTile('Ожидаем до конца месяца'),expenses=await expectedTile('Расходы за месяц');
-      const cash=await expectedTile('Сейф');
-      assert.equal(await fw.locator('.studio-money-grid + .fw-group').getByRole('button').count(),1);
+      const expected=await expectedTile('Заработали чистыми за месяц'),expenses=await expectedTile('Расходы за месяц');
+      const cash=await expectedTile('Остаток баланса компании');
+      assert.equal(await fw.getByRole('button').count(),0);
+      await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('more'));
       assert.ok(await fw.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
       assert.ok(await opener.evaluate(e=>e.getBoundingClientRect().height>=44));
-      await opener.scrollIntoViewIfNeeded();
       if(out && i===0) await fw.screenshot({path:path.join(out,'mobile.png')});
       if(out && i===1) await fw.screenshot({path:path.join(out,'desktop.png')});
       const start=performance.now();
@@ -113,13 +113,13 @@ module.exports = async function run({page,fw,db,command,snap,day,wallet,uuid,shi
       const table=mode==='project'?'ledger_entries':'company_income';
       const rows=sources[table].filter(x=>!sourcesBefore[table].some(prev=>prev.id===x.id));
       const delta=saved?cents(amount):0;
-      const walletDelta=mode==='wallet'?0:delta;
-      assert.equal(cents(await expectedTile('Сейф')),cents(cash)+walletDelta);
+      await home();
+      assert.equal(cents(await expectedTile('Остаток баланса компании')),cents(cash)+delta);
       assert.equal(cents(after.workspace.cash),cents(before.workspace.cash)+delta);
-      assert.equal(cents(await expectedTile('Ожидаем до конца месяца')),cents(expected));
+      assert.equal(cents(await expectedTile('Заработали чистыми за месяц')),cents(expected)+delta);
       assert.equal(cents(await expectedTile('Расходы за месяц')),cents(expenses));
       assert.equal(rows.length,saved?1:0);
-      let outcome='Сейф '+cash+' → '+await expectedTile('Сейф')+' ₽. Расходы месяца '+expenses+' → '+await expectedTile('Расходы за месяц')+' ₽. Ожидаемые поступления '+expected+' ₽.';
+      let outcome='Сейф '+cash+' → '+await expectedTile('Остаток баланса компании')+' ₽. Расходы месяца '+expenses+' → '+await expectedTile('Расходы за месяц')+' ₽. Ожидаемые поступления '+expected+' ₽.';
       if(saved){
         assert.equal(cents(rows[0].amount),cents(amount));
         if(mode==='wallet'){

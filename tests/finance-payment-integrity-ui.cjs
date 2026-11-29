@@ -31,7 +31,7 @@ const root=path.resolve(__dirname,'..');
    await loadAll();
   });
   await page.locator('.nav-btn[data-view="view-finance"]').click();
-  await page.locator('#financeWorkspace [data-fw-tab="more"]').click();
+  await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('more'));
   await page.locator('#financeWorkspace [data-fw-tab="calendar"]').click();
   const openLink=async()=>{
    const section=page.locator('#financeWorkspace details[data-fw-section="unmatched"]');

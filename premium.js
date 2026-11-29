@@ -5,7 +5,7 @@ const svg=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 const nav=document.querySelector('.bottom-nav');
 if(nav){const brand=document.createElement('div');brand.className='studio-sidebar-brand';brand.innerHTML='ARHIT<span>TEK</span><small>STUDIO WORKSPACE</small>';nav.prepend(brand);const foot=document.createElement('div');foot.className='sidebar-note';foot.innerHTML='<strong>Пространство вашей студии</strong>Архитектура · Интерьеры · Строительство';nav.append(foot);nav.setAttribute('aria-label','Главная навигация');nav.querySelectorAll('.nav-btn').forEach(b=>{const i=b.querySelector('.nav-icon');if(i)i.innerHTML=svg(b.dataset.view?.replace('view-',''));b.setAttribute('role','button');b.tabIndex=0;b.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();b.click();}});});}
 const meta={overview:['Рабочий стол','Проекты, команда и финансы — в одном пространстве.'],projects:['Проекты','От первого эскиза до готового альбома.'],construction:['Строительство','Бюджеты, материалы и ход работ по объектам.'],cards:['Коллекция проектов','Архитектура, которую можно выбрать.'],more:['Инструменты студии','Документы и процессы ежедневной работы.'],finance:['Финансы','Понятная экономика каждого направления.'],timesheet:['Команда и выплаты','Начисления, оклады и обязательства студии.'],settings:['Настройки','Команда, услуги и параметры рабочего пространства.'],kp:['Коммерческое предложение','Точный расчёт. Достойная подача.'],contracts:['Договоры','Условия сотрудничества и документы по проекту.'],company:['Реквизиты студии','Всё необходимое для работы с клиентами.'],object:['Карточка объекта','Финансовая картина и документы строительства.']};
-Object.entries(meta).forEach(([id,[title,description]])=>{const v=document.getElementById('view-'+id);if(!v)return;const h=document.createElement('div');h.className='workspace-head';h.innerHTML=`<div><div class="workspace-eyebrow">ARHITTEK / ${id==='overview'?'Обзор студии':'Рабочее пространство'}</div><h1>${title}</h1><p class="workspace-description">${description}</p></div><div class="workspace-date">${new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'})}</div>`;if(id==="projects"){h.querySelector(".workspace-eyebrow").textContent="ARHITTEK";h.querySelector(".workspace-description").remove();h.querySelector(".workspace-date").remove();}v.prepend(h);});
+Object.entries(meta).forEach(([id,[title,description]])=>{const v=document.getElementById('view-'+id);if(!v||id==='settings')return;const h=document.createElement('div');h.className='workspace-head';h.innerHTML=`<div><div class="workspace-eyebrow">ARHITTEK / ${id==='overview'?'Обзор студии':'Рабочее пространство'}</div><h1>${title}</h1><p class="workspace-description">${description}</p></div><div class="workspace-date">${new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'})}</div>`;if(id==="projects"){h.querySelector(".workspace-eyebrow").textContent="ARHITTEK";h.querySelector(".workspace-description").remove();h.querySelector(".workspace-date").remove();}v.prepend(h);});
 const overview=document.getElementById('overviewContent');if(overview){const h=document.createElement('section');h.className='studio-hero';h.innerHTML='<div><div class="hero-kicker">STUDIO / AT A GLANCE</div><h2>Большие идеи. Чёткий план.</h2><p>Всё, что важно для студии сегодня.</p></div><div class="hero-actions"><button type="button" class="btn btn-primary" id="premiumNewProject">+ Новый проект</button><button type="button" class="btn btn-secondary" id="premiumOpenPayroll">Выплаты команде ↗</button></div>';overview.prepend(h);document.getElementById('premiumNewProject').onclick=()=>openProjectSheet(null);document.getElementById('premiumOpenPayroll').onclick=()=>document.getElementById('openTimesheetBtn').click();}
 const grid=document.querySelector('#view-more > div[style*="display:grid"]');if(grid){grid.classList.add('premium-tool-grid');Object.entries({openKpBtn:'Коммерческие предложения',openContractsBtn:'Договоры',openCompanyBtn:'Реквизиты',openPriceListBtn:'Прайс для клиента',exportXlsxBtn:'Экспорт в Excel',openTimesheetBtn:'Табель и выплаты'}).forEach(([id,text])=>{document.getElementById(id).innerHTML=svg('cards')+text;});}
 const toast=document.getElementById('toast');if(toast){toast.setAttribute('role','status');toast.setAttribute('aria-live','polite');}document.querySelectorAll('.sheet-close').forEach(b=>b.setAttribute('aria-label','Закрыть'));document.querySelectorAll('.field').forEach(f=>{const l=f.querySelector('label'),i=f.querySelector('input,select,textarea');if(l&&i?.id&&!l.htmlFor)l.htmlFor=i.id;});
@@ -171,13 +171,13 @@ window.refreshProjectWorkspace=refresh;
 function defaults(){
  if(editingProjectId)return;
  const cat=findCategory($('pf-category').value),name=(cat?.name||'').toLowerCase();
- if(isConstructionCategory(cat?.id)){$('pf-compensation-method').value='percent_price';$('pf-feepercent').value='15';}
+ if(isConstructionCategory(cat?.id)){$('pf-compensation-method').value='percent_price';$('pf-feepercent').value=String(studioPrefs.objectMarkup);}
  else if(name.includes('интерьер')){$('pf-compensation-method').value='m2';$('pf-feepercent').value='0';}
  else if(name.includes('архитект')||name.includes('ландшафт')){$('pf-compensation-method').value='percent_profit';$('pf-feepercent').value=cat?.fee_percent>0?cat.fee_percent:40;}
  $('pf-feebase').value=$('pf-compensation-method').value==='m2'?'m2':$('pf-compensation-method').value==='percent_profit'?'profit':'price';
  renderCompensationMethodUI();
 }
-const oldOpen=openProjectSheet;openProjectSheet=function(id){if(!id&&!canCreateProjectCard()){showToast('Создание проекта доступно ведущему дизайнеру, ведущему архитектору и Мансуру');return;}oldOpen(id);$('projectSheetTitle').textContent=id?'Карточка проекта':'Новый проект';coDetails.hidden=!$('pf-co-employee').value;addSecond.hidden=!coDetails.hidden;special.open=false;contactDetails.open=false;defaults();$('pf-rp-rate').value='400';$('pf-rp-area').value=$('pf-area').value;$('pf-employee-fee').value=$('pf-employee').value;$('pf-co-employee-fee').value=$('pf-co-employee').value;selectTab('overview');refresh();sheet.scrollTop=0;};
+const oldOpen=openProjectSheet;openProjectSheet=function(id){if(!id&&!canCreateProjectCard()){showToast('Создание проекта доступно ведущему дизайнеру, ведущему архитектору и Мансуру');return;}oldOpen(id);$('projectSheetTitle').textContent=id?'Карточка проекта':'Новый проект';coDetails.hidden=!$('pf-co-employee').value;addSecond.hidden=!coDetails.hidden;special.open=false;contactDetails.open=false;defaults();$('pf-rp-rate').value=String(studioPrefs.designRate);$('pf-rp-area').value=$('pf-area').value;$('pf-employee-fee').value=$('pf-employee').value;$('pf-co-employee-fee').value=$('pf-co-employee').value;selectTab(id ? studioPrefs.projectTab : 'overview');refresh();sheet.scrollTop=0;};
 const oldRole=applyRole;applyRole=function(){oldRole();refresh();};
 const oldRecalc=recalcLiveFeeSummary;recalcLiveFeeSummary=function(){oldRecalc();refresh();};
 const oldRenderRoles=renderProjectRolePayouts;renderProjectRolePayouts=function(id){oldRenderRoles(id);refresh();};
@@ -285,7 +285,7 @@ if(!payoutCancel){
 function resetRolePayoutEditor(){
  editingRolePayoutId=null;
  $('pf-rp-employee').value='';
- $('pf-rp-rate').value='400';
+ $('pf-rp-rate').value=String(studioPrefs.designRate);
  const p=state.projects.find(x=>x.id===editingProjectId);
  if(p)$('pf-rp-area').value=p.area||'';
  $('pf-rp-add-btn').textContent='Добавить сотрудника';
@@ -334,7 +334,7 @@ addProjectRolePayout=async function(){
   editingRolePayoutId=null;
   payoutCancel.style.display='none';
   await loadAll();
-  if(editingProjectId===projectId){renderProjectRolePayouts(projectId);$('pf-rp-rate').value='400';$('pf-rp-area').value=p.area;$('pf-rp-employee').value='';$('pf-rp-add-btn').textContent='Добавить сотрудника';refresh();}
+  if(editingProjectId===projectId){renderProjectRolePayouts(projectId);$('pf-rp-rate').value=String(studioPrefs.designRate);$('pf-rp-area').value=p.area;$('pf-rp-employee').value='';$('pf-rp-add-btn').textContent='Добавить сотрудника';refresh();}
   showToast(wasEditing?'Начисление изменено':'В расчёт добавлено '+fmtMoney(amount)+'. В табель — после завершения проекта.');
  }catch(e){console.error(e);showToast('Не удалось завершить сохранение. Обновите расчёт перед повторной попыткой.');}
  finally{adding=false;$('pf-rp-add-btn').disabled=false;}
@@ -1230,18 +1230,7 @@ function renderObligations(){
  let commitment=$('financeCommitmentStatus');
  if(!commitment){commitment=document.createElement('div');commitment.id='financeCommitmentStatus';const flow=$('financeFlowMap');flow?.insertAdjacentElement('beforebegin',commitment);}
  if(commitment)commitment.innerHTML='<div class="finance-v-hero '+(allLate>0?'expense-hero':'reserve-hero')+'"><span>Обязательства компании · '+esc(monthName(month))+'</span><strong>'+cash(allLeft)+' ещё нужно оплатить</strong><small>Зарплата '+cash(a.l)+' · офис '+cash(obligationLeft)+(allLate>0?' · просрочено '+cash(allLate):' · просрочки нет')+'</small></div>';
- const financeNav=document.querySelector('.nav-btn[data-view="view-finance"]');
- if(financeNav){
-   let badge=financeNav.querySelector('.finance-overdue-badge');
-   if(allLate>0){
-     if(!badge){badge=document.createElement('span');badge.className='finance-overdue-badge';badge.style.cssText='position:absolute;top:4px;right:8px;min-width:16px;height:16px;padding:0 4px;border-radius:9px;background:var(--red);color:#fff;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;';financeNav.style.position='relative';financeNav.appendChild(badge);}
-     badge.textContent='!';
-     financeNav.title='Есть просроченные обязательства: '+cash(allLate);
-   }else{
-     badge?.remove();
-     financeNav.title='';
-   }
- }
+
  if(box)box.innerHTML='<div class="finance-v-section-head"><strong>Обязательные платежи · '+esc(monthName(month))+'</strong><span>'+list.filter(x=>x.left>0).length+' открыто</span></div>'+list.map(o=>'<div class="obligation-row"><div class="obligation-top"><div><strong>'+esc(o.name)+'</strong><small>Срок '+fmtDate(o.due)+' · план '+cash(o.plan)+'</small></div><div>'+pill(o.left,o.due)+'<strong style="display:block">'+cash(o.left)+' осталось</strong><small>оплачено '+cash(o.paid)+'</small></div></div>'+(isAdmin()&&o.left>0?'<button class="btn btn-secondary" style="margin-top:8px" data-obligation="'+o.id+'">+ Записать оплату</button>':'')+'</div>').join('')+(isAdmin()?'<details class="finance-visual-disclosure"><summary>Сроки обязательных платежей</summary><div class="obligation-settings"><div class="field"><label>Зарплата — до числа следующего месяца</label><input id="salaryDueDay" type="number" min="1" max="28" value="'+day('finance_salary_due_day',5)+'"></div><div class="field"><label>Аренда — до числа</label><input id="rentDueDay" type="number" min="1" max="28" value="'+day('finance_rent_due_day',5)+'"></div><div class="field"><label>Интернет — до числа</label><input id="internetDueDay" type="number" min="1" max="28" value="'+day('finance_internet_due_day',10)+'"></div></div></details>':'');
  box?.querySelectorAll('[data-obligation]').forEach(b=>b.onclick=()=>{const o=list.find(x=>x.id===b.dataset.obligation);if(o)openCompanyExpenseSheet(null,o.cat);});
  [['salaryDueDay','finance_salary_due_day'],['rentDueDay','finance_rent_due_day'],['internetDueDay','finance_internet_due_day']].forEach(a=>$(a[0])?.addEventListener('change',e=>{localStorage.setItem(a[1],String(Math.max(1,Math.min(28,parseInt(e.target.value)||1))));renderObligations();}));
@@ -2354,6 +2343,10 @@ const projectOverlay=document.getElementById('projectSheetOverlay');
 if(projectOverlay)viewObserver.observe(projectOverlay,{attributes:true,attributeFilter:['class']});
 
 document.addEventListener('click',e=>{
+  if(restoring && e.isTrusted && e.target.closest('.nav-btn,#settingsBtn') && hasVerifiedAccess()){
+    restored=true;
+    restoring=false;
+  }
   if(e.target.closest('.nav-btn,#objTabs,.project-tabs,#kpBack,#contractsBack,#settingsBack,#objBack'))setTimeout(scheduleRouteSave,0);
 },true);
 window.addEventListener('scroll',scheduleRouteSave,{passive:true});

@@ -36,7 +36,7 @@ module.exports = async function cashFloor({page,fw,db,command,snap,day,wallet,uu
   const migrationHash=crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname,'../../supabase/migrations',migration))).digest('hex').slice(0,12);
   const csv=[['Элемент','Сценарий','Сборка SHA256 index/finance-workspace/миграция','Бизнес-цель','Шаги','Итог и связанные данные','Отклик подтверждения/отмены до видимого результата, мс','Визуальная проверка','Удобство','Стенд','Результат']];
   const countSource = async () => (await db.query('select (select count(*)::int from public.company_expenses) as expenses,(select count(*)::int from public.company_income) as income')).rows[0];
-  const goCalendar=async()=>{await fw.getByRole('button',{name:/Ещё/}).click();await fw.getByRole('button',{name:'Платёжный календарь'}).click();};
+  const goCalendar=async()=>{await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('calendar'));};
   const sheet=page.getByRole('dialog');
   const open=async id=>{await fw.locator('[data-fw="pay"][data-id="'+id+'"]').click();await sheet.waitFor();};
   const isVisible=async el=>el.evaluate(node=>{
@@ -112,7 +112,7 @@ module.exports = async function cashFloor({page,fw,db,command,snap,day,wallet,uu
     if(c.error&&!c.keep)await sheet.getByRole('button',{name:'Закрыть'}).click();
     if(!c.keep){
       await fw.getByRole('button',{name:'Финансы',exact:true}).click();
-      assert.equal(cents(await expectedTile('Сейф')),walletAmount(after,wallet));await goCalendar();
+      assert.equal(cents(await expectedTile('Остаток баланса компании')),cents(after.workspace.cash));await goCalendar();
     }
     const when='До действия: в сейфе '+walletAmount(before,wallet)/100+' ₽; свободно '+before.workspace.reserve+' ₽; остаток плана '+availableAmount(before,id)/100+' ₽.';
     const steps=when+' '+(c.retry?'В оставшейся открытой форме':('Финансы → Ещё → Платёжный календарь → '+item.label+' → оплата'))+' → '+c.amount+' ₽ → '+(c.where==='second'?'Отдельная касса':'Сейф')+' → '+(c.cancel?'Закрыть':'Подтвердить');

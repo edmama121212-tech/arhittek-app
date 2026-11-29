@@ -127,17 +127,23 @@ const root = path.resolve(process.env.TEST_APP_ROOT || path.join(__dirname, '..'
       window.renderAll = __ptrRender; return [ARHITTEKRefresh.state, __ptrPasses];
     }), ['success', 2]);
   });
-  await check('The active finance section and selected month survive a refresh without writes', async () => {
+  await check('The current month and all three finance totals survive a refresh without writes', async () => {
+    await page.locator('#nav-finance').click();
+    const finance=page.locator('#financeWorkspace');
+    const period=finance.locator('.fw-overview-title p');
+    const amounts=finance.locator('.fw-overview-grid article strong');
+    const month=await period.innerText(), values=await amounts.allTextContents();
+    assert.ok(month.trim());
+    assert.equal(values.length,3);
     await page.evaluate(() => {
-      document.querySelector('.nav-btn[data-view="view-finance"]').click();
-      const picker = document.getElementById('cashMonth'); picker.value = '2026-10'; picker.dispatchEvent(new Event('change'));
       window.__ptrBeforeNav = performance.getEntriesByType('navigation').length;
       __writes.length = 0; __ptrPull();
     });
     await page.waitForFunction(() => !ARHITTEKRefresh.isRefreshing);
-    assert.deepEqual(await page.evaluate(() => [document.querySelector('.view.active').id,
-      document.getElementById('cashMonth').value, __writes.length,
-      performance.getEntriesByType('navigation').length === __ptrBeforeNav]), ['view-finance', '2026-10', 0, true]);
+    assert.deepEqual(await page.evaluate(() => [document.querySelector('.view.active').id, __writes.length,
+      performance.getEntriesByType('navigation').length === __ptrBeforeNav]), ['view-finance', 0, true]);
+    assert.equal(await period.innerText(),month);
+    assert.deepEqual(await amounts.allTextContents(),values);
   });
   await check('A previously focused navigation button does not disable the next pull', async () => {
     await page.evaluate(() => {
@@ -257,7 +263,7 @@ const root = path.resolve(process.env.TEST_APP_ROOT || path.join(__dirname, '..'
       assert.deepEqual(await page.evaluate(() => {
         const indicator = document.getElementById('appRefreshIndicator'), rect = indicator.getBoundingClientRect();
         const header = document.querySelector('header').getBoundingClientRect();
-        const heading = document.querySelector('.view.active .workspace-head').getBoundingClientRect();
+        const heading = document.querySelector('.view.active #financeWorkspace h1').getBoundingClientRect();
         const rgb = text => text.match(/[\d.]+/g).slice(0, 3).map(Number);
         const luminance = color => rgb(color).map(c => c / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
           .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
@@ -277,7 +283,7 @@ const root = path.resolve(process.env.TEST_APP_ROOT || path.join(__dirname, '..'
     assert.deepEqual(await page.evaluate(() => {
       const indicator = document.getElementById('appRefreshIndicator'), rect = indicator.getBoundingClientRect();
       return [innerWidth, rect.left >= 12, rect.right <= innerWidth - 12,
-        rect.bottom <= document.querySelector('.view.active .workspace-head').getBoundingClientRect().top,
+        rect.bottom <= document.querySelector('.view.active #financeWorkspace h1').getBoundingClientRect().top,
         indicator.scrollWidth <= indicator.clientWidth, document.documentElement.scrollWidth <= innerWidth];
     }), [360, true, true, true, true, true]);
     await page.evaluate(() => { __fail = null; __ptrPull(); });

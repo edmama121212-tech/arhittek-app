@@ -23,7 +23,7 @@ module.exports = async function run({page,fw,command,snap,day,wallet,uuid,shift,
   if(out)fs.mkdirSync(out,{recursive:true});
   const csv=[['ID','Сборка index/finance SHA256','Сценарий','Шаги','Результат и связи','Открытие, мс','Завершение, мс','Визуальная проверка и удобство','Стенд']];
   const more = async name=>{
-    await fw.getByRole('button',{name:/Ещё/}).click();
+    await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('more'));
     await fw.getByRole('button',{name,exact:true}).click();
   };
   const home = ()=>fw.locator('[data-fw-tab="overview"]').click();
@@ -39,7 +39,7 @@ module.exports = async function run({page,fw,command,snap,day,wallet,uuid,shift,
     if(mode==='prepaid')await command('pay',{key:'rule:'+id+':'+next.slice(0,7),amount:375,wallet_id:wallet,date:day,reason:'Аванс за следующий месяц'},uuid(602));
     if(mode==='partial')await command('pay',{key:'rule:'+id+':'+month.slice(0,7),amount:375,wallet_id:wallet,date:day,reason:'Тестовая частичная оплата'},uuid(601));
     await page.evaluate(()=>loadAll());
-    const before=await snap(),cash=await expectedTile('Сейф'),income=await expectedTile('Ожидаем до конца месяца');
+    const before=await snap(),cash=await expectedTile('Остаток баланса компании'),income=await expectedTile('Заработали чистыми за месяц');
     await more('Регулярные платежи');
     const started=performance.now(), dialog=page.getByRole('dialog');
     let openMs,finishMs,steps,observation,ux;
@@ -117,7 +117,7 @@ module.exports = async function run({page,fw,command,snap,day,wallet,uuid,shift,
     assert.ok(await card.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
     if(out)await card.screenshot({path:path.join(out,'calendar-'+(i+1)+'.png')});
     await home();
-    assert.equal(await expectedTile('Сейф'),cash);assert.equal(await expectedTile('Ожидаем до конца месяца'),income);
+    assert.equal(await expectedTile('Остаток баланса компании'),cash);assert.equal(await expectedTile('Заработали чистыми за месяц'),income);
     observation='В календаре одна строка за '+effective.slice(0,7)+', '+expected+' ₽, дата '+due.due_date+'. Остаток первого месяца '+(mode==='partial'?625:1000)+' ₽; соседние платежи сохранены; сейф '+cash+' ₽; ожидаем в этом месяце '+income+' ₽.';
     csv.push(['UI-0314',build,task,steps,observation,openMs,finishMs,ux,'Chromium '+browser.version()+' 390×844; PGlite']);
     console.log('PASS',task,openMs,finishMs);

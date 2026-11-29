@@ -165,5 +165,5 @@ document.addEventListener('click',async e=>{const button=e.target.closest('[data
  if(action==='adjust-reserve')await adjustReserve();else if(action==='history')await olderHistory();else if(action==='activate')await activate();else if(action==='close')await closeProject(id);else if(action==='transfer')transfer();else if(action==='reconcile')reconcile();else if(action==='reverse')reverse(id);else if(action==='income')openCompanyIncomeSheet(null);
  }catch(error){showToast(error.message);}finally{button.disabled=false;}});
 function clear(){modal?.remove();modal=null;$('journalSalaryField')?.remove();}
-window.ARHITTEKJournal={adjustReserve,clear,active,valid,budget,renderFinance,salaryField,salaryDescription,safeFetch};
+window.ARHITTEKJournal={activate,adjustReserve,clear,active,valid,budget,renderFinance,salaryField,salaryDescription,safeFetch};
 })();

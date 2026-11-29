@@ -104,7 +104,7 @@
   if(contract.company_fee_basis!=='actual_cost_markup')issue(issues,'INVALID_FEE_BASIS','contract','Новая наценка рассчитывается только от подтвержденных фактических расходов объекта');
   if(contract.company_fee_mode!=='on_top')issue(issues,'UNCONFIRMED_FEE_MODE','contract','Открытая наценка должна быть явно согласована сверх расходов');
   let rate=null;try{rate=toMinor(contract.company_fee_rate);}catch(e){/* No inferred rate. */}
-  if(rate===null||rate>10000)issue(issues,'UNSUPPORTED_FEE_RATE','contract','Нужна явно сохраненная ставка от 0 до 100% с точностью до двух знаков; для новых объектов 15%');
+  if(rate===null||rate>10000)issue(issues,'UNSUPPORTED_FEE_RATE','contract','Нужна явно сохраненная ставка от 0 до 100% с точностью до двух знаков');
   const confirmedDay=timestampDay(contract.confirmed_at);
   if(!confirmedDay||!String(contract.confirmed_by||'').trim())issue(issues,'UNCONFIRMED_CONTRACT','contract','Условия должны иметь дату и автора подтверждения');
   if(options.asOf&&!dateOnly(options.asOf))issue(issues,'INVALID_AS_OF','contract','Укажите корректную дату расчета YYYY-MM-DD');

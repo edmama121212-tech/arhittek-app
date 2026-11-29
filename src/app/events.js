@@ -21,7 +21,11 @@ document.getElementById('addProjectFab').addEventListener('click', ()=>{
       const nm = (c.name||'').toLowerCase();
       return nm.includes('строительств') || nm.includes('ремонт') || nm.includes('монтаж');
     });
-    if(constrCat) document.getElementById('pf-category').value = constrCat.id;
+    if(constrCat){
+      const field = document.getElementById('pf-category');
+      field.value = constrCat.id;
+      field.dispatchEvent(new Event('change',{bubbles:true}));
+    }
   }
 });
 
@@ -157,6 +161,7 @@ document.getElementById('kpExportXlsx').addEventListener('click', exportKpToXlsx
 document.getElementById('openCompanyBtn').addEventListener('click', openCompanyView);
 document.getElementById('openFamilyTreeBtn').addEventListener('click', openFamilyTree);
 document.getElementById('companyBack').addEventListener('click', ()=>{
+  if(studioCompanyReturn && isOwner()){studioCompanyReturn=false;document.getElementById('settingsBtn').click();return;}
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
   document.getElementById('view-more').classList.add('active');
@@ -167,6 +172,7 @@ document.getElementById('companySaveBtn').addEventListener('click', saveCompanyI
   document.getElementById('companyExportBtn').addEventListener('click', exportCompanyInfo);
 
   document.getElementById('settingsBtn').addEventListener('click', ()=>{
+    if(!isOwner())return;
     document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
     document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
     document.getElementById('view-settings').classList.add('active');

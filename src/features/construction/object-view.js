@@ -10,7 +10,7 @@ function openObjectView(id){
   const activeView=document.querySelector('.view.active');
   if(activeView?.id==='view-construction') constructionReturnScrollY=window.scrollY||0;
   currentObjectId = id;
-  activeObjTab = 'materials';
+  activeObjTab = studioPrefs.objectTab;
   const p = state.projects.find(x=>x.id===id);
   if(!p) return;
 
@@ -83,7 +83,7 @@ function renderObjectSummary(p){
 function constructionCompanyFeePlanHtml(p,fin=null){
   const f=fin||getConstructionFinancials(p),rate=f.companyMarkupRate;
   const rateText=rate===null?'Ставка не указана':constructionAmount(rate)+'% сверх расходов';
-  const legacyNote=rate!==null&&rate!==15?'<p class="note">Сохранена ставка этого объекта '+constructionAmount(rate)+'%. Для новых объектов применяется 15%.</p>':'';
+  const legacyNote=rate!==null&&rate!==studioPrefs.objectMarkup?'<p class="note">Сохранена ставка этого объекта '+constructionAmount(rate)+'%. Для новых объектов применяется '+constructionAmount(studioPrefs.objectMarkup)+'%.</p>':'';
   return '<div class="card construction-company-fee-plan"><strong>Открытая наценка ARHITTEK</strong>'+
     '<p class="note">'+rateText+'. Расчёт по документам объекта; аванс сам по себе наценку не создаёт.</p>'+
     '<div class="fee-row"><div class="fl">Расходы по документам</div><div class="fv">'+constructionMoney(f.companyMarkupBase)+'</div></div>'+

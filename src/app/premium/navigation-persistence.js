@@ -127,6 +127,10 @@ const projectOverlay=document.getElementById('projectSheetOverlay');
 if(projectOverlay)viewObserver.observe(projectOverlay,{attributes:true,attributeFilter:['class']});
 
 document.addEventListener('click',e=>{
+  if(restoring && e.isTrusted && e.target.closest('.nav-btn,#settingsBtn') && hasVerifiedAccess()){
+    restored=true;
+    restoring=false;
+  }
   if(e.target.closest('.nav-btn,#objTabs,.project-tabs,#kpBack,#contractsBack,#settingsBack,#objBack'))setTimeout(scheduleRouteSave,0);
 },true);
 window.addEventListener('scroll',scheduleRouteSave,{passive:true});

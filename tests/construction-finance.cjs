@@ -464,7 +464,7 @@ check('V2: fractional percentages use basis points and half-up kopeck rounding o
 // exported function bodies without a browser or a production transport.
 const cardSource=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
 function cardFixture(changes={}){
- const scope={window:{},Intl,Date,console,state:{projects:[],departments:[{id:'construction',name:'Строительный отдел'}],categories:[{id:'build',name:'Строительство',department_id:'construction'}],ledger:[],invoices:[],...changes},financeToday:()=>day,
+ const scope={window:{},Intl,Date,console,studioPrefs:{objectMarkup:15},state:{projects:[],departments:[{id:'construction',name:'Строительный отдел'}],categories:[{id:'build',name:'Строительство',department_id:'construction'}],ledger:[],invoices:[],...changes},financeToday:()=>day,
   findCategory:id=>scope.state.categories.find(row=>row.id===id),
   fmtMoney:value=>Number(value).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽'};
  scope.isInvoiceLinkedExpense=row=>!!scope.window.ARHITTEKCash.invoicePaymentId(row)&&scope.state.invoices.some(invoice=>invoice.project_id===row.project_id&&invoice.id===scope.window.ARHITTEKCash.invoicePaymentId(row)&&!invoice.deleted_at);

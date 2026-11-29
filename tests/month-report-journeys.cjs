@@ -59,22 +59,13 @@ async function run(browser, spec, index) {
     const workspace=page.locator('#financeWorkspace');
     const homeExpenses=parseRubles(await workspace.locator('.studio-money-grid article').filter({hasText:'Расходы за месяц'}).locator('strong').innerText());
     assert.equal(homeExpenses,spec.expected[1],spec.task);
-    await workspace.getByRole('button',{name:/Ещё/}).click();
-    const report=workspace.locator('details[data-fw-section="month-report"]'), summary=report.locator('summary');
-    await summary.scrollIntoViewIfNeeded();
-    assert.equal(await report.locator('.fw-grid').isVisible(),false);
-    if(output)await summary.screenshot({path:path.join(output,'before-'+index+'.png')});
-    await summary.evaluate(el=>el.addEventListener('click',()=>{window.__reportClickTime=performance.now()}, {capture:true,once:true}));
-    await summary.click();
-    const elapsed=await report.evaluate(async el=>{
-      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-      if(!el.open)throw Error('Отчёт не раскрылся');
-      return Math.round(performance.now()-window.__reportClickTime);
-    });
-    const labels=await report.locator('.fw-grid small').allTextContents();
-    assert.deepEqual(labels,['Выручка','Расход','Чистый доход']);
-    const actual=(await report.locator('.fw-amount').allTextContents()).map(parseRubles);
-    assert.deepEqual(actual,spec.expected,spec.task);
+    assert.equal(await workspace.getByRole('button').count(),0);
+    assert.equal(parseRubles(await workspace.locator('article strong').first().innerText()),spec.expected[2]);
+    assert.equal(parseRubles(await workspace.locator('article strong').last().innerText()),75000);
+    const report=workspace.locator('.fw-overview-grid');
+    const actual=(await report.locator('article strong').allTextContents()).map(parseRubles);
+    assert.deepEqual(actual,[spec.expected[2],spec.expected[1],75000],spec.task);
+    assert.deepEqual(await report.locator('article span').allTextContents(),['Заработали чистыми за месяц','Расходы за месяц','Остаток баланса компании']);
     const layout=await report.evaluate(element=>{
       const cards=[...element.querySelectorAll('article')], boxes=cards.map(c=>c.getBoundingClientRect());
       const fits=cards.every(c=>c.scrollWidth<=c.clientWidth+1 && [...c.querySelectorAll('small,strong,p')].every(el=>{
@@ -85,19 +76,9 @@ async function run(browser, spec, index) {
       return {columns:new Set(boxes.map(b=>Math.round(b.x))).size,fits,pageFits:document.documentElement.scrollWidth<=innerWidth+1};
     });
     assert.ok(layout.fits && layout.pageFits,JSON.stringify(layout));
-    const bottomNote=report.locator('.fw-grid article:last-child p');
-    await bottomNote.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
-    assert.ok(await bottomNote.evaluate(el=>{
-      const box=el.getBoundingClientRect();
-      return el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
-    }), 'Нижнюю подпись после прокрутки закрывает интерфейс');
-    if(output)await page.screenshot({path:path.join(output,'after-'+index+'.png')});
-    await summary.press('Enter');
-    assert.equal(await report.locator('.fw-grid').isVisible(),false);
+    if(output)await report.screenshot({path:path.join(output,'month-'+index+'.png')});
     assert.deepEqual(errors,[]);
-    return [spec.task,JSON.stringify(spec.rows),spec.start||'2026-11-01','Финансы → сверить расходы → Ещё → Отчёт за месяц → Enter',spec.expected.join(' / '),actual.join(' / '),homeExpenses,width,elapsed,
-      'Карточки в '+layout.columns+' кол.; суммы и подписи в границах, страница без переполнения',
-      'Два нажатия от финансов; три подписанные суммы, сворачивание с клавиатуры','Пройдено'];
+    return [spec.task,JSON.stringify(spec.rows),spec.start||'2026-11-01',actual.join(' / '),width,layout.columns];
   } finally { await context.close(); }
 }
 (async()=>{
@@ -105,7 +86,7 @@ async function run(browser, spec, index) {
   try {
     if(output)fs.mkdirSync(output,{recursive:true});
     const build=crypto.createHash('sha256').update(fs.readFileSync(path.join(root,'index.html'))).update(fs.readFileSync(path.join(root,'finance-workspace.js'))).update(fs.readFileSync(path.join(root,'cash-finance.js'))).digest('hex').slice(0,16);
-    const rows=[['ID','SHA256 index+finance-workspace+cash-finance','Сценарий','Синтетические записи','Начало расчётного периода','Действия','Эталон выручка / расход / чистый доход, ₽','Факт в отчёте, ₽','Расход на Главной финансов, ₽','Ширина CSS px','Клик → два кадра, мс','Визуальная проверка','Удобство (экспертная проверка)','Итог']];
+    const rows=[['ID','Сборка','Сценарий','Операции','Начало учёта','Чистый доход / расход / баланс','Ширина экрана','Столбцов']];
     for(const [i,spec] of cases.entries()) rows.push(['FW-MONTH-REPORT',build,...await run(browser,spec,i)]);
     if(output)fs.writeFileSync(path.join(output,'QA_MONTH_REPORT_RUNS.csv'),'\uFEFF'+rows.map(row=>row.map(value=>'"'+String(value).replaceAll('"','""')+'"').join(',')).join('\n')+'\n');
     console.log(rows.length-1,'monthly report journeys passed. Build',build);

@@ -103,7 +103,7 @@ const twoFrames = page => page.evaluate(() => new Promise(resolve => requestAnim
     const build = servedHashes['index.html']+'/'+servedHashes['finance-workspace.js'];
     const fw = page.locator('#financeWorkspace');
     const calendar = async () => {
-      await fw.getByRole('button',{name:/Ещё/}).click();
+      await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('more'));
       await fw.getByRole('button',{name:'Платёжный календарь'}).click();
     };
     const digitsOf = s => s.replace(/\s/g,'');
@@ -126,7 +126,7 @@ const twoFrames = page => page.evaluate(() => new Promise(resolve => requestAnim
     for (const [i,[task,label,direction,from,to]] of cases.entries()){
       const before = await snap(), id = idFor(i), original = before.workspace.items.find(x=>x.key===id);
       assert.equal(original.due_date,from);
-      const cash = await expectedTile('Сейф'), expected = await expectedTile('Ожидаем до конца месяца');
+      const cash = await expectedTile('Остаток баланса компании'), expected = await expectedTile('Заработали чистыми за месяц');
       await calendar();
       const opener = fw.locator('[data-fw="reschedule"][data-id="'+id+'"]');
       const card = opener.locator('xpath=ancestor::article');
@@ -176,11 +176,9 @@ const twoFrames = page => page.evaluate(() => new Promise(resolve => requestAnim
       assert.ok(await opener.evaluate(e=>e===document.activeElement));
       if(qa) await card.screenshot({path:path.join(qa,'case-'+(i+1)+'-card.png')});
       await fw.getByRole('button',{name:'Финансы',exact:true}).click();
-      const homeAmount = await expectedTile('Ожидаем до конца месяца');
-      const inMonth = date => Number(!!date && date.startsWith(month.slice(0,7)));
-      const delta = direction==='income' ? original.remaining*(inMonth(finalDate)-inMonth(from)) : 0;
-      assert.equal(homeAmount,expected+delta);
-      assert.equal(await expectedTile('Сейф'),cash);
+      const homeAmount = await expectedTile('Заработали чистыми за месяц');
+      assert.equal(homeAmount,expected,'Rescheduling a plan does not create profit');
+      assert.equal(await expectedTile('Остаток баланса компании'),cash);
       const steps = 'Финансы → Ещё → Платёжный календарь → '+label+' ('+original.remaining+' ₽) → Перенести срок → '+(to||'очистить дату')+' → '+(i===9?'Подтвердить без причины → исправить основание → Подтвердить':i===8?'ввести причину → Escape':'ввести причину → Подтвердить')+' → Финансы';
       const ux = 'В форме видны выбранная запись и остаток. После закрытия фокус на её кнопке.'+(i===9?' Причина запрошена, введённая дата сохранена.':'');
       csv.push(['FW-CALENDAR-RESCHEDULE',build,new Date().toISOString().slice(0,10),

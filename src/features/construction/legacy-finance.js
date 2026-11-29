@@ -135,10 +135,14 @@ function renderConstruction(){
   const list = document.getElementById('constructionList');
   let projects = getConstrProjects();
 
+  const listHeading = document.getElementById('construction-list-heading');
+  if(listHeading) listHeading.textContent = studioPrefs.objectCompleted ? 'Объекты строительства' : 'Объекты строительства · активные';
+  list.classList.toggle('studio-hide-object-address', !studioPrefs.objectAddress);
+  list.classList.toggle('studio-hide-object-costs', !studioPrefs.objectCosts);
   if(session && !session.isAdmin) projects = projects.filter(p=>isProjectMember(p.id));
   const completedStatus = state.statuses.find(s=>s.name==='Завершён');
   if(activeConstrStatusFilter !== 'all') projects = projects.filter(p=>p.status_id === activeConstrStatusFilter);
-  else if(completedStatus) projects = projects.filter(p=>p.status_id !== completedStatus.id);
+  else if(completedStatus && !studioPrefs.objectCompleted) projects = projects.filter(p=>p.status_id !== completedStatus.id);
   if(constrSearchQuery.trim()){
     const q = constrSearchQuery.trim().toLowerCase();
     projects = projects.filter(p=>(p.name||'').toLowerCase().includes(q) || (p.address||'').toLowerCase().includes(q));
@@ -170,7 +174,7 @@ function renderConstruction(){
       <div class="obj-head"><div><div class="obj-title">${escapeHtml(p.name)}</div><div class="obj-sub">${escapeHtml(p.address||'')}</div></div><div style="display:flex; align-items:center; gap:6px;">${st ? `<span class="status-chip" data-status="${escapeHtml(st.name)}">${escapeHtml(st.name)}</span>` : ''}<div class="obj-chevron">›</div></div></div>
       <div class="obj-bar" style="margin-bottom:4px;"><i style="width:${pct}%; background:${pct>90?'var(--red)':pct>70?'var(--gold)':'var(--blue)'};"></i></div>
       <div class="obj-bar-lbl"><span>Выплачено ${pct}% от полученного</span><span style="color:${isOverspent?'var(--red)':''}">Деньги: ${fmtMoney(cashRemaining)}${isOverspent ? ' · Перерасход: '+fmtMoney(cashOverspend) : ''}</span></div>
-      <div style="margin-top:12px;">
+      <div class="studio-object-costs" style="margin-top:12px;">
         <div class="fee-row" style="padding:5px 0;"><div class="fl">💰 Приход от заказчика</div><div class="fv" style="color:var(--green);">${fmtMoney(received)}</div></div>
         <div class="fee-row" style="padding:5px 0;"><div class="fl">📦 Накладные на материалы</div><div class="fv">${fmtMoney(matTotal)}</div></div>
         <div class="fee-row" style="padding:5px 0;"><div class="fl">🔨 Накладные на работы</div><div class="fv">${fmtMoney(workTotal)}</div></div>

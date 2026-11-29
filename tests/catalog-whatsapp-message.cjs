@@ -9,6 +9,7 @@ assert(match, 'Expected WhatsApp URL formatter in client catalog');
 
 function message(number, title, query = '?utm_source=instagram') {
   const context = {
+    catalogDisplay:{catalogPhone:"79226593872"},
     URLSearchParams,
     encodeURIComponent,
     location: {search: query},

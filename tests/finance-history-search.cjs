@@ -87,13 +87,13 @@ function fixture({current,archive,balance}) {
         await p.waitForFunction(()=>typeof hasVerifiedAccess==='function'&&hasVerifiedAccess()&&state.financialDataReady&&!loadAllInFlight);
         const fw=p.locator('#financeWorkspace');
         const goHistory=async()=>{
-          await fw.getByRole('button',{name:/Ещё/}).click();
+          await p.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('more'));
           await fw.getByRole('button',{name:'История операций'}).click();
         };
         await p.locator('.bottom-nav').getByRole('button',{name:/^Финансы/}).click();
-        const safeCard=fw.locator('.studio-money-grid article').first();
+        const safeCard=fw.locator('.studio-money-grid article').last();
         const safe=await safeCard.innerText();
-        assert.match(safe,/Сейф/);
+        assert.match(safe,/Остаток баланса компании/);
         const beforeWrites=await p.evaluate(()=>__writes.length);
         await goHistory();
         const input=fw.getByRole('searchbox',{name:'Поиск по загруженным операциям'});

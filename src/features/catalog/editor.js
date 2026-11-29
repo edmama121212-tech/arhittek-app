@@ -231,13 +231,7 @@ function renderCardsList(){
   let filtered = cardsData.filter(card => {
     const label = normalize(catalogListTitle(card));
     return terms.every(term => label.includes(term));
-  }).sort((a,b) => {
-    const left = catalogProjectNumber(a).match(/^\d+$/)?.[0] || '';
-    const right = catalogProjectNumber(b).match(/^\d+$/)?.[0] || '';
-    return (Number(right.slice(-2)) - Number(left.slice(-2)))
-      || (Number(right.slice(0,-2)) - Number(left.slice(0,-2)))
-      || String(a.id).localeCompare(String(b.id));
-  });
+  }).sort(CatalogFloors.compareCards(studioPrefs.catalogOrder));
   if(currentCardFloorFilter !== 'all'){
     const floorCount = Number(currentCardFloorFilter);
     filtered = filtered.filter(card => floorCount === 3 ? Number(card.floors) >= 3 : Number(card.floors) === floorCount);
@@ -261,7 +255,7 @@ function renderCardsList(){
   }
 
   const stats = document.getElementById('cards-stats');
-  if (stats) stats.hidden = terms.length > 0;
+  if (stats) stats.hidden = !studioPrefs.catalogStats || terms.length > 0;
   const count = document.getElementById('cards-search-count');
   if (count) count.textContent = terms.length ? 'Найдено проектов: ' + filtered.length : '';
 

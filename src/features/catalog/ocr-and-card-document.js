@@ -542,6 +542,7 @@ function createShareLink(){
   document.getElementById('sl-result').style.display = 'none';
   document.getElementById('sl-filter-row').style.display = '';
   document.getElementById('sl-single-note').style.display = 'none';
+  document.getElementById('sl-expires').value = studioPrefs.shareDays;
   document.getElementById('shareLinkOverlay').classList.add('active');
 }
 
@@ -555,6 +556,7 @@ function createShareLinkForProject(cardId, cardTitle){
   document.getElementById('sl-result').style.display = 'none';
   document.getElementById('sl-filter-row').style.display = 'none';
   document.getElementById('sl-single-note').style.display = '';
+  document.getElementById('sl-expires').value = studioPrefs.shareDays;
   document.getElementById('shareLinkOverlay').classList.add('active');
 }
 

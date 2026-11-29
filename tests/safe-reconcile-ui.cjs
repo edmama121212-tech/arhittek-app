@@ -90,15 +90,15 @@ const cases = [
     return page;
   };
   const page=await openPage(),fw=page.locator('#financeWorkspace');
-  const tile=p=>p.locator('.studio-money-grid article').first().locator('strong');
+  const tile=p=>p.locator('.studio-money-grid article').last().locator('strong');
   const btn=(el,name)=>el.getByRole('button',{name,exact:true});
   const frames=p=>p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(performance.now())))));
   const shot=async(page,id)=>{if(output)await page.screenshot({path:path.join(output,id+'.png')});};
   for(const [id,task,target,kind] of cases){
     const before=await snapshot(),start=cents(before.workspace.cash),n=calls.length;
     assert.equal(cents(rubles(await tile(page).innerText())),start);
-    assert.equal(await fw.locator('.studio-money-grid article').first().locator('small').innerText(),'По учёту');
-    await fw.getByRole('button',{name:/Ещё/}).click();await btn(fw,'Сейф').click();
+    assert.equal(await fw.locator('.studio-money-grid article').last().locator('small').innerText(),'Все деньги на сегодня');
+    await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('accounts'));
     const opener=btn(fw,'Сверить сейф');
     await opener.evaluate(e=>e.addEventListener('click',()=>window.safeOpen=performance.now(),{once:true,capture:true}));
     await opener.click();

@@ -58,7 +58,7 @@ document.getElementById('pf-category').addEventListener('change', ()=>{
   const cat=findCategory(document.getElementById('pf-category').value),name=(cat?.name||'').toLowerCase();
   const arch=name.includes('архитект')||name.includes('ландшафт');
   document.getElementById('pf-compensation-method').value=name.includes('интерьер')?'m2':arch?'percent_profit':(cat?.fee_base==='profit'?'percent_profit':'percent_price');
-  document.getElementById('pf-feepercent').value=isConstructionCategory(cat?.id)?15:(cat?.fee_percent??(arch?40:''));
+  document.getElementById('pf-feepercent').value=isConstructionCategory(cat?.id)?studioPrefs.objectMarkup:(cat?.fee_percent??(arch?40:''));
   document.getElementById('pf-department').value=cat?.department_id||'';
   renderCompensationMethodUI();
 });

@@ -41,11 +41,11 @@ try{
  await page.goto('https://app.test/');await page.waitForFunction(()=>state.financialDataReady);
  await page.evaluate(async()=>{const old=sb.rpc.bind(sb);sb.rpc=async(n,a)=>{if(['get_financial_journal','confirm_finance_workspace','get_financial_journal_history','get_finance_request'].includes(n)){const r=await __financeRPC({name:n,args:a});if(window.__loseOnce&&n==='confirm_finance_workspace'&&!r.error){window.__loseOnce=false;return {data:null,error:{message:'Simulated lost response'}};}return r;}return old(n,a)};await loadAll();});
  await page.locator('.nav-btn[data-view="view-finance"]').click();await page.waitForSelector('#financeWorkspace');
- eq(await page.locator('#financeWorkspace').getByText('Нужна начальная сверка',{exact:true}).isVisible(),true);
+ eq(await page.locator('#financeWorkspace').getByText('Укажите начальный остаток в настройках денег.',{exact:true}).isVisible(),true);
  await page.evaluate(()=>{window.__beforeZero=state.financialJournal;const j=state.financialJournal;state.financialJournal={...j,opening_mode:'zero',start_date:'2026-11-01',workspace:{...j.workspace,opening_mode:'zero',start_date:'2026-11-01'}};ARHITTEKFinanceWorkspace.render();});
- eq(await page.locator('#financeWorkspace').getByText('Запланирован старт с нуля',{exact:true}).isVisible(),true);
+ eq(await page.locator('#financeWorkspace').getByText(/Учёт начнётся/).isVisible(),true);
  eq(await page.locator('#financeWorkspace [data-journal="activate"]').count(),0);
- await page.locator('#financeWorkspace [data-fw-tab="more"]').click();
+ await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('more'));
  await page.locator('#financeWorkspace [data-fw-tab="archive"]').click();eq(await page.locator('#financeWorkspace').getByText(await page.evaluate(()=> 'Операции до '+fmtDate('2026-11-01')),{exact:true}).isVisible(),true);
  await page.evaluate(()=>{state.financialJournal=__beforeZero;ARHITTEKFinanceWorkspace.render();});
  await page.locator('#financeWorkspace [data-fw-tab="overview"]').click();
@@ -60,67 +60,39 @@ try{
    return calls;
   }finally{ARHITTEKBudget.calculate=calculate;}
  }),0);
- eq(await page.locator('.studio-money-grid article span').allTextContents(),['Сейф','Расходы за месяц','Ожидаем до конца месяца']);
- const safeShortcut=page.locator('#financeWorkspace .studio-money-grid [data-fw="wallet-reconcile"]');
- eq(await safeShortcut.isVisible(),true);
- await safeShortcut.click();
- eq(await page.locator('#financeWorkspaceModal h2').textContent(),'Сверка сейфа');
+ const homeLabels=['Заработали чистыми за месяц','Расходы за месяц','Остаток баланса компании'];
+ eq(await page.locator('.studio-money-grid article span').allTextContents(),homeLabels);
+ eq(await page.locator('#financeWorkspace button').count(),0);
+ await page.locator('#settingsBtn').click();
+ await page.locator('#studio-finance summary').click();
+ const balanceOpener=page.locator('[data-finance-tool="balance"]');
+ await balanceOpener.click();
+ eq(await page.locator('#financeWorkspaceModal h2').textContent(),'Изменить остаток компании');
  eq(await page.locator('#financeWorkspaceModal [name="target"]').count(),1);
  await page.locator('#financeWorkspaceModal [data-close]').click();
- eq(await page.locator('#financeWorkspaceModal').count(),0);
- // A legacy installation can retain separate wallets. Their funds cannot be attributed to the safe.
- const split=await page.evaluate(()=>{
-  const journal=state.financialJournal,workspace=journal.workspace;
-  const original=workspace.wallets;
-  try{
-   const safe=original.find(w=>w.is_default===true);
-   workspace.wallets=[{id:'external-bank',name:'Отдельный счёт',active:true,balance:10000,kind:'bank'},
-    {...safe,balance:workspace.cash-10000,name:'Общая касса · не распределено по счетам'}];
-   ARHITTEKFinanceWorkspace.render();
-   const tile=document.querySelector('.studio-money-grid article'),label=tile.querySelector('span').textContent;
-   const amount=tile.querySelector('strong').textContent.replace(/\s/g,'');
-   document.querySelector('[data-fw-tab="more"]').click();
-   document.querySelector('[data-fw="record-income"]').click();
-   const picker=document.querySelector('#financeWorkspaceModal select[name="wallet_id"]');
-   const choices=[...picker.options].map(option=>option.textContent.split(' · ')[0]);
-   const defaultsToSafe=picker.value===safe.id;
-   picker.value='external-bank';
-   const keptOtherWallet=new FormData(picker.form).get('wallet_id')==='external-bank';
-   document.querySelector('#financeWorkspaceModal [data-close]').click();
-   document.querySelector('[data-fw-tab="overview"]').click();
-   return [label,amount,choices,defaultsToSafe,keptOtherWallet];
-  }finally{workspace.wallets=original;ARHITTEKFinanceWorkspace.render();}
- });
- eq(split,['Сейф','90000,00₽',['Сейф','Отдельный счёт'],true,true]);
- // Render outstanding allocations separately from the physical safe, including old signed wallets.
+ eq(await balanceOpener.evaluate(b=>document.activeElement===b),true);
+ await page.locator('[data-finance-tool="record-income"]').click();
+ eq(await page.locator('#financeWorkspaceModal h2').textContent(),'Записать поступление');
+ await page.keyboard.press('Escape');
+ await page.locator('[data-finance-tool="history"]').click();
+ eq(await page.locator('#financeWorkspace h1').textContent(),'История операций');
+ await page.locator('[data-fw="back-settings"]').click();
+ eq(await page.locator('[data-finance-tool="history"]').evaluate(b=>document.activeElement===b),true);
+ await page.locator('#nav-finance').click();
  const priorJournal=await page.evaluate(()=>state.financialJournal);
  for(const [cash,reserve] of [[400,-2400],[-50,-200],[400,100],[0,0]]){
   await page.evaluate(({journal,cash,reserve})=>{
    const balances={reserve,amortization:cash-reserve};
-   state.financialJournal={...journal,balances,workspace:{...journal.workspace,balances,cash,reserve,
-    wallets:[{...journal.workspace.wallets.find(w=>w.is_default),balance:cash}]}};
+   state.financialJournal={...journal,balances,workspace:{...journal.workspace,balances,cash,reserve,wallets:[
+    {...journal.workspace.wallets.find(w=>w.is_default),balance:cash-10},{id:'other-wallet',name:'Банк',active:true,balance:10}]}};
    ARHITTEKFinanceWorkspace.render();
   },{journal:priorJournal,cash,reserve});
   const view=page.locator('#financeWorkspace');
-  const rubles=text=>Number(text.replace(/[\s₽]/g,'').replace(',','.'));
-  const amountFor=async label=>{
-   const field=view.locator('.fw-row').filter({has:page.getByText(label,{exact:true})}).locator('strong');
-   return await field.count()?rubles(await field.innerText()):null;
-  };
-  eq(rubles(await view.locator('.studio-money-grid article strong').first().innerText()),Math.max(0,cash));
-  eq(await amountFor('Не покрыто деньгами'),reserve<0?-reserve:null);
-  eq(await amountFor('Недостача по учёту сейфа'),cash<0?-cash:null);
-  await view.getByRole('button',{name:/Ещё/}).click();
-  await view.getByRole('button',{name:'Сейф',exact:true}).click();
-  eq(await amountFor('Деньги в сейфе'),Math.max(0,cash));
-  eq(await amountFor('Недостача по учёту'),cash<0?-cash:null);
-  eq(await amountFor('Свободно для расходов'),Math.max(0,reserve));
-  eq(await amountFor('Не покрыто деньгами'),reserve<0?-reserve:null);
-  eq(await page.evaluate(()=>[state.financialJournal.workspace.wallets[0].balance,state.financialJournal.balances.reserve]),[cash,reserve]);
-  await view.getByRole('button',{name:'Финансы',exact:true}).click();
+  eq(await view.locator('article span').allTextContents(),homeLabels);
+  eq((await view.locator('article strong').last().innerText()).replace(/[\s₽]/g,''),cash<0?'—':String(cash));
+  eq(/сейф|резерв|ожидаем/i.test(await view.innerText()),false);
  }
- await page.evaluate(journal=>{state.financialJournal=journal;ARHITTEKFinanceWorkspace.render();},priorJournal);
- await page.locator('[data-fw-tab="more"]').click();
+ await page.evaluate(journal=>{state.financialJournal=journal;ARHITTEKFinanceWorkspace.openTools('more');},priorJournal);
  const workspace=page.locator('#financeWorkspace');
  eq(await page.evaluate(()=>{ARHITTEKFinanceWorkspace.render();return document.activeElement===document.querySelector('#financeWorkspace h1');}),true);
  eq(await workspace.locator('.fw-group h2').allTextContents(),['Поступления','Найти операцию','Запланировать','Настроить']);
@@ -225,7 +197,7 @@ try{
  eq((await db.query('select count(*)::int n from public.company_income where amount=200')).rows[0].n,1);
  await page.locator('#financeWorkspace [data-fw-tab="calendar"]').click();await page.locator('#financeWorkspace [data-fw="expense"]').click();await modal.locator('[name="label"]').fill('Known future obligation');await modal.locator('[name="amount"]').fill('3000');await modal.locator('summary').click();await modal.locator('[name="reason"]').fill('Confirmed service agreement');await modal.locator('[type="submit"]').click();await page.waitForSelector('#financeWorkspaceModal',{state:'detached'});
  eq((await snapshot()).workspace.items.some(x=>x.label==='Known future obligation'),true);
- await page.locator('#financeWorkspace [data-fw-tab="more"]').click();
+ await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('more'));
  await page.locator('#financeWorkspace [data-fw-tab="forecast"]').click();eq(await page.locator('#financeWorkspace').getByText('Прогноз по проектам',{exact:true}).isVisible(),true);
  for(const width of [320,390,1024]){await page.setViewportSize({width,height:844});eq(await page.locator('#financeWorkspace').evaluate(e=>e.scrollWidth<=e.clientWidth+1),true);}
  await page.setViewportSize({width:390,height:844});await page.locator('#financeWorkspace [data-fw-tab="overview"]').click();
@@ -237,7 +209,7 @@ try{
  await db.query("insert into public.ledger_entries(id,project_id,type,amount,entry_date,description) values($1,$2,'advance',50000,$3,'Forgotten customer payment')",[U(901),U(10),receiptDay]);
  await page.evaluate(async()=>{__db.ledger_entries=await __receiptRows();await loadAll();});
  const receiptCash=(await snapshot()).workspace.cash;
- await page.locator('[data-fw-tab="more"]').click();
+ await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('more'));
  await page.locator('#financeWorkspace [data-fw-tab="history"]').click();
  await page.locator('#financeWorkspace summary').filter({hasText:'Исправить дату или учёт оплаты клиента'}).click();
  await page.locator('[data-fw="correct-receipt"][data-id="'+U(901)+'"]').click();

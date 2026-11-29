@@ -20,6 +20,7 @@ function canAccessView(id){
   return false;
 }
 function clearPrivateState(){
+  resetStudioPreferences();
   resetProjectNumberDraft();
   clearProjectNumbers();
   if(typeof catalogPreparedPdf!=='undefined')catalogPreparedPdf=null;

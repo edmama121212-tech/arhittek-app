@@ -625,7 +625,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
     <div id="headerActions" style="display:flex; align-items:center; gap:8px; min-width:0; flex-shrink:1;">
       <div class="sync-pill" id="userPill" style="display:none; cursor:pointer; min-width:0; max-width:150px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;" title="Нажмите для выхода"></div>
       <div class="sync-pill" style="flex-shrink:0;"><span class="sync-dot loading" id="syncDot"></span><span id="syncLabel">подключение…</span></div>
-            <button class='icon-btn' id='settingsBtn' style='font-size:18px; flex-shrink:0;' title='Настройки'>⚙</button>
+            <button class='icon-btn' id='settingsBtn' style='font-size:18px; flex-shrink:0;' title='Управление приложением' aria-label='Управление приложением'>⚙</button>
     </div>
   </div>
 </header>
@@ -684,7 +684,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
   <!-- ===================== СТРОИТЕЛЬНЫЙ ОТДЕЛ ===================== -->
   <div class="view" id="view-construction">
 
-    <div class="section-label"><span class="lbl-text">Объекты строительства · активные</span><span class="section-label-line"></span></div>
+    <div class="section-label"><span class="lbl-text" id="construction-list-heading">Объекты строительства · активные</span><span class="section-label-line"></span></div>
 
     <!-- Поиск -->
     <div class="search-box" style="margin-bottom:8px;">
@@ -836,41 +836,46 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
   </div>
 
     <!-- ===================== НАСТРОЙКИ ===================== -->
-    <div class='view' id='view-settings'>
-
-      <div style='display:flex; align-items:center; gap:10px; margin-bottom:14px;'>
-        <button class='icon-btn' id='settingsBack' style='font-size:20px;'>←</button>
-        <div style='font-family:Space Grotesk,sans-serif; font-weight:700; font-size:16px;'>Настройки</div>
-      </div>
-
-      <div class='section-label'><span class='lbl-text'>Сотрудники</span><span class='section-label-line'></span></div>
-      <div class='search-box'>
-        <input type='text' id='employeeSearch' placeholder='Поиск сотрудника...'>
-        <button class='search-clear' id='employeeSearchClear' type='button'>✕</button>
-      </div>
-      <div class='card' id='employeesCard'>
-        <div class='loading-state'>Загрузка…</div>
-      </div>
-      <button class='btn btn-secondary' id='addEmployeeBtn'>+ Добавить сотрудника</button>
-
+    <div class="view" id="view-settings">
+      <button class="studio-back" id="settingsBack" type="button">Назад</button>
+      <div class="studio-heading"><h1>Управление приложением</h1><p>Общие настройки студии на всех устройствах.</p></div>
+      <input id="studio-search" class="studio-search" type="search" aria-label="Поиск настроек" placeholder="Найти настройку">
+      <div class="studio-status"><span id="studio-sync" role="status" aria-live="polite"></span><button type="button" id="studio-retry" hidden>Загрузить ещё раз</button></div>
+      <p id="studio-empty" hidden>Таких настроек не найдено.</p>
+      <div class="studio-groups">
+<details class="studio-group" id="studio-look"><summary><span><strong>Внешний вид</strong><small>Тема и анимация</small></span></summary><div class="studio-group-body">
+<div class="studio-option"><label for="pref-theme">Тема приложения</label><select id="pref-theme" data-studio-key="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option><option value="system">Как на устройстве</option></select></div>
+<div class="studio-option"><label for="pref-motion">Анимация интерфейса</label><input type="checkbox" role="switch" class="studio-switch" id="pref-motion" data-studio-key="motion"></div>
+</div></details>
+<details class="studio-group" id="studio-projects"><summary><span><strong>Карточки проектов</strong><small>Список, вкладки и оплата команды</small></span></summary><div class="studio-group-body">
+<div class="studio-option"><label for="pref-projectTab">При открытии карточки</label><select id="pref-projectTab" data-studio-key="projectTab"><option value="overview">Обзор</option><option value="team">Команда</option><option value="money">Деньги</option><option value="files">Документы</option></select></div>
+<div class="studio-option"><label for="pref-projectOrder">Порядок проектов</label><select id="pref-projectOrder" data-studio-key="projectOrder"><option value="number">По номеру, новые сверху</option><option value="name">По названию</option><option value="deadline">По ближайшему сроку</option></select></div>
+<div class="studio-option"><label for="pref-projectClient">Имя заказчика в списке</label><input type="checkbox" role="switch" class="studio-switch" id="pref-projectClient" data-studio-key="projectClient"></div>
+<div class="studio-option"><label for="pref-projectAddress">Адрес в списке</label><input type="checkbox" role="switch" class="studio-switch" id="pref-projectAddress" data-studio-key="projectAddress"></div>
+<div class="studio-option"><label for="pref-projectTeam">Исполнители в списке</label><input type="checkbox" role="switch" class="studio-switch" id="pref-projectTeam" data-studio-key="projectTeam"></div>
+<div class="studio-option"><label for="pref-projectMoney">Стоимость и остаток в списке владельца</label><input type="checkbox" role="switch" class="studio-switch" id="pref-projectMoney" data-studio-key="projectMoney"></div>
+<div class="studio-option"><label for="pref-designRate">Ставка за м² для нового начисления, ₽<small>Подставляется при добавлении оплаты сотруднику.</small></label><span class="studio-entry"><input type="number" id="pref-designRate" data-studio-key="designRate" min="1" max="100000" step="1" required inputmode="decimal" aria-label="Ставка за м² для нового начисления, ₽"><button type="button" data-save-pref="designRate" aria-label="Сохранить: Ставка за м² для нового начисления, ₽">Сохранить</button></span></div>
       <div class='section-label'><span class='lbl-text'>Категории проектов</span><span class='section-label-line'></span></div>
       <div class='card' id='categoriesCard'>
         <div class='loading-state'>Загрузка…</div>
       </div>
       <button class='btn btn-secondary' id='addCategoryBtn'>+ Добавить категорию</button>
-
-      <div class='section-label'><span class='lbl-text'>Тарифы услуг (КП) — по направлениям</span><span class='section-label-line'></span></div>
-      <div class='card' id='tariffsCard'>
-        <div class='loading-state'>Загрузка…</div>
-      </div>
-      <button class='btn btn-secondary' id='addTariffBtn'>+ Добавить тариф</button>
-
-      <div class='section-label'><span class='lbl-text'>Уведомления</span><span class='section-label-line'></span></div>
-      <div class='card' id='notifSettingsCard'>
-        <div class='loading-state'>Загрузка…</div>
-      </div>
-
-      <div class='section-label' id='catalogPriceSection' style='display:none;'><span class='lbl-text'>Цена готовых проектов (каталог)</span><span class='section-label-line'></span></div>
+</div></details>
+<details class="studio-group" id="studio-construction"><summary><span><strong>Строительные объекты</strong><small>Список объектов, вкладки и наценка</small></span></summary><div class="studio-group-body">
+<div class="studio-option"><label for="pref-objectTab">При открытии объекта</label><select id="pref-objectTab" data-studio-key="objectTab"><option value="materials">Материалы</option><option value="works">Работы</option><option value="photos">Фото</option></select></div>
+<div class="studio-option"><label for="pref-objectCompleted">Завершённые объекты в общем списке</label><input type="checkbox" role="switch" class="studio-switch" id="pref-objectCompleted" data-studio-key="objectCompleted"></div>
+<div class="studio-option"><label for="pref-objectAddress">Адрес в списке объектов</label><input type="checkbox" role="switch" class="studio-switch" id="pref-objectAddress" data-studio-key="objectAddress"></div>
+<div class="studio-option"><label for="pref-objectCosts">Подробные расходы в списке владельца</label><input type="checkbox" role="switch" class="studio-switch" id="pref-objectCosts" data-studio-key="objectCosts"></div>
+<div class="studio-option"><label for="pref-objectMarkup">Наценка для новых объектов, %<small>Ставка подставляется в карточку нового строительного объекта.</small></label><span class="studio-entry"><input type="number" id="pref-objectMarkup" data-studio-key="objectMarkup" min="0" max="100" step="0.01" required inputmode="decimal" aria-label="Наценка для новых объектов, %"><button type="button" data-save-pref="objectMarkup" aria-label="Сохранить: Наценка для новых объектов, %">Сохранить</button></span></div>
+</div></details>
+<details class="studio-group" id="studio-catalog"><summary><span><strong>Каталог</strong><small>Карточки, клиентские ссылки, WhatsApp и цены</small></span></summary><div class="studio-group-body">
+<div class="studio-option"><label for="pref-catalogStats">Сводка по этажности и стилю в приложении</label><input type="checkbox" role="switch" class="studio-switch" id="pref-catalogStats" data-studio-key="catalogStats"></div>
+<div class="studio-option"><label for="pref-catalogOrder">Порядок карточек<small>В приложении и по клиентской ссылке.</small></label><select id="pref-catalogOrder" data-studio-key="catalogOrder"><option value="number">По номеру, новые сверху</option><option value="area">По площади, от меньшей</option><option value="name">По названию</option></select></div>
+<div class="studio-option"><label for="pref-catalogIncludes">Блок «Что входит и гарантии» у клиента</label><input type="checkbox" role="switch" class="studio-switch" id="pref-catalogIncludes" data-studio-key="catalogIncludes"></div>
+<div class="studio-option"><label for="pref-catalogPrices">Показывать цены в каталоге клиента</label><input type="checkbox" role="switch" class="studio-switch" id="pref-catalogPrices" data-studio-key="catalogPrices"></div>
+<div class="studio-option"><label for="pref-catalogPhone">Телефон и WhatsApp для заявок<small>С кодом страны, например +7 922 659-38-72.</small></label><span class="studio-entry"><input type="tel" id="pref-catalogPhone" data-studio-key="catalogPhone" maxlength="24" required autocomplete="off" aria-label="Телефон и WhatsApp для заявок"><button type="button" data-save-pref="catalogPhone" aria-label="Сохранить: Телефон и WhatsApp для заявок">Сохранить</button></span></div>
+<div class="studio-option"><label for="pref-shareDays">Срок новой ссылки, созданной вручную</label><select id="pref-shareDays" data-studio-key="shareDays"><option value="2">2 дня</option><option value="3">3 дня</option><option value="4">4 дня</option><option value="5">5 дней</option><option value="6">6 дней</option><option value="7">7 дней</option><option value="14">14 дней</option><option value="30">30 дней</option><option value="90">3 месяца</option><option value="0">Бессрочно</option></select></div>
+<div class='section-label' id='catalogPriceSection' style='display:none;'><span class='lbl-text'>Цена готовых проектов (каталог)</span><span class='section-label-line'></span></div>
       <div class='card' id='catalogPriceCard' style='display:none;'>
         <div class='note'>Цена готового проекта = общая площадь дома × ставка за м².</div>
         <table style="width:100%;margin:12px 0;border-collapse:collapse;">
@@ -887,10 +892,43 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
         </div>
         <div class='note'>Ставка применяется ко всей площади, включая цоколь, если он учтён в общей площади. Цена округляется до рубля. При сохранении автоматически пересчитываются карточки со стандартной ценой; индивидуальные цены сохраняются.</div>
       </div>
-
+</div></details>
+<details class="studio-group" id="studio-finance"><summary><span><strong>Деньги и платежи</strong><small>Поступления, остаток и история операций</small></span></summary><div class="studio-group-body">
+<button type="button" class="studio-action" data-finance-tool="record-income">Записать поступление</button>
+<button type="button" class="studio-action" data-finance-tool="balance">Уточнить остаток баланса</button>
+<button type="button" class="studio-action" data-finance-tool="history">История операций</button>
+<button type="button" class="studio-action" data-finance-tool="calendar">Календарь платежей</button>
+<button type="button" class="studio-action" data-finance-tool="settings">Настройки учёта</button>
+</div></details>
+<details class="studio-group" id="studio-employees"><summary><span><strong>Сотрудники и доступ</strong><small>Команда, должности и права</small></span></summary><div class="studio-group-body">
+      <div class='section-label'><span class='lbl-text'>Сотрудники</span><span class='section-label-line'></span></div>
+      <div class='search-box'>
+        <input type='text' id='employeeSearch' placeholder='Поиск сотрудника...'>
+        <button class='search-clear' id='employeeSearchClear' type='button'>✕</button>
+      </div>
+      <div class='card' id='employeesCard'>
+        <div class='loading-state'>Загрузка…</div>
+      </div>
+      <button class='btn btn-secondary' id='addEmployeeBtn'>+ Добавить сотрудника</button>
+</div></details>
+<details class="studio-group" id="studio-company"><summary><span><strong>Компания и документы</strong><small>Реквизиты и тарифы на услуги</small></span></summary><div class="studio-group-body">
+<button type="button" class="studio-action" id="studio-company-link">Открыть реквизиты компании</button>
+      <div class='section-label'><span class='lbl-text'>Тарифы услуг (КП) — по направлениям</span><span class='section-label-line'></span></div>
+      <div class='card' id='tariffsCard'>
+        <div class='loading-state'>Загрузка…</div>
+      </div>
+      <button class='btn btn-secondary' id='addTariffBtn'>+ Добавить тариф</button>
+</div></details>
+<details class="studio-group" id="studio-notifications"><summary><span><strong>Уведомления</strong><small>Напоминания и разрешение на этом устройстве</small></span></summary><div class="studio-group-body">
+<div class="studio-option"><label for="pref-overdueAlerts">Напоминания о просроченных сроках</label><input type="checkbox" role="switch" class="studio-switch" id="pref-overdueAlerts" data-studio-key="overdueAlerts"></div>
+<div class="studio-option"><label for="pref-rentAlerts">Напоминание о доходе от аренды</label><input type="checkbox" role="switch" class="studio-switch" id="pref-rentAlerts" data-studio-key="rentAlerts"></div>
+      <div class='section-label'><span class='lbl-text'>Уведомления</span><span class='section-label-line'></span></div>
+      <div class='card' id='notifSettingsCard'>
+        <div class='loading-state'>Загрузка…</div>
+      </div>
+</div></details>
+      </div>
     </div>
-
-  <!-- ===================== КОММЕРЧЕСКОЕ ПРЕДЛОЖЕНИЕ ===================== -->
   <div class="view" id="view-kp">
 
     <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">
@@ -2540,6 +2578,7 @@ function canAccessView(id){
   return false;
 }
 function clearPrivateState(){
+  resetStudioPreferences();
   resetProjectNumberDraft();
   clearProjectNumbers();
   if(typeof catalogPreparedPdf!=='undefined')catalogPreparedPdf=null;
@@ -3368,6 +3407,195 @@ function diffChanges(oldObj, newObj, fields){
   return changes;
 }
 
+const studioDefaults = Object.freeze({
+  "theme": "light",
+  "motion": true,
+  "projectTab": "overview",
+  "projectOrder": "number",
+  "projectClient": true,
+  "projectAddress": true,
+  "projectTeam": true,
+  "projectMoney": true,
+  "designRate": 400,
+  "objectTab": "materials",
+  "objectCompleted": false,
+  "objectAddress": true,
+  "objectCosts": true,
+  "objectMarkup": 15,
+  "catalogStats": true,
+  "catalogOrder": "number",
+  "catalogIncludes": true,
+  "catalogPrices": true,
+  "catalogPhone": "79226593872",
+  "shareDays": "2",
+  "overdueAlerts": true,
+  "rentAlerts": true
+});
+let studioPrefs = {...studioDefaults};
+let studioRevision = -1;
+let studioActor = null;
+let studioReading = null;
+let studioDirty = new Set();
+const studioPending = new Set();
+const studioRoot = document.getElementById('view-settings');
+const studioMedia = window.matchMedia('(prefers-color-scheme: dark)');
+
+function paintStudioTheme(){
+  const dark = studioPrefs.theme === 'dark' || (studioPrefs.theme === 'system' && studioMedia.matches);
+  document.documentElement.dataset.studioTheme = dark ? 'dark' : 'light';
+  document.documentElement.dataset.studioMotion = String(studioPrefs.motion);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#141a22' : '#f5f6f8');
+}
+studioMedia.addEventListener('change', paintStudioTheme);
+
+function studioStatus(text){
+  document.getElementById('studio-sync').textContent = text;
+  document.getElementById('studio-retry').hidden = !(studioRevision < 0 && text);
+}
+function paintStudioControls(){
+  for(const el of studioRoot.querySelectorAll('[data-studio-key]')){
+    const key = el.dataset.studioKey;
+    const pending = studioPending.has(key);
+    el.disabled = pending || !isOwner() || studioRevision < 0;
+    if(el.type === 'checkbox') el.checked = studioPrefs[key];
+    else if(!studioDirty.has(key)) el.value = studioPrefs[key];
+    const save = el.parentElement.querySelector('[data-save-pref]');
+    if(save) save.disabled = el.disabled || !studioDirty.has(key);
+  }
+}
+function resetStudioPreferences(){
+  studioActor = null;
+  studioRevision = -1;
+  studioReading = null;
+  studioDirty.clear();
+  studioPending.clear();
+  studioPrefs = {...studioDefaults};
+  paintStudioTheme();
+  paintStudioControls();
+  studioStatus('');
+}
+function acceptStudioPreferences(data){
+  if(!Number.isSafeInteger(data?.revision) || !data.prefs || Array.isArray(data.prefs) || typeof data.prefs !== 'object') throw Error('Некорректный ответ');
+  if(data.revision < studioRevision) return;
+  const changed = studioRevision !== data.revision;
+  studioRevision = data.revision;
+  studioPrefs = {...studioDefaults, ...data.prefs};
+  paintStudioTheme();
+  paintStudioControls();
+  if(changed && hasVerifiedAccess()){
+    renderProjects();
+    renderConstruction();
+    if(isOwner() && typeof cardsData !== 'undefined') renderCardsList();
+  }
+}
+function loadStudioPreferences(){
+  if(!hasVerifiedAccess()) return;
+  const token = session.token;
+  if(studioActor !== token){
+    resetStudioPreferences();
+    studioActor = token;
+  }
+  if(studioReading) return studioReading;
+  const read = (async()=>{
+    try {
+      const {data,error} = await sb.rpc('get_studio_preferences');
+      if(studioActor !== token || !hasVerifiedAccess()) return;
+      if(error) throw error;
+      const initial = studioRevision < 0;
+      acceptStudioPreferences(data);
+      if(initial) studioStatus('');
+    } catch {
+      if(studioActor === token && studioRevision < 0) studioStatus('Не удалось загрузить настройки. Повторите загрузку.');
+    }
+  })();
+  studioReading = read;
+  read.finally(()=>{if(studioReading === read) studioReading = null;});
+  return read;
+}
+async function saveStudioPreference(el){
+  if(!isOwner() || studioRevision < 0 || el.disabled) return;
+  const key = el.dataset.studioKey;
+  const token = session.token;
+  let value = el.type === 'checkbox' ? el.checked : el.value;
+  if(el.type === 'number'){
+    if(!el.reportValidity()) return;
+    value = el.valueAsNumber;
+  }
+  if(key === 'catalogPhone'){
+    const phone = value.trim().replace(/[\s()+-]/g,'');
+    if(!/^[1-9]\d{6,14}$/.test(phone)){
+      studioStatus('Введите номер WhatsApp с кодом страны.');
+      el.focus();
+      return;
+    }
+    value = phone;
+  }
+  studioPending.add(key);
+  el.disabled = true;
+  const save = el.parentElement.querySelector('[data-save-pref]');
+  if(save) save.disabled = true;
+  studioStatus('Сохранение…');
+  try {
+    const {data,error} = await sb.rpc('save_studio_preference',{p_key:key,p_value:value});
+    if(!isOwner() || session.token !== token) return;
+    if(error) throw error;
+    studioDirty.delete(key);
+    acceptStudioPreferences(data);
+    studioStatus('Сохранено для студии.');
+  } catch {
+    if(studioActor === token) studioStatus('Не удалось подтвердить сохранение. Проверьте связь и повторите.');
+  } finally {
+    if(studioActor === token){studioPending.delete(key);paintStudioControls();}
+  }
+}
+studioRoot.addEventListener('input',e=>{
+  const field = e.target.closest('.studio-entry input');
+  if(field){
+    studioDirty.add(field.dataset.studioKey);
+    field.parentElement.querySelector('button').disabled = false;
+  }
+});
+studioRoot.addEventListener('change',e=>{
+  if(e.target.matches('select[data-studio-key],input[type=checkbox][data-studio-key]')) void saveStudioPreference(e.target);
+});
+studioRoot.addEventListener('keydown',e=>{
+  if(e.key==='Enter' && e.target.matches('.studio-entry input')){
+    e.preventDefault();
+    void saveStudioPreference(e.target);
+  }
+});
+let studioCompanyReturn = false;
+studioRoot.addEventListener('click',e=>{
+  if(!isOwner()) return;
+  const button = e.target.closest('button');
+  if(!button) return;
+  if(button.dataset.savePref) void saveStudioPreference(document.getElementById('pref-'+button.dataset.savePref));
+  if(button.id === 'studio-retry') void loadStudioPreferences();
+  if(button.dataset.financeTool) window.ARHITTEKFinanceWorkspace?.openTools(button.dataset.financeTool);
+  if(button.id === 'studio-company-link'){studioCompanyReturn=true;openCompanyView();}
+});
+document.getElementById('openCompanyBtn').addEventListener('click',()=>{studioCompanyReturn=false;});
+document.getElementById('settingsBtn').addEventListener('click',()=>{if(isOwner()) void loadStudioPreferences();});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden) void loadStudioPreferences();});
+window.addEventListener('focus',()=>void loadStudioPreferences());
+const studioSearch = document.getElementById('studio-search');
+let studioOpenGroups = null;
+studioSearch.addEventListener('input',()=>{
+  const query = studioSearch.value.trim().toLocaleLowerCase('ru');
+  const groups = Array.from(studioRoot.querySelectorAll('.studio-group'));
+  if(query && !studioOpenGroups) studioOpenGroups = new Set(groups.filter(g=>g.open));
+  let matches = 0;
+  for(const group of groups){
+    const labels = [...group.querySelectorAll('summary,label,.studio-action,.lbl-text')].map(e=>e.textContent).join(' ');
+    group.hidden = !!query && !labels.toLocaleLowerCase('ru').includes(query);
+    if(!group.hidden) matches++;
+    if(query) group.open = !group.hidden;
+    else if(studioOpenGroups) group.open = studioOpenGroups.has(group);
+  }
+  if(!query) studioOpenGroups = null;
+  document.getElementById('studio-empty').hidden = matches > 0;
+});
+paintStudioTheme();
 // ============================================================
 // DATA LOADING
 // ============================================================
@@ -3571,6 +3799,7 @@ async function loadAllData(){
       isOwner()?sb.rpc('get_financial_journal'):Promise.resolve({data:null,error:null}),
       isOwner()?loadSalaryHistorySafe():Promise.resolve({data:null,error:null}),
       sb.from('catalog_pricing').select('rate_under_100,rate_100_to_400,rate_over_400,individual_tariff_id').eq('id',1).maybeSingle(),
+      loadStudioPreferences(),
     ]);
 
     if(accessActor.employeeId!==session?.employeeId||accessActor.token!==session?.token||!hasVerifiedAccess())return;
@@ -4773,7 +5002,11 @@ function renderProjects(){
   }
 
   renderNextProjectNumbers();
-  list = list.slice().sort(compareProjectNumbers);
+  list = list.slice().sort((a,b)=>{
+    if(studioPrefs.projectOrder === 'name') return String(a.name||'').localeCompare(b.name||'','ru',{numeric:true}) || compareProjectNumbers(a,b);
+    if(studioPrefs.projectOrder === 'deadline') return (a.end_date||'9999').localeCompare(b.end_date||'9999') || compareProjectNumbers(a,b);
+    return compareProjectNumbers(a,b);
+  });
 
   const card = document.getElementById('projectsCard');
   if(!list.length){
@@ -4801,11 +5034,11 @@ function renderProjectRow(p){
 
     let metaParts = [];
     if(cat) metaParts.push(escapeHtml(cat.name));
-    if(p.client_name) metaParts.push('👤 '+escapeHtml(p.client_name));
-    if(emp) metaParts.push(escapeHtml(emp.name));
+    if(studioPrefs.projectClient && p.client_name) metaParts.push('👤 '+escapeHtml(p.client_name));
+    if(studioPrefs.projectTeam && emp) metaParts.push(escapeHtml(emp.name));
     const coEmp = findEmployee(p.co_employee_id);
-    if(coEmp) metaParts.push('+ '+escapeHtml(coEmp.name));
-    if(p.address) metaParts.push(escapeHtml(p.address));
+    if(studioPrefs.projectTeam && coEmp) metaParts.push('+ '+escapeHtml(coEmp.name));
+    if(studioPrefs.projectAddress && p.address) metaParts.push(escapeHtml(p.address));
 
     let statusChips = '';
     if(st){
@@ -4823,7 +5056,7 @@ function renderProjectRow(p){
     }
 
     const balance = Number(p.balance) || 0;
-    const showFinance = !session || session.isAdmin;
+    const showFinance = studioPrefs.projectMoney && (!session || session.isAdmin);
 
     const donePrefix = isDone ? '✓ ' : (frozen ? '❄ ' : '');
 
@@ -4900,7 +5133,7 @@ document.getElementById('pf-category').addEventListener('change', ()=>{
   const cat=findCategory(document.getElementById('pf-category').value),name=(cat?.name||'').toLowerCase();
   const arch=name.includes('архитект')||name.includes('ландшафт');
   document.getElementById('pf-compensation-method').value=name.includes('интерьер')?'m2':arch?'percent_profit':(cat?.fee_base==='profit'?'percent_profit':'percent_price');
-  document.getElementById('pf-feepercent').value=isConstructionCategory(cat?.id)?15:(cat?.fee_percent??(arch?40:''));
+  document.getElementById('pf-feepercent').value=isConstructionCategory(cat?.id)?studioPrefs.objectMarkup:(cat?.fee_percent??(arch?40:''));
   document.getElementById('pf-department').value=cat?.department_id||'';
   renderCompensationMethodUI();
 });
@@ -7769,10 +8002,14 @@ function renderConstruction(){
   const list = document.getElementById('constructionList');
   let projects = getConstrProjects();
 
+  const listHeading = document.getElementById('construction-list-heading');
+  if(listHeading) listHeading.textContent = studioPrefs.objectCompleted ? 'Объекты строительства' : 'Объекты строительства · активные';
+  list.classList.toggle('studio-hide-object-address', !studioPrefs.objectAddress);
+  list.classList.toggle('studio-hide-object-costs', !studioPrefs.objectCosts);
   if(session && !session.isAdmin) projects = projects.filter(p=>isProjectMember(p.id));
   const completedStatus = state.statuses.find(s=>s.name==='Завершён');
   if(activeConstrStatusFilter !== 'all') projects = projects.filter(p=>p.status_id === activeConstrStatusFilter);
-  else if(completedStatus) projects = projects.filter(p=>p.status_id !== completedStatus.id);
+  else if(completedStatus && !studioPrefs.objectCompleted) projects = projects.filter(p=>p.status_id !== completedStatus.id);
   if(constrSearchQuery.trim()){
     const q = constrSearchQuery.trim().toLowerCase();
     projects = projects.filter(p=>(p.name||'').toLowerCase().includes(q) || (p.address||'').toLowerCase().includes(q));
@@ -7804,7 +8041,7 @@ function renderConstruction(){
       <div class="obj-head"><div><div class="obj-title">${escapeHtml(p.name)}</div><div class="obj-sub">${escapeHtml(p.address||'')}</div></div><div style="display:flex; align-items:center; gap:6px;">${st ? `<span class="status-chip" data-status="${escapeHtml(st.name)}">${escapeHtml(st.name)}</span>` : ''}<div class="obj-chevron">›</div></div></div>
       <div class="obj-bar" style="margin-bottom:4px;"><i style="width:${pct}%; background:${pct>90?'var(--red)':pct>70?'var(--gold)':'var(--blue)'};"></i></div>
       <div class="obj-bar-lbl"><span>Выплачено ${pct}% от полученного</span><span style="color:${isOverspent?'var(--red)':''}">Деньги: ${fmtMoney(cashRemaining)}${isOverspent ? ' · Перерасход: '+fmtMoney(cashOverspend) : ''}</span></div>
-      <div style="margin-top:12px;">
+      <div class="studio-object-costs" style="margin-top:12px;">
         <div class="fee-row" style="padding:5px 0;"><div class="fl">💰 Приход от заказчика</div><div class="fv" style="color:var(--green);">${fmtMoney(received)}</div></div>
         <div class="fee-row" style="padding:5px 0;"><div class="fl">📦 Накладные на материалы</div><div class="fv">${fmtMoney(matTotal)}</div></div>
         <div class="fee-row" style="padding:5px 0;"><div class="fl">🔨 Накладные на работы</div><div class="fv">${fmtMoney(workTotal)}</div></div>
@@ -7832,7 +8069,7 @@ function openObjectView(id){
   const activeView=document.querySelector('.view.active');
   if(activeView?.id==='view-construction') constructionReturnScrollY=window.scrollY||0;
   currentObjectId = id;
-  activeObjTab = 'materials';
+  activeObjTab = studioPrefs.objectTab;
   const p = state.projects.find(x=>x.id===id);
   if(!p) return;
 
@@ -7905,7 +8142,7 @@ function renderObjectSummary(p){
 function constructionCompanyFeePlanHtml(p,fin=null){
   const f=fin||getConstructionFinancials(p),rate=f.companyMarkupRate;
   const rateText=rate===null?'Ставка не указана':constructionAmount(rate)+'% сверх расходов';
-  const legacyNote=rate!==null&&rate!==15?'<p class="note">Сохранена ставка этого объекта '+constructionAmount(rate)+'%. Для новых объектов применяется 15%.</p>':'';
+  const legacyNote=rate!==null&&rate!==studioPrefs.objectMarkup?'<p class="note">Сохранена ставка этого объекта '+constructionAmount(rate)+'%. Для новых объектов применяется '+constructionAmount(studioPrefs.objectMarkup)+'%.</p>':'';
   return '<div class="card construction-company-fee-plan"><strong>Открытая наценка ARHITTEK</strong>'+
     '<p class="note">'+rateText+'. Расчёт по документам объекта; аванс сам по себе наценку не создаёт.</p>'+
     '<div class="fee-row"><div class="fl">Расходы по документам</div><div class="fv">'+constructionMoney(f.companyMarkupBase)+'</div></div>'+
@@ -11041,7 +11278,11 @@ document.getElementById('addProjectFab').addEventListener('click', ()=>{
       const nm = (c.name||'').toLowerCase();
       return nm.includes('строительств') || nm.includes('ремонт') || nm.includes('монтаж');
     });
-    if(constrCat) document.getElementById('pf-category').value = constrCat.id;
+    if(constrCat){
+      const field = document.getElementById('pf-category');
+      field.value = constrCat.id;
+      field.dispatchEvent(new Event('change',{bubbles:true}));
+    }
   }
 });
 
@@ -11177,6 +11418,7 @@ document.getElementById('kpExportXlsx').addEventListener('click', exportKpToXlsx
 document.getElementById('openCompanyBtn').addEventListener('click', openCompanyView);
 document.getElementById('openFamilyTreeBtn').addEventListener('click', openFamilyTree);
 document.getElementById('companyBack').addEventListener('click', ()=>{
+  if(studioCompanyReturn && isOwner()){studioCompanyReturn=false;document.getElementById('settingsBtn').click();return;}
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
   document.getElementById('view-more').classList.add('active');
@@ -11187,6 +11429,7 @@ document.getElementById('companySaveBtn').addEventListener('click', saveCompanyI
   document.getElementById('companyExportBtn').addEventListener('click', exportCompanyInfo);
 
   document.getElementById('settingsBtn').addEventListener('click', ()=>{
+    if(!isOwner())return;
     document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
     document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
     document.getElementById('view-settings').classList.add('active');
@@ -11466,13 +11709,7 @@ function renderCardsList(){
   let filtered = cardsData.filter(card => {
     const label = normalize(catalogListTitle(card));
     return terms.every(term => label.includes(term));
-  }).sort((a,b) => {
-    const left = catalogProjectNumber(a).match(/^\d+$/)?.[0] || '';
-    const right = catalogProjectNumber(b).match(/^\d+$/)?.[0] || '';
-    return (Number(right.slice(-2)) - Number(left.slice(-2)))
-      || (Number(right.slice(0,-2)) - Number(left.slice(0,-2)))
-      || String(a.id).localeCompare(String(b.id));
-  });
+  }).sort(CatalogFloors.compareCards(studioPrefs.catalogOrder));
   if(currentCardFloorFilter !== 'all'){
     const floorCount = Number(currentCardFloorFilter);
     filtered = filtered.filter(card => floorCount === 3 ? Number(card.floors) >= 3 : Number(card.floors) === floorCount);
@@ -11496,7 +11733,7 @@ function renderCardsList(){
   }
 
   const stats = document.getElementById('cards-stats');
-  if (stats) stats.hidden = terms.length > 0;
+  if (stats) stats.hidden = !studioPrefs.catalogStats || terms.length > 0;
   const count = document.getElementById('cards-search-count');
   if (count) count.textContent = terms.length ? 'Найдено проектов: ' + filtered.length : '';
 
@@ -12385,6 +12622,7 @@ function createShareLink(){
   document.getElementById('sl-result').style.display = 'none';
   document.getElementById('sl-filter-row').style.display = '';
   document.getElementById('sl-single-note').style.display = 'none';
+  document.getElementById('sl-expires').value = studioPrefs.shareDays;
   document.getElementById('shareLinkOverlay').classList.add('active');
 }
 
@@ -12398,6 +12636,7 @@ function createShareLinkForProject(cardId, cardTitle){
   document.getElementById('sl-result').style.display = 'none';
   document.getElementById('sl-filter-row').style.display = 'none';
   document.getElementById('sl-single-note').style.display = '';
+  document.getElementById('sl-expires').value = studioPrefs.shareDays;
   document.getElementById('shareLinkOverlay').classList.add('active');
 }
 
@@ -13077,7 +13316,7 @@ function checkOverdueNotifications(){
   const lastNotif = localStorage.getItem(lastNotifKey);
   if(lastNotif === today) return; // уже отправляли сегодня
 
-  if(overdueStages.length || overdueProjects.length){
+  if(studioPrefs.overdueAlerts && (overdueStages.length || overdueProjects.length)){
     let body = '';
     if(overdueProjects.length) body += `Просрочено проектов: ${overdueProjects.length}. `;
     if(overdueStages.length) body += `Просроченных этапов: ${overdueStages.length}.`;
@@ -13090,7 +13329,7 @@ function checkOverdueNotifications(){
   const rentNotifKey = 'arhittek_last_rent_notif';
   const lastRentDay = now.getDate();
   const lastDayOfMonth = new Date(now.getFullYear(), now.getMonth()+1, 0).getDate();
-  if(lastRentDay === lastDayOfMonth && localStorage.getItem(rentNotifKey) !== today){
+  if(studioPrefs.rentAlerts && lastRentDay === lastDayOfMonth && localStorage.getItem(rentNotifKey) !== today){
     const monthPrefix = today.slice(0,7); // YYYY-MM
     const hasRentThisMonth = (state.companyIncome||[]).some(i =>
       i.category === 'Аренда помещений' && !i.deleted_at && (i.income_date||'').slice(0,7) === monthPrefix

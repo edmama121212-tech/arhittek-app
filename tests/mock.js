@@ -25,6 +25,17 @@ function captureMockSalary(row,deleted=false){
 function query(table){let op='select',val,filters=[],single=false,limit=Infinity,offset=0,orders=[],countRequested=false;
 const q={select(columns,options){countRequested=options?.count==='exact';return q},insert(v){op='insert';val=clone(v);return q},upsert(v){return q.insert(v)},update(v){op='update';val=clone(v);return q},delete(){op='delete';return q},eq(k,v){filters.push(r=>r[k]===v);return q},is(k,v){filters.push(r=>v===null?r[k]==null:r[k]===v);return q},not(k){filters.push(r=>r[k]!=null);return q},in(k,v){filters.push(r=>v.includes(r[k]));return q},order(k,options){orders.push([k,options?.ascending!==false]);return q},limit(n){limit=n;return q},range(from,to){offset=from;limit=to-from+1;return q},single(){single=true;return q},maybeSingle(){single=true;return q},then(resolve,reject){return Promise.resolve().then(()=>{if(op==='select')__reads.push({table,offset,limit,countRequested});if(__fail?.table===table&&(!__fail.op||__fail.op===op)&&(__fail.offset===undefined||__fail.offset===offset))return {data:null,error:__fail.error||{message:'Simulated database failure'}};const rows=__db[table]||=[];let matches=rows.filter(r=>filters.every(f=>f(r)));if(op!=='select')__writes.push({table,op,val});if(op==='insert'){matches=(Array.isArray(val)?val:[val]).map(v=>({id:crypto.randomUUID(),created_at:new Date().toISOString(),...v}));rows.push(...matches)}if(op==='update')matches.forEach(r=>{if(table==='employees'&&!payrollRoster.has(r.id))captureMockSalary(r);Object.assign(r,val);if(table==='employees')captureMockSalary(r)});if(op==='delete'){if(table==='employees')matches.forEach(r=>captureMockSalary(r,true));__db[table]=rows.filter(r=>!matches.includes(r));}if(orders.length)matches.sort((a,b)=>{for(const [k,asc] of orders){if(a[k]===b[k])continue;return (a[k]>b[k]?1:-1)*(asc?1:-1)}return 0});const count=matches.length;matches=matches.slice(offset,offset+Math.min(limit,op==='select'?__rowLimit:Infinity));return {data:clone(single?matches[0]||null:matches),error:null,count:countRequested?count:null}}).then(resolve,reject)}};return q;}
 const client={from:query,rpc:async(n,a={})=>{
+ if(n==='get_studio_preferences'||n==='save_studio_preference'||n==='get_catalog_display_preferences'){
+  if(__fail?.rpc===n)return {data:null,error:{message:'Settings unavailable'}};
+  let shared=JSON.parse(localStorage.getItem('mock_studio_preferences')||'{"revision":0,"prefs":{}}');
+  if(n==='get_catalog_display_preferences')return {data:clone(shared.prefs),error:null};
+  if(n==='save_studio_preference'){
+    if(window.session?.employeeId!=='admin')return {data:null,error:{code:'42501'}};
+    shared.prefs[a.p_key]=a.p_value;shared.revision++;
+    localStorage.setItem('mock_studio_preferences',JSON.stringify(shared));
+  }
+  return {data:clone(shared),error:null};
+ }
  if(n==='get_public_catalog'){
    const link=(__db.share_links||[]).find(row=>row.token===a.p_token&&!row.deleted_at&&(!row.expires_at||new Date(row.expires_at).getTime()>Date.now()));
    if(!link)return {data:null,error:null};

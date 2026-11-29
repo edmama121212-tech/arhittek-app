@@ -109,7 +109,11 @@ function renderProjects(){
   }
 
   renderNextProjectNumbers();
-  list = list.slice().sort(compareProjectNumbers);
+  list = list.slice().sort((a,b)=>{
+    if(studioPrefs.projectOrder === 'name') return String(a.name||'').localeCompare(b.name||'','ru',{numeric:true}) || compareProjectNumbers(a,b);
+    if(studioPrefs.projectOrder === 'deadline') return (a.end_date||'9999').localeCompare(b.end_date||'9999') || compareProjectNumbers(a,b);
+    return compareProjectNumbers(a,b);
+  });
 
   const card = document.getElementById('projectsCard');
   if(!list.length){
@@ -137,11 +141,11 @@ function renderProjectRow(p){
 
     let metaParts = [];
     if(cat) metaParts.push(escapeHtml(cat.name));
-    if(p.client_name) metaParts.push('👤 '+escapeHtml(p.client_name));
-    if(emp) metaParts.push(escapeHtml(emp.name));
+    if(studioPrefs.projectClient && p.client_name) metaParts.push('👤 '+escapeHtml(p.client_name));
+    if(studioPrefs.projectTeam && emp) metaParts.push(escapeHtml(emp.name));
     const coEmp = findEmployee(p.co_employee_id);
-    if(coEmp) metaParts.push('+ '+escapeHtml(coEmp.name));
-    if(p.address) metaParts.push(escapeHtml(p.address));
+    if(studioPrefs.projectTeam && coEmp) metaParts.push('+ '+escapeHtml(coEmp.name));
+    if(studioPrefs.projectAddress && p.address) metaParts.push(escapeHtml(p.address));
 
     let statusChips = '';
     if(st){
@@ -159,7 +163,7 @@ function renderProjectRow(p){
     }
 
     const balance = Number(p.balance) || 0;
-    const showFinance = !session || session.isAdmin;
+    const showFinance = studioPrefs.projectMoney && (!session || session.isAdmin);
 
     const donePrefix = isDone ? '✓ ' : (frozen ? '❄ ' : '');
 

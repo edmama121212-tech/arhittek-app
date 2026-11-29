@@ -84,6 +84,7 @@ function actorFixture() {
           visual = 'Видим целевой раздел роли. Управление командой скрыто.';
         } else {
           await click('#settingsBtn');
+          await click('#studio-employees > summary');
           if(key==='legacy') {
             await roster.locator('.list-item').filter({hasText:'Учебный ветеран'}).getByRole('button').click();actions++;
             assert.equal(await $('#ef-role').inputValue(),'Прежняя должность');
@@ -175,7 +176,7 @@ function actorFixture() {
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
         const elapsed=performance.now()-start-screenshotMs;
         await shot('result');
-        rows.push([build,'UI-0301',key,actor,goal,(nonOwner?'':'Настройки → ')+(key==='legacy'||nonOwner?'':'Добавить сотрудника → ')+steps,result,Math.round(feedback),Math.round(elapsed),visual+' Страница без горизонтальной прокрутки.',actions+' действий. '+ux,'PASS']);
+        rows.push([build,'UI-0301',key,actor,goal,(nonOwner?'':'Настройки → Сотрудники → ')+(key==='legacy'||nonOwner?'':'Добавить сотрудника → ')+steps,result,Math.round(feedback),Math.round(elapsed),visual+' Страница без горизонтальной прокрутки.',actions+' действий. '+ux,'PASS']);
       } catch (error) {failures.push(key+': '+error.message.split('\n')[0]);console.error(key,error.message.split('\n')[0]);}
       finally {await ctx.close();}
     }

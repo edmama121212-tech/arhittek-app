@@ -191,7 +191,7 @@ function checkOverdueNotifications(){
   const lastNotif = localStorage.getItem(lastNotifKey);
   if(lastNotif === today) return; // уже отправляли сегодня
 
-  if(overdueStages.length || overdueProjects.length){
+  if(studioPrefs.overdueAlerts && (overdueStages.length || overdueProjects.length)){
     let body = '';
     if(overdueProjects.length) body += `Просрочено проектов: ${overdueProjects.length}. `;
     if(overdueStages.length) body += `Просроченных этапов: ${overdueStages.length}.`;
@@ -204,7 +204,7 @@ function checkOverdueNotifications(){
   const rentNotifKey = 'arhittek_last_rent_notif';
   const lastRentDay = now.getDate();
   const lastDayOfMonth = new Date(now.getFullYear(), now.getMonth()+1, 0).getDate();
-  if(lastRentDay === lastDayOfMonth && localStorage.getItem(rentNotifKey) !== today){
+  if(studioPrefs.rentAlerts && lastRentDay === lastDayOfMonth && localStorage.getItem(rentNotifKey) !== today){
     const monthPrefix = today.slice(0,7); // YYYY-MM
     const hasRentThisMonth = (state.companyIncome||[]).some(i =>
       i.category === 'Аренда помещений' && !i.deleted_at && (i.income_date||'').slice(0,7) === monthPrefix

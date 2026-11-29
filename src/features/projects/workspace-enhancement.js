@@ -156,13 +156,13 @@ window.refreshProjectWorkspace=refresh;
 function defaults(){
  if(editingProjectId)return;
  const cat=findCategory($('pf-category').value),name=(cat?.name||'').toLowerCase();
- if(isConstructionCategory(cat?.id)){$('pf-compensation-method').value='percent_price';$('pf-feepercent').value='15';}
+ if(isConstructionCategory(cat?.id)){$('pf-compensation-method').value='percent_price';$('pf-feepercent').value=String(studioPrefs.objectMarkup);}
  else if(name.includes('интерьер')){$('pf-compensation-method').value='m2';$('pf-feepercent').value='0';}
  else if(name.includes('архитект')||name.includes('ландшафт')){$('pf-compensation-method').value='percent_profit';$('pf-feepercent').value=cat?.fee_percent>0?cat.fee_percent:40;}
  $('pf-feebase').value=$('pf-compensation-method').value==='m2'?'m2':$('pf-compensation-method').value==='percent_profit'?'profit':'price';
  renderCompensationMethodUI();
 }
-const oldOpen=openProjectSheet;openProjectSheet=function(id){if(!id&&!canCreateProjectCard()){showToast('Создание проекта доступно ведущему дизайнеру, ведущему архитектору и Мансуру');return;}oldOpen(id);$('projectSheetTitle').textContent=id?'Карточка проекта':'Новый проект';coDetails.hidden=!$('pf-co-employee').value;addSecond.hidden=!coDetails.hidden;special.open=false;contactDetails.open=false;defaults();$('pf-rp-rate').value='400';$('pf-rp-area').value=$('pf-area').value;$('pf-employee-fee').value=$('pf-employee').value;$('pf-co-employee-fee').value=$('pf-co-employee').value;selectTab('overview');refresh();sheet.scrollTop=0;};
+const oldOpen=openProjectSheet;openProjectSheet=function(id){if(!id&&!canCreateProjectCard()){showToast('Создание проекта доступно ведущему дизайнеру, ведущему архитектору и Мансуру');return;}oldOpen(id);$('projectSheetTitle').textContent=id?'Карточка проекта':'Новый проект';coDetails.hidden=!$('pf-co-employee').value;addSecond.hidden=!coDetails.hidden;special.open=false;contactDetails.open=false;defaults();$('pf-rp-rate').value=String(studioPrefs.designRate);$('pf-rp-area').value=$('pf-area').value;$('pf-employee-fee').value=$('pf-employee').value;$('pf-co-employee-fee').value=$('pf-co-employee').value;selectTab(id ? studioPrefs.projectTab : 'overview');refresh();sheet.scrollTop=0;};
 const oldRole=applyRole;applyRole=function(){oldRole();refresh();};
 const oldRecalc=recalcLiveFeeSummary;recalcLiveFeeSummary=function(){oldRecalc();refresh();};
 const oldRenderRoles=renderProjectRolePayouts;renderProjectRolePayouts=function(id){oldRenderRoles(id);refresh();};
@@ -270,7 +270,7 @@ if(!payoutCancel){
 function resetRolePayoutEditor(){
  editingRolePayoutId=null;
  $('pf-rp-employee').value='';
- $('pf-rp-rate').value='400';
+ $('pf-rp-rate').value=String(studioPrefs.designRate);
  const p=state.projects.find(x=>x.id===editingProjectId);
  if(p)$('pf-rp-area').value=p.area||'';
  $('pf-rp-add-btn').textContent='Добавить сотрудника';
@@ -319,7 +319,7 @@ addProjectRolePayout=async function(){
   editingRolePayoutId=null;
   payoutCancel.style.display='none';
   await loadAll();
-  if(editingProjectId===projectId){renderProjectRolePayouts(projectId);$('pf-rp-rate').value='400';$('pf-rp-area').value=p.area;$('pf-rp-employee').value='';$('pf-rp-add-btn').textContent='Добавить сотрудника';refresh();}
+  if(editingProjectId===projectId){renderProjectRolePayouts(projectId);$('pf-rp-rate').value=String(studioPrefs.designRate);$('pf-rp-area').value=p.area;$('pf-rp-employee').value='';$('pf-rp-add-btn').textContent='Добавить сотрудника';refresh();}
   showToast(wasEditing?'Начисление изменено':'В расчёт добавлено '+fmtMoney(amount)+'. В табель — после завершения проекта.');
  }catch(e){console.error(e);showToast('Не удалось завершить сохранение. Обновите расчёт перед повторной попыткой.');}
  finally{adding=false;$('pf-rp-add-btn').disabled=false;}
