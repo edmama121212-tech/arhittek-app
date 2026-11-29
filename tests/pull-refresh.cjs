@@ -127,12 +127,13 @@ const root = path.resolve(process.env.TEST_APP_ROOT || path.join(__dirname, '..'
       window.renderAll = __ptrRender; return [ARHITTEKRefresh.state, __ptrPasses];
     }), ['success', 2]);
   });
-  await check('The current month and all three finance totals survive a refresh without writes', async () => {
+  await check('The reporting period, company balance and monthly totals survive a refresh without writes', async () => {
     await page.locator('#nav-finance').click();
     const finance=page.locator('#financeWorkspace');
-    const period=finance.locator('.fw-overview-title p');
+    const period=finance.locator('.fw-overview-title > p');
+    const balance=finance.locator('.fw-overview-title .fw-company-balance strong');
     const amounts=finance.locator('.fw-overview-grid article strong');
-    const month=await period.innerText(), values=await amounts.allTextContents();
+    const month=await period.innerText(),cash=await balance.innerText(),values=await amounts.allTextContents();
     assert.ok(month.trim());
     assert.equal(values.length,3);
     await page.evaluate(() => {
@@ -143,6 +144,7 @@ const root = path.resolve(process.env.TEST_APP_ROOT || path.join(__dirname, '..'
     assert.deepEqual(await page.evaluate(() => [document.querySelector('.view.active').id, __writes.length,
       performance.getEntriesByType('navigation').length === __ptrBeforeNav]), ['view-finance', 0, true]);
     assert.equal(await period.innerText(),month);
+    assert.equal(await balance.innerText(),cash);
     assert.deepEqual(await amounts.allTextContents(),values);
   });
   await check('A previously focused navigation button does not disable the next pull', async () => {

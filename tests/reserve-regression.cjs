@@ -384,9 +384,11 @@ const root = path.resolve(__dirname, '..');
   for (const width of [390, 360]) {
     await page.setViewportSize({width, height: 900});
     await check('Current finance summary fits '+width+'px',()=>{
-      const grid=document.querySelector('#financeWorkspace .fw-overview-grid');
-      const cards=[...grid.querySelectorAll('article')];
-      return cards.length===3&&[grid,...cards].every(el=>{
+      const workspace=document.getElementById('financeWorkspace');
+      const grid=workspace.querySelector('.fw-overview-grid');
+      const metrics=[...grid.querySelectorAll('article[data-metric]')];
+      const headerBalance=workspace.querySelector('.fw-overview-title .fw-company-balance strong');
+      return headerBalance&&metrics.length===3&&[headerBalance,grid,...metrics].every(el=>{
         const rect=el.getBoundingClientRect();
         return rect.width>0&&rect.left>=0&&rect.right<=innerWidth+1&&el.scrollWidth<=el.clientWidth+1;
       })&&document.documentElement.scrollWidth<=innerWidth+1;

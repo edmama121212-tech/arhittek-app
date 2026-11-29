@@ -180,7 +180,8 @@ function financeHome(root, retainHeadingFocus){
  const day=verified&&workspace?workspace.as_of:ARHITTEKCash.day();
  const totals=verified?monthActuals(state,workspace||{as_of:day},getFinancialProjects()):null;
  const cash=verified&&journal.active?companyCash(workspace):null;
- const card=(label,value,detail,extra='')=>'<article><span>'+esc(label)+'</span><strong>'+((value==null)?'—':homeMoney.format(value))+'</strong><small>'+esc(detail)+'</small>'+extra+'</article>';
+ const amount=value=>value==null?'—':homeMoney.format(value);
+ const card=(metric,label,detail,extra='')=>'<article data-metric="'+metric+'"><span>'+esc(label)+'</span><strong>'+amount(totals?.[metric])+'</strong><small>'+esc(detail)+'</small>'+extra+'</article>';
  const period=reportDate.formatRange(new Date(firstOfMonth(day)+'T00:00:00Z'),new Date(day+'T00:00:00Z'));
  let status='';
  if(!verified){
@@ -193,10 +194,13 @@ function financeHome(root, retainHeadingFocus){
   status='Уточните фактический остаток в настройках денег.';
  }
  const retry=!!(state.financialDataError||state.financialDataReady&&!verified||verified&&journal.active&&cash===null);
- const html='<div class="fw-overview-title"><h1>Финансы</h1><p>'+esc(period)+'</p></div>'+
-  '<div class="studio-money-grid fw-overview-grid">'+card('Заработали чистыми за месяц',totals?.net,'Доходы компании за вычетом расходов')+
-  card('Расходы за месяц',totals?.expense,'Проектирование и общие расходы',expenseBreakdown(totals,root.querySelector('.fw-company-expenses')?.open))+
-  card('Остаток баланса компании',cash!=null&&cash>=0?cash:null,'Без денег заказчиков на ремонт')+'</div>'+
+ const html='<div class="fw-overview-title"><h1>Финансы</h1>'+
+  '<div class="fw-company-balance" title="Без денег заказчиков на ремонт"><span>Баланс компании</span><strong>'+amount(cash!=null&&cash>=0?cash:null)+'</strong></div>'+
+  '<p>'+esc(period)+'</p></div>'+
+  '<div class="studio-money-grid fw-overview-grid">'+
+  card('net','Чистый доход','Выручка за вычетом расходов')+
+  card('expense','Расходы','Проектирование и общие расходы',expenseBreakdown(totals,root.querySelector('.fw-company-expenses')?.open))+
+  card('revenue','Выручка','Поступления за месяц до вычета расходов')+'</div>'+
   incomeByDirection(totals)+
   (status?'<p class="fw-home-status" role="status">'+esc(status)+(retry?' '+btn('Обновить','refresh'):'')+'</p>':'')+
   (pending()?'<div class="fw-warning">Проверьте результат последней операции. '+btn('Проверить','retry')+'</div>':'');
@@ -711,16 +715,23 @@ style.textContent += `
 #financeWorkspace .fw-direction-income thead th{font-size:.85rem;color:var(--text-dim)}
 #financeWorkspace .fw-direction-income th:last-child,#financeWorkspace .fw-direction-income td{text-align:right;padding-left:8px;width:43%;font-variant-numeric:tabular-nums}
 #financeWorkspace .fw-direction-income tbody tr:last-child > *{border-bottom:0}
-#financeWorkspace .fw-overview-title{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:6px 0 22px}
-#financeWorkspace .fw-overview-title h1{margin:0;font-size:clamp(1.55rem,3vw,2.1rem);color:var(--text)}
-#financeWorkspace .fw-overview-title p{margin:0;color:var(--text-dim);font-size:.92rem}
+#financeWorkspace .fw-overview-title{display:grid;grid-template-columns:1fr auto 1fr;grid-template-areas:"heading balance period";align-items:center;gap:12px;margin:6px 0 22px}
+#financeWorkspace .fw-company-balance{grid-area:balance;display:grid;justify-items:center;gap:2px;min-width:0}
+#financeWorkspace .fw-company-balance span{font-size:.85rem;color:var(--text-dim)}
+#financeWorkspace .fw-company-balance strong{color:var(--text);font-size:clamp(1.5rem,3vw,2rem);line-height:1.15;letter-spacing:-.03em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#financeWorkspace .fw-overview-title h1{grid-area:heading;margin:0;font-size:clamp(1.55rem,3vw,2.1rem);color:var(--text)}
+#financeWorkspace .fw-overview-title p{grid-area:period;text-align:right;margin:0;color:var(--text-dim);font-size:.92rem}
 #financeWorkspace .fw-overview-title p::first-letter{text-transform:uppercase}
-#financeWorkspace .fw-overview-grid{max-width:none;margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#financeWorkspace .fw-overview-grid{max-width:none;margin:0;display:grid;align-items:start;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 #financeWorkspace .fw-overview-grid article{aspect-ratio:auto;min-width:0;min-height:148px;justify-content:flex-start;gap:10px;padding:clamp(16px,2.5vw,26px);border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--text);font:inherit}
 #financeWorkspace .fw-overview-grid span{font-size:1rem;font-weight:600;line-height:1.35}
 #financeWorkspace .fw-overview-grid strong{font-variant-numeric:tabular-nums;font-size:clamp(1.45rem,3vw,2.45rem);letter-spacing:-.03em;line-height:1.15;overflow-wrap:anywhere}
 #financeWorkspace .fw-overview-grid small,.fw-home-status{color:var(--text-dim);font-size:.85rem;line-height:1.45}
 #financeWorkspace .fw-overview-grid article:first-child{border-color:var(--blue);background:var(--blue-soft);color:var(--text)}
+@media(max-width:600px){
+ #financeWorkspace .fw-overview-title{grid-template-columns:1fr auto;grid-template-areas:"heading period" "balance balance";gap:14px 8px}
+ #financeWorkspace .fw-company-balance{justify-items:start}
+}
 @media(max-width:780px){#financeWorkspace .fw-overview-grid{grid-template-columns:1fr}#financeWorkspace .fw-overview-grid article{min-height:0;gap:6px}#financeWorkspace .fw-overview-grid strong{font-size:1.8rem}}
 #financeWorkspace details>summary{cursor:pointer;min-height:44px;align-content:center}
 #financeWorkspace .fw-search{display:grid;gap:6px;margin:12px 0 18px;font-size:14px;font-weight:600}

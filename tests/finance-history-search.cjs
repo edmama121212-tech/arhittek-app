@@ -40,7 +40,7 @@ const cases = [
   ['FHS-08','Уточнить закупки по виду затрат','материалы',[7,2]],
   ['FHS-09','Исключить служебную подпись у каждой карточки из найденных операций','Отменить с причиной',[]],
   ['FHS-10','Найти первичную сверку в следующей странице журнала','Первичная сверка',[1]],
-  ['FHS-11','Вернуться из отфильтрованной истории к сейфу и заново открыть полный журнал','Доставка образцов',[9]],
+  ['FHS-11','Вернуться из отфильтрованной истории к балансу компании и заново открыть полный журнал','Доставка образцов',[9]],
   ['FHS-12','Отличить размер аванса от остатка резерва при поиске без знака рубля','12 500,50',[3]]
 ];
 function fixture({current,archive,balance}) {
@@ -91,9 +91,9 @@ function fixture({current,archive,balance}) {
           await fw.getByRole('button',{name:'История операций'}).click();
         };
         await p.locator('.bottom-nav').getByRole('button',{name:/^Финансы/}).click();
-        const safeCard=fw.locator('.studio-money-grid article').last();
-        const safe=await safeCard.innerText();
-        assert.match(safe,/Остаток баланса компании/);
+        const companyBalance=fw.locator('.fw-overview-title .fw-company-balance strong');
+        const formattedBalance=new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',minimumFractionDigits:0,maximumFractionDigits:2}).format(balance);
+        assert.equal(await companyBalance.innerText(),formattedBalance);
         const beforeWrites=await p.evaluate(()=>__writes.length);
         await goHistory();
         const input=fw.getByRole('searchbox',{name:'Поиск по загруженным операциям'});
@@ -130,7 +130,7 @@ function fixture({current,archive,balance}) {
           assert.equal(await fw.locator('[data-fw-operation]:visible [data-journal="reverse"]').count(),0);
         }
         await fw.getByRole('button',{name:'Финансы',exact:true}).click();
-        assert.equal(await safeCard.innerText(),safe);
+        assert.equal(await companyBalance.innerText(),formattedBalance);
         if(id==='FHS-11'){
           await goHistory();
           assert.equal(await input.inputValue(),'');

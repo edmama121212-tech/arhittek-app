@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-module.exports = async function run({page,fw,command,snap,day,wallet,uuid,shift,build,browser,expectedTile,twoFrames,errors}){
+module.exports = async function run({page,fw,command,snap,day,wallet,uuid,shift,build,browser,readMetric,twoFrames,errors}){
   const month = day.slice(0,7)+'-01';
   const next = shift(month,0,1), later = shift(month,0,2);
   const cases = [
@@ -39,7 +39,7 @@ module.exports = async function run({page,fw,command,snap,day,wallet,uuid,shift,
     if(mode==='prepaid')await command('pay',{key:'rule:'+id+':'+next.slice(0,7),amount:375,wallet_id:wallet,date:day,reason:'Аванс за следующий месяц'},uuid(602));
     if(mode==='partial')await command('pay',{key:'rule:'+id+':'+month.slice(0,7),amount:375,wallet_id:wallet,date:day,reason:'Тестовая частичная оплата'},uuid(601));
     await page.evaluate(()=>loadAll());
-    const before=await snap(),cash=await expectedTile('Остаток баланса компании'),income=await expectedTile('Заработали чистыми за месяц');
+    const before=await snap(),cash=await readMetric('balance'),income=await readMetric('net');
     await more('Регулярные платежи');
     const started=performance.now(), dialog=page.getByRole('dialog');
     let openMs,finishMs,steps,observation,ux;
@@ -117,7 +117,7 @@ module.exports = async function run({page,fw,command,snap,day,wallet,uuid,shift,
     assert.ok(await card.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
     if(out)await card.screenshot({path:path.join(out,'calendar-'+(i+1)+'.png')});
     await home();
-    assert.equal(await expectedTile('Остаток баланса компании'),cash);assert.equal(await expectedTile('Заработали чистыми за месяц'),income);
+    assert.equal(await readMetric('balance'),cash);assert.equal(await readMetric('net'),income);
     observation='В календаре одна строка за '+effective.slice(0,7)+', '+expected+' ₽, дата '+due.due_date+'. Остаток первого месяца '+(mode==='partial'?625:1000)+' ₽; соседние платежи сохранены; сейф '+cash+' ₽; ожидаем в этом месяце '+income+' ₽.';
     csv.push(['UI-0314',build,task,steps,observation,openMs,finishMs,ux,'Chromium '+browser.version()+' 390×844; PGlite']);
     console.log('PASS',task,openMs,finishMs);

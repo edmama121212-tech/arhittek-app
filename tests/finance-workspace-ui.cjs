@@ -71,7 +71,8 @@ try{
    return calls;
   }finally{ARHITTEKBudget.calculate=calculate;}
  }),0);
- const homeLabels=['Заработали чистыми за месяц','Расходы за месяц','Остаток баланса компании'];
+ const homeLabels=['Чистый доход','Расходы','Выручка'];
+ const homeCash=page.locator('#financeWorkspace .fw-overview-title .fw-company-balance strong');
  eq(await page.locator('.studio-money-grid article span').allTextContents(),homeLabels);
  eq(await page.locator('#financeWorkspace button').count(),0);
  await page.locator('#settingsBtn').click();
@@ -97,7 +98,7 @@ try{
      wallets:[{...j.workspace.wallets.find(w=>w.is_default),balance:787800}]}};
    ARHITTEKFinanceWorkspace.render();
  });
- eq((await page.locator('.studio-money-grid article strong').last().innerText()).replace(/[^0-9]/g,''),'315800');
+ eq((await homeCash.innerText()).replace(/[^0-9]/g,''),'315800');
  await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('balance'));
  const countModal=page.locator('#financeWorkspaceModal');
  eq((await countModal.locator('.fw-row strong').innerText()).split(',')[0].replace(/[^0-9]/g,''),'315800');
@@ -116,8 +117,8 @@ try{
    ARHITTEKFinanceWorkspace.render();
   },{journal:priorJournal,cash,reserve});
   const view=page.locator('#financeWorkspace');
-  eq(await view.locator('article span').allTextContents(),homeLabels);
-  eq((await view.locator('article strong').last().innerText()).replace(/[\s₽]/g,''),cash<0?'—':String(cash));
+  eq(await view.locator('.fw-overview-grid article > span').allTextContents(),homeLabels);
+  eq((await homeCash.innerText()).replace(/[\s₽]/g,''),cash<0?'—':String(cash));
   eq(/сейф|резерв|ожидаем/i.test(await view.innerText()),false);
  }
  await page.evaluate(journal=>{state.financialJournal=journal;ARHITTEKFinanceWorkspace.openTools('more');},priorJournal);

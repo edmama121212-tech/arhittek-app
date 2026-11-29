@@ -7,7 +7,7 @@ const cents = value => Math.round(Number(value)*100);
 const compact = text => text.replace(/\s+/gu,' ').trim();
 const migration = '20261120020000_finance_spending_limits.sql';
 
-module.exports = async function cashFloor({page,fw,db,command,snap,day,wallet,uuid,build,browser,expectedTile,twoFrames,errors}){
+module.exports = async function cashFloor({page,fw,db,command,snap,day,wallet,uuid,build,browser,readMetric,twoFrames,errors}){
   const secondary=uuid(803), held=uuid(804), ordinary=uuid(805), incoming=uuid(806);
   const planned = (label, direction, amount) => ({label,direction,amount,due_date:day,certainty:'confirmed',funding:'reserve',reason:'Подготовка учебного календаря'});
   await command('wallet',{name:'Отдельная касса',kind:'cash',reason:'Вторая учебная касса'},secondary);
@@ -112,7 +112,7 @@ module.exports = async function cashFloor({page,fw,db,command,snap,day,wallet,uu
     if(c.error&&!c.keep)await sheet.getByRole('button',{name:'Закрыть'}).click();
     if(!c.keep){
       await fw.getByRole('button',{name:'Финансы',exact:true}).click();
-      assert.equal(cents(await expectedTile('Остаток баланса компании')),cents(after.workspace.cash));await goCalendar();
+      assert.equal(cents(await readMetric('balance')),cents(after.workspace.cash));await goCalendar();
     }
     const when='До действия: в сейфе '+walletAmount(before,wallet)/100+' ₽; свободно '+before.workspace.reserve+' ₽; остаток плана '+availableAmount(before,id)/100+' ₽.';
     const steps=when+' '+(c.retry?'В оставшейся открытой форме':('Финансы → Ещё → Платёжный календарь → '+item.label+' → оплата'))+' → '+c.amount+' ₽ → '+(c.where==='second'?'Отдельная касса':'Сейф')+' → '+(c.cancel?'Закрыть':'Подтвердить');

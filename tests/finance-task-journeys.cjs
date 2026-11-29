@@ -50,7 +50,8 @@ const journalFixture = () => {
       try{
         await p.goto('https://app.test/',{waitUntil:'domcontentloaded',timeout:30000});await p.waitForFunction(()=>typeof hasVerifiedAccess==='function'&&hasVerifiedAccess()&&state.financialDataReady&&!loadAllInFlight);
         await p.locator('.bottom-nav').getByRole('button',{name:/^Финансы/}).click();
-        await fw.getByText('Остаток баланса компании',{exact:true}).waitFor();if(type==='record-income')await shot('00-safe');
+        const companyBalance=fw.locator('.fw-overview-title .fw-company-balance strong');
+        await companyBalance.waitFor();if(type==='record-income')await shot('00-safe');
         await p.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('more'));steps=1;
         await fw.getByRole('heading',{name:'Операции и планы',exact:true}).waitFor();
         await checkFocus('Операции и планы');
@@ -124,7 +125,7 @@ const journalFixture = () => {
         goalMs=Date.now()-goalStarted;
         if(!['report','refresh'].includes(type)&&!type.startsWith('record-'))await button(fw,'Операции и планы').click();
         await button(fw,'Финансы').click();
-        await checkFocus('Финансы');assert.ok(await fw.getByText('Остаток баланса компании',{exact:true}).isVisible());
+        await checkFocus('Финансы');assert.ok(await companyBalance.isVisible());
         assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
         results.push({task,stepsFromFinanceHome:steps,goalAndChecksMs:goalMs,elapsedMs:Date.now()-start,focusIssues,pass:!focusIssues.length});
       }catch(e){console.error(task,e.message.slice(0,190));results.push({task,stepsFromFinanceHome:steps,pass:false,focusIssues,error:e.message.slice(0,550)})}finally{await p.close()}

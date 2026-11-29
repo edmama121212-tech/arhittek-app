@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-module.exports = async function run({page,fw,db,command,snap,day,wallet,uuid,shift,build,browser,expectedTile,twoFrames,errors}){
+module.exports = async function run({page,fw,db,command,snap,day,wallet,uuid,shift,build,browser,readMetric,twoFrames,errors}){
   const out = process.env.HOME_QA_OUTPUT;
   if(out) fs.mkdirSync(out,{recursive:true});
   const csv=[['Элемент','Сборка SHA256 index/finance','Сценарий','Шаги','Фактический результат и связанные разделы','Открытие до двух кадров, мс','Завершение до двух кадров, мс','Визуальная проверка','Удобство','Стенд','Статус']];
@@ -57,8 +57,8 @@ module.exports = async function run({page,fw,db,command,snap,day,wallet,uuid,shi
       await page.setViewportSize(size);
       const opener=fw.getByRole('button',{name:buttonName,exact:true});
       const before=await snap(), sourcesBefore=await readSources();
-      const expected=await expectedTile('Заработали чистыми за месяц'),expenses=await expectedTile('Расходы за месяц');
-      const cash=await expectedTile('Остаток баланса компании');
+      const expected=await readMetric('net'),expenses=await readMetric('expense');
+      const cash=await readMetric('balance'),revenue=await readMetric('revenue');
       assert.equal(await fw.getByRole('button').count(),0);
       await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('more'));
       assert.ok(await fw.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
@@ -114,12 +114,13 @@ module.exports = async function run({page,fw,db,command,snap,day,wallet,uuid,shi
       const rows=sources[table].filter(x=>!sourcesBefore[table].some(prev=>prev.id===x.id));
       const delta=saved?cents(amount):0;
       await home();
-      assert.equal(cents(await expectedTile('Остаток баланса компании')),cents(cash)+delta);
+      assert.equal(cents(await readMetric('balance')),cents(cash)+delta);
       assert.equal(cents(after.workspace.cash),cents(before.workspace.cash)+delta);
-      assert.equal(cents(await expectedTile('Заработали чистыми за месяц')),cents(expected)+delta);
-      assert.equal(cents(await expectedTile('Расходы за месяц')),cents(expenses));
+      assert.equal(cents(await readMetric('net')),cents(expected)+delta);
+      assert.equal(cents(await readMetric('expense')),cents(expenses));
+      assert.equal(cents(await readMetric('revenue')),cents(revenue)+delta);
       assert.equal(rows.length,saved?1:0);
-      let outcome='Сейф '+cash+' → '+await expectedTile('Остаток баланса компании')+' ₽. Расходы месяца '+expenses+' → '+await expectedTile('Расходы за месяц')+' ₽. Ожидаемые поступления '+expected+' ₽.';
+      let outcome='Сейф '+cash+' → '+await readMetric('balance')+' ₽. Расходы месяца '+expenses+' → '+await readMetric('expense')+' ₽. Ожидаемые поступления '+expected+' ₽.';
       if(saved){
         assert.equal(cents(rows[0].amount),cents(amount));
         if(mode==='wallet'){

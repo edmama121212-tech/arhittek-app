@@ -90,14 +90,14 @@ const cases = [
     return page;
   };
   const page=await openPage(),fw=page.locator('#financeWorkspace');
-  const tile=p=>p.locator('.studio-money-grid article').last().locator('strong');
+  const companyBalance=p=>p.locator('#financeWorkspace .fw-overview-title .fw-company-balance strong');
   const btn=(el,name)=>el.getByRole('button',{name,exact:true});
   const frames=p=>p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(performance.now())))));
   const shot=async(page,id)=>{if(output)await page.screenshot({path:path.join(output,id+'.png')});};
   for(const [id,task,target,kind] of cases){
     const before=await snapshot(),start=cents(before.workspace.cash),n=calls.length;
-    assert.equal(cents(rubles(await tile(page).innerText())),start);
-    assert.equal(await fw.locator('.studio-money-grid article').last().locator('small').innerText(),'Без денег заказчиков на ремонт');
+    assert.equal(cents(rubles(await companyBalance(page).innerText())),start);
+    assert.equal(await fw.locator('.fw-overview-title .fw-company-balance span').innerText(),'Баланс компании');
     await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('accounts'));
     const opener=btn(fw,'Сверить сейф');
     await opener.evaluate(e=>e.addEventListener('click',()=>window.safeOpen=performance.now(),{once:true,capture:true}));
@@ -194,10 +194,10 @@ const cases = [
       if(signedReserve<0)assert.equal(cents(rubles(await deficit.innerText())),-signedReserve);
     }
     await btn(fw,'Финансы').click();
-    assert.equal(cents(rubles(await tile(page).innerText())),end);
+    assert.equal(cents(rubles(await companyBalance(page).innerText())),end);
     if(kind==='other'){
       const secondary=await openPage();
-      assert.equal(cents(rubles(await tile(secondary).innerText())),end);
+      assert.equal(cents(rubles(await companyBalance(secondary).innerText())),end);
       await secondary.close();
     }
     evidence.push({id,task,target,kind,start:start/100,end:end/100,delta:delta/100,reserve:(cents(before.workspace.reserve)+delta)/100,revisionBefore:before.revision,revisionAfter:after.revision,openMs,responseMs,doneMs,observation,geometry,confirmationBox,commands:formCalls.length});

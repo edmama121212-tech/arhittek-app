@@ -107,26 +107,33 @@ const twoFrames = page => page.evaluate(() => new Promise(resolve => requestAnim
       await fw.getByRole('button',{name:'Платёжный календарь'}).click();
     };
     const digitsOf = s => s.replace(/\s/g,'');
-    const expectedTile = async (label) => amountFrom(await fw.locator('.studio-money-grid article').filter({has:page.getByText(label,{exact:true})}).locator('strong').innerText());
+    const readMetric = async metric => {
+      const selector = metric === 'balance'
+        ? '.fw-overview-title .fw-company-balance strong'
+        : '.studio-money-grid article[data-metric="'+metric+'"] strong';
+      const value = await fw.locator(selector).innerText();
+      assert.match(value,/\d/,metric+' must have a confirmed amount');
+      return amountFrom(value);
+    };
     const csv = [['Элемент','Сборка SHA256 index/finance-workspace','Дата UTC','Браузер','Задача','Данные','Шаги','Результат и связи','Открытие до 2 кадров, мс','Завершение до 2 кадров, мс','Визуальная проверка','Удобство','Статус']];
     if(qa) fs.mkdirSync(qa,{recursive:true});
     await page.locator('.nav-btn[data-view="view-finance"]').click();
     if(cashFloor){
-      await require('./helpers/cash-floor-ui.cjs')({page,fw,db,command,snap,day,wallet,uuid,build,browser,expectedTile,twoFrames,errors});
+      await require('./helpers/cash-floor-ui.cjs')({page,fw,db,command,snap,day,wallet,uuid,build,browser,readMetric,twoFrames,errors});
       return;
     }
     if(homeActions){
-      await require('./helpers/home-money-actions.cjs')({page,fw,db,command,snap,day,wallet,uuid,shift,build,browser,expectedTile,twoFrames,errors});
+      await require('./helpers/home-money-actions.cjs')({page,fw,db,command,snap,day,wallet,uuid,shift,build,browser,readMetric,twoFrames,errors});
       return;
     }
     if(recurring){
-      await require('./helpers/recurring-replacement.cjs')({page,fw,command,snap,day,wallet,uuid,shift,build,browser,expectedTile,twoFrames,errors});
+      await require('./helpers/recurring-replacement.cjs')({page,fw,command,snap,day,wallet,uuid,shift,build,browser,readMetric,twoFrames,errors});
       return;
     }
     for (const [i,[task,label,direction,from,to]] of cases.entries()){
       const before = await snap(), id = idFor(i), original = before.workspace.items.find(x=>x.key===id);
       assert.equal(original.due_date,from);
-      const cash = await expectedTile('Остаток баланса компании'), expected = await expectedTile('Заработали чистыми за месяц');
+      const cash = await readMetric('balance'), expected = await readMetric('net');
       await calendar();
       const opener = fw.locator('[data-fw="reschedule"][data-id="'+id+'"]');
       const card = opener.locator('xpath=ancestor::article');
@@ -176,9 +183,9 @@ const twoFrames = page => page.evaluate(() => new Promise(resolve => requestAnim
       assert.ok(await opener.evaluate(e=>e===document.activeElement));
       if(qa) await card.screenshot({path:path.join(qa,'case-'+(i+1)+'-card.png')});
       await fw.getByRole('button',{name:'Финансы',exact:true}).click();
-      const homeAmount = await expectedTile('Заработали чистыми за месяц');
+      const homeAmount = await readMetric('net');
       assert.equal(homeAmount,expected,'Rescheduling a plan does not create profit');
-      assert.equal(await expectedTile('Остаток баланса компании'),cash);
+      assert.equal(await readMetric('balance'),cash);
       const steps = 'Финансы → Ещё → Платёжный календарь → '+label+' ('+original.remaining+' ₽) → Перенести срок → '+(to||'очистить дату')+' → '+(i===9?'Подтвердить без причины → исправить основание → Подтвердить':i===8?'ввести причину → Escape':'ввести причину → Подтвердить')+' → Финансы';
       const ux = 'В форме видны выбранная запись и остаток. После закрытия фокус на её кнопке.'+(i===9?' Причина запрошена, введённая дата сохранена.':'');
       csv.push(['FW-CALENDAR-RESCHEDULE',build,new Date().toISOString().slice(0,10),

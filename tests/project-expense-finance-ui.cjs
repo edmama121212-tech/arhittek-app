@@ -45,7 +45,7 @@ async function run(browser, scenario) {
     const ready=()=>page.waitForFunction(()=>typeof state!=='undefined'&&state.financialDataReady&&!loadAllInFlight);
     const checkFinance=async()=>{
       await page.locator('.nav-btn[data-view="view-finance"]').click();
-      const amount=page.locator('#financeWorkspace .studio-money-grid article').filter({hasText:'Расходы за месяц'}).locator('strong');
+      const amount=page.locator('#financeWorkspace .studio-money-grid article[data-metric=expense] strong');
       await amount.waitFor();
       assert.equal(Number((await amount.innerText()).replace(/[^\d,.-]/g,'').replace(',','.')),scenario.sum);
       const rows=await page.evaluate(()=>__db.ledger_entries?.filter(r=>!r.deleted_at&&r.type==='project_expense').length||0);

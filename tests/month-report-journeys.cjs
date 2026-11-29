@@ -82,18 +82,20 @@ async function run(browser, spec, index) {
     await page.waitForFunction(()=>typeof hasVerifiedAccess==='function'&&hasVerifiedAccess()&&state.financialDataReady&&!loadAllInFlight);
     await page.locator('#nav-finance').click();
     const workspace=page.locator('#financeWorkspace');
-    const homeExpenses=parseRubles(await workspace.locator('.studio-money-grid article').filter({hasText:'Расходы за месяц'}).locator('strong').innerText());
-    assert.equal(homeExpenses,spec.expected[1],spec.task);
     assert.equal(await workspace.getByRole('button').count(),0);
-    assert.equal(parseRubles(await workspace.locator('article strong').first().innerText()),spec.expected[2]);
     const expectedCash=spec.active===false?null:75000;
-    const period=(await workspace.locator('.fw-overview-title p').innerText()).replace(/\s+/gu,' ');
+    const balance=workspace.locator('.fw-overview-title .fw-company-balance strong');
+    assert.equal(parseRubles(await balance.innerText()),expectedCash,spec.task);
+    const period=(await workspace.locator('.fw-overview-title > p').innerText()).replace(/\s+/gu,' ');
     assert.equal(period,spec.day==='2026-11-01'?'1 ноября 2026 г.':'1–19 ноября 2026 г.');
     if(spec.active===false)assert.match(await workspace.getByRole('status').innerText(),/Учёт остатка начнётся/);
     const report=workspace.locator('.fw-overview-grid');
-    const actual=(await report.locator('article strong').allTextContents()).map(parseRubles);
-    assert.deepEqual(actual,[spec.expected[2],spec.expected[1],expectedCash],spec.task);
-    assert.deepEqual(await report.locator('article span').allTextContents(),['Заработали чистыми за месяц','Расходы за месяц','Остаток баланса компании']);
+    const cards=report.locator('article[data-metric]');
+    assert.deepEqual(await cards.evaluateAll(items=>items.map(el=>el.dataset.metric)),['net','expense','revenue']);
+    assert.deepEqual(await cards.locator(':scope > span').allTextContents(),['Чистый доход','Расходы','Выручка']);
+    const actual=(await cards.locator(':scope > strong').allTextContents()).map(parseRubles);
+    const [revenue,expense,net]=spec.expected;
+    assert.deepEqual(actual,[net,expense,revenue],spec.task);
     const table=workspace.getByRole('table',{name:'Доходы по направлениям'});
     const lines=await table.locator('tr[data-direction-row]').evaluateAll(trs=>trs.map(tr=>[tr.cells[0].textContent,tr.cells[1].textContent]));
     const amounts=Object.fromEntries(lines.map(([name,value])=>[name,parseRubles(value)]));
@@ -120,7 +122,7 @@ async function run(browser, spec, index) {
     }
     const total=lines.reduce((sum,[,value])=>sum+Math.round(parseRubles(value)*100),0)/100;
     assert.equal(total,spec.expected[0]);
-    assert.equal(Math.round(total*100)-Math.round(homeExpenses*100),Math.round(actual[0]*100));
+    assert.equal(Math.round(total*100)-Math.round(actual[1]*100),Math.round(actual[0]*100));
     if(spec.breakdown)assert.deepEqual(amounts,spec.breakdown);
     if(!spec.rows.length)assert.ok(lines.length===5&&Object.values(amounts).every(n=>n===0));
     assert.ok(await table.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
@@ -132,6 +134,8 @@ async function run(browser, spec, index) {
       await rent.getByText(/208,07/).waitFor();
       await page.evaluate(()=>{state.financialDataReady=false;ARHITTEKFinanceWorkspace.render();});
       assert.equal(await table.count(),0);
+      assert.deepEqual(await cards.locator(':scope > strong').allTextContents(),['—','—','—']);
+      assert.equal(await balance.innerText(),'—');
       await page.evaluate(()=>{state.financialDataReady=true;ARHITTEKFinanceWorkspace.render();});
       assert.equal(parseRubles(await rent.innerText()),208.07);
     }
@@ -142,9 +146,14 @@ async function run(browser, spec, index) {
         const bounds=c.getBoundingClientRect();
         return [...range.getClientRects()].every(b=>b.left>=bounds.left && b.right<=bounds.right+1);
       }));
-      return {columns:new Set(boxes.map(b=>Math.round(b.x))).size,fits,pageFits:document.documentElement.scrollWidth<=innerWidth+1};
+      const heading=element.previousElementSibling.getBoundingClientRect();
+      const cash=element.previousElementSibling.querySelector('.fw-company-balance').getBoundingClientRect();
+      return {columns:new Set(boxes.map(b=>Math.round(b.x))).size,fits,pageFits:document.documentElement.scrollWidth<=innerWidth+1,
+        cashAbove:cash.bottom<=Math.min(...boxes.map(b=>b.top))+1,cashCentered:Math.abs(cash.left+cash.width/2-heading.left-heading.width/2)<=1};
     });
-    assert.ok(layout.fits && layout.pageFits,JSON.stringify(layout));
+    assert.equal(layout.columns,width===390?1:3);
+    assert.ok(layout.fits && layout.pageFits && layout.cashAbove,JSON.stringify(layout));
+    if(width===1280)assert.ok(layout.cashCentered,JSON.stringify(layout));
     if(output)await report.screenshot({path:path.join(output,'month-'+index+'.png')});
     if(spec.breakdown){
       await page.evaluate(()=>{session.employeeId='designer';ARHITTEKFinanceWorkspace.render();});
@@ -160,7 +169,7 @@ async function run(browser, spec, index) {
   try {
     if(output)fs.mkdirSync(output,{recursive:true});
     const build=crypto.createHash('sha256').update(fs.readFileSync(path.join(root,'index.html'))).update(fs.readFileSync(path.join(root,'finance-workspace.js'))).update(fs.readFileSync(path.join(root,'cash-finance.js'))).digest('hex').slice(0,16);
-    const rows=[['ID','Сборка','Сценарий','Операции','Начало учёта','Чистый доход / расход / баланс','Ширина экрана','Столбцов']];
+    const rows=[['ID','Сборка','Сценарий','Операции','Начало учёта','Чистый доход / расходы / выручка','Ширина экрана','Столбцов']];
     for(const [i,spec] of cases.entries()) rows.push(['FW-MONTH-REPORT',build,...await run(browser,spec,i)]);
     if(output)fs.writeFileSync(path.join(output,'QA_MONTH_REPORT_RUNS.csv'),'\uFEFF'+rows.map(row=>row.map(value=>'"'+String(value).replaceAll('"','""')+'"').join(',')).join('\n')+'\n');
     console.log(rows.length-1,'monthly report journeys passed. Build',build);
