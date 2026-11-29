@@ -7,85 +7,175 @@ const $=id=>document.getElementById(id), n=v=>Number.isFinite(Number(v))?Number(
 const cash=v=>fmtMoney(n(v));
 const esc=v=>{try{return escapeHtml(String(v??''));}catch(e){return String(v??'');}};
 const dateISO=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-const today=()=>dateISO(new Date()), isAdmin=()=>!!(window.session?.isAdmin||session?.isAdmin);
+const today=financeToday, isAdmin=()=>!!(window.session?.isAdmin||session?.isAdmin);
 const monthName=k=>{const a=String(k||'').split('-').map(Number);return a[0]&&a[1]?new Date(a[0],a[1]-1,1).toLocaleDateString('ru-RU',{month:'long',year:'numeric'}):k;};
 const day=(key,d)=>Math.max(1,Math.min(28,parseInt(localStorage.getItem(key)||d,10)||d));
-const salaryMonth=x=>String(x?.description||'').match(/\[salary:(\d{4}-\d{2})\]/)?.[1]||'';
-const salaryNote=x=>String(x?.description||'').replace(/\[salary:\d{4}-\d{2}\]\s*/,'').trim();
-const salaryRows=(emp,month)=>(state.ledger||[]).filter(x=>!x.deleted_at&&x.type==='salary_payment'&&x.payee_employee_id===emp&&salaryMonth(x)===month).sort((a,b)=>String(b.entry_date||'').localeCompare(String(a.entry_date||'')));
-const payroll=month=>{const r=timesheetMonthRange(month),e=completedProjectEarningsForRange(r.from,r.to).employees;return splitPayrollByEmployee(e).result;};
+const payroll=month=>{
+ const {from,to}=timesheetMonthRange(month);
+ return splitPayrollByEmployee(completedProjectEarningsForRange(from,to).employees).result;
+};
 const accrued=(emp,month)=>n(payroll(month)[emp]?.payout);
-const legacy=(emp,month)=>(state.timesheetPayments||[]).find(x=>x.employee_id===emp&&x.month===month&&x.paid);
-const paid=(emp,month,total)=>{const s=salaryRows(emp,month).reduce((a,x)=>a+n(x.amount),0);return s>0?Math.min(s,total):legacy(emp,month)?total:0;};
-const balance=(emp,month,total)=>Math.max(0,total-paid(emp,month,total));
+const paid=(emp,month,total)=>salaryPaymentState(emp,month,total).paid;
+const balance=(emp,month,total)=>salaryPaymentState(emp,month,total).remaining;
 function salaryDue(month){const a=month.split('-').map(Number),d=day('finance_salary_due_day',5),x=new Date(a[0],a[1],d);return dateISO(x);}
 function dueThisMonth(month,key,def){const a=month.split('-'),d=day(key,def);return a[0]+'-'+a[1]+'-'+String(d).padStart(2,'0');}
 const overdue=(sum,due)=>n(sum)>0&&today()>due;
-window.salaryPaidForMonth=paid;window.salaryBalanceForMonth=balance;window.salaryPaymentsForMonth=salaryRows;
-
-let editPay=null;
-function paySheet(){
- let o=$('salaryPaymentSheetOverlay');if(o)return o;
- o=document.createElement('div');o.id='salaryPaymentSheetOverlay';o.className='sheet-overlay';
- o.innerHTML='<div class="sheet"><div class="sheet-handle"></div><div class="sheet-title"><span id="salaryPaymentTitle">Выплата зарплаты</span><button class="sheet-close" id="salaryPaymentClose" type="button">✕</button></div><div id="salaryPaymentBody"></div></div>';
- document.body.appendChild(o);$('salaryPaymentClose').onclick=()=>{o.classList.remove('active');editPay=null;};return o;
-}
-window.openSalaryPaymentSheet=function(empId,month,id){
- if(!isAdmin()){showToast('Отмечать выплаты может только администратор');return;}
- if(!state.salaryHistory){showToast('История окладов недоступна. Обновите данные.');return;}
- const emp=payrollEmployee(empId);if(!emp)return;
- const total=accrued(empId,month),already=paid(empId,month,total),left=Math.max(0,total-already);
- const row=id?(state.ledger||[]).find(x=>x.id===id&&x.type==='salary_payment'):null;editPay=row?.id||null;
- const o=paySheet();$('salaryPaymentTitle').textContent=row?'Редактировать выплату':'Выплата зарплаты';
- $('salaryPaymentBody').innerHTML=
- '<div class="finance-current-balance"><span>'+esc(emp.name)+' · '+esc(monthName(month))+'</span><strong>'+cash(left)+' осталось</strong></div>'+
- '<div class="field-row"><div class="field"><label>Сумма выплаты, ₽</label><input id="salary-payment-amount" type="number" min="1" step="500" value="'+(row?n(row.amount):Math.round(left))+'"></div>'+
- '<div class="field"><label>Дата выплаты</label><input id="salary-payment-date" type="date" value="'+esc(row?.entry_date||today())+'"></div></div>'+
- '<div class="field"><label>Комментарий</label><input id="salary-payment-note" type="text" value="'+esc(row?salaryNote(row):'')+'" placeholder="например: часть зарплаты наличными"></div>'+
- '<input id="salary-payment-employee" type="hidden" value="'+esc(empId)+'"><input id="salary-payment-month" type="hidden" value="'+esc(month)+'">'+
- '<button class="btn btn-primary" id="salary-payment-save" type="button">'+(row?'Сохранить изменение':'Записать выплату')+'</button>'+
- (row?'<button class="btn btn-danger" id="salary-payment-delete" type="button" style="margin-top:8px">Удалить эту выплату</button>':'')+
- '<div class="note" style="margin-top:10px">Начислено: '+cash(total)+' · выплачено: '+cash(already)+' · срок: '+fmtDate(salaryDue(month))+'</div>';
- $('salary-payment-save').onclick=saveSalaryPayment;if(row)$('salary-payment-delete').onclick=deleteSalaryPayment;o.classList.add('active');
-};
-async function saveSalaryPayment(){
- const emp=$('salary-payment-employee')?.value,month=$('salary-payment-month')?.value,amount=n($('salary-payment-amount')?.value),date=$('salary-payment-date')?.value||today(),note=($('salary-payment-note')?.value||'').trim();
- if(!emp||!month||amount<=0){showToast('Укажите сумму выплаты');return;}
- const total=accrued(emp,month),other=salaryRows(emp,month).filter(x=>x.id!==editPay).reduce((a,x)=>a+n(x.amount),0);
- if(other+amount>total+.01){showToast('Сумма выплат превысит начисленную зарплату. Осталось '+cash(Math.max(0,total-other)));return;}
- const payload={type:'salary_payment',project_id:null,payee_employee_id:emp,amount,entry_date:date,description:'[salary:'+month+'] '+(note||'Выплата зарплаты'),received_by:session?.employeeId||null};
- try{
-  const q=editPay?await sb.from('ledger_entries').update(payload).eq('id',editPay):await sb.from('ledger_entries').insert(payload);if(q.error)throw q.error;
-  const old=legacy(emp,month);if(old)await sb.from('timesheet_payments').update({paid:false,paid_at:null}).eq('id',old.id);
-  $('salaryPaymentSheetOverlay').classList.remove('active');editPay=null;await loadAll();renderTimesheet();try{renderFinanceVisualPanels();}catch(e){}showToast('Выплата сохранена');
- }catch(e){console.error(e);showToast('Не удалось сохранить выплату');}
-}
-async function deleteSalaryPayment(){
- if(!editPay||!confirm('Удалить запись о выплате зарплаты?'))return;
- try{const q=await sb.from('ledger_entries').update({deleted_at:new Date().toISOString()}).eq('id',editPay);if(q.error)throw q.error;$('salaryPaymentSheetOverlay').classList.remove('active');editPay=null;await loadAll();renderTimesheet();showToast('Выплата удалена');}catch(e){console.error(e);showToast('Ошибка удаления');}
-}
-window.saveSalaryPayment=saveSalaryPayment;
+window.salaryPaidForMonth=paid;
+window.salaryBalanceForMonth=balance;
+window.salaryPaymentsForMonth=(emp,month)=>salaryPaymentState(emp,month,0).rows;
 
 function style(){
  if($('financeObligationStyle'))return;
- const s=document.createElement('style');s.id='financeObligationStyle';s.textContent=
- '.payroll-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}.payroll-summary>div{border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--card)}.payroll-summary span{display:block;font-size:9px;color:var(--text-dim);text-transform:uppercase}.payroll-summary strong{font:700 15px Space Grotesk,sans-serif}.payroll-summary .late{border-color:rgba(220,70,70,.35)}.payroll-card{border:1px solid var(--line);border-radius:13px;margin-bottom:8px;overflow:hidden;background:var(--card)}.payroll-card.late{border-color:rgba(220,70,70,.35)}.payroll-head{display:flex;justify-content:space-between;gap:10px;padding:12px;cursor:pointer}.payroll-head small,.payroll-line small{display:block;color:var(--text-dim);font-size:9px}.payroll-head>div:last-child{text-align:right}.payroll-bar{height:3px;background:var(--line)}.payroll-bar i{display:block;height:100%;background:var(--green)}.payroll-line{display:flex;gap:10px;flex-wrap:wrap;padding:8px 12px;font-size:10px}.payroll-pay{margin:0 12px 10px;width:calc(100% - 24px)}.payroll-more{border-top:1px solid var(--line);padding:10px 12px}.salary-history{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding:7px 0}.salary-history>div:last-child{display:flex;align-items:center;gap:6px}.status-pill{font-size:9px;font-weight:700;padding:3px 7px;border-radius:15px;background:rgba(232,163,61,.1);color:var(--gold)}.status-pill.ok{background:rgba(50,170,105,.1);color:var(--green)}.status-pill.late{background:rgba(220,70,70,.1);color:var(--red)}.obligation-row{border:1px solid var(--line);border-radius:12px;padding:11px;margin-bottom:7px}.obligation-top{display:flex;justify-content:space-between;gap:10px}.obligation-top>div:last-child{text-align:right}.obligation-settings{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.obligation-settings .field{margin:0}@media(max-width:520px){.payroll-summary{grid-template-columns:1fr 1fr}.obligation-settings{grid-template-columns:1fr}}';
+ const s=document.createElement('style');s.id='financeObligationStyle';s.textContent=`
+ #timesheetCard{padding:0;background:transparent;border:0}
+ .payroll-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:8px}
+ .payroll-summary>div,.payroll-card{border:1px solid var(--line);border-radius:14px;background:var(--card)}
+ .payroll-summary>div{min-width:0;padding:12px}
+ .payroll-summary>div:first-child{border-color:var(--blue);background:var(--blue-soft)}
+ .payroll-summary span,.payroll-caption,.payroll-detail-label{display:block;font-size:.84rem;color:var(--text-dim)}
+ .payroll-summary strong{display:block;margin-top:4px;font-size:clamp(1.125rem,3vw,1.55rem);line-height:1.2;overflow-wrap:anywhere}
+ .payroll-card{margin:0 0 10px;overflow:hidden}
+ .payroll-card.late{border-color:var(--red)}
+ .payroll-head{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:56px;padding:13px;text-align:left;color:var(--text);background:none;border:0;cursor:pointer;font:inherit}
+ .payroll-head>span{min-width:0;overflow-wrap:anywhere}
+ .payroll-head .payroll-balance{text-align:right}
+ .payroll-head[aria-expanded=true] .payroll-arrow{transform:rotate(90deg)}
+ .payroll-arrow{display:inline-block;color:var(--text-dim);margin-right:6px}
+ .payroll-caption{margin-top:3px}
+ .payroll-metrics{display:flex;flex-wrap:wrap;justify-content:space-between;gap:7px 15px;margin:0;padding:0 13px 12px;font-size:.86rem}
+ .payroll-metrics>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px}
+ .payroll-metrics dt{color:var(--text-dim)}
+ .payroll-metrics dd{margin:0;font-weight:650}
+ .payroll-paid{color:var(--green)}
+ .payroll-due{color:var(--red)}
+ .payroll-pay{margin:0 13px 12px;width:calc(100% - 26px);min-height:44px}
+ .payroll-more{border-top:1px solid var(--line);padding:12px 13px}
+ .payroll-more h3{font:inherit;font-weight:700;margin:0 0 2px}
+ .payroll-more section+section{margin-top:16px}
+ .payroll-detail{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:.9rem}
+ .payroll-detail>div{min-width:0;overflow-wrap:anywhere}
+ .payroll-detail-amount{text-align:right;font-variant-numeric:tabular-nums}
+ .payroll-detail button{min-width:44px;min-height:44px}
+ .payroll-status{margin:0 13px 10px;font-size:.85rem}
+ .payroll-period-notes{margin:8px 0 14px}
+ .payroll-period-notes .note{margin:6px 0}
+ .payroll-advance-picker{margin:0 0 12px;padding:0 12px 10px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+ .payroll-advance-picker summary{cursor:pointer;padding-top:11px;font-size:.91rem;font-weight:650;color:var(--blue)}
+ .payroll-advance-picker .field{margin:10px 0}
+ .status-pill{font-size:9px;font-weight:700;padding:3px 7px;border-radius:15px;background:rgba(232,163,61,.1);color:var(--gold)}
+ .status-pill.ok{background:rgba(50,170,105,.1);color:var(--green)}
+ .status-pill.late{background:rgba(220,70,70,.1);color:var(--red)}
+ .obligation-row{border:1px solid var(--line);border-radius:12px;padding:11px;margin-bottom:7px}.obligation-top{display:flex;justify-content:space-between;gap:10px}.obligation-top>div:last-child{text-align:right}.obligation-settings{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.obligation-settings .field{margin:0}
+ @media(max-width:520px){.payroll-summary{grid-template-columns:1fr 1fr}.payroll-summary>div:first-child{grid-column:1/-1}.obligation-settings{grid-template-columns:1fr}}
+ `;
  document.head.appendChild(s);
 }
 function pill(left,due){return left<=0?'<span class="status-pill ok">Оплачено</span>':overdue(left,due)?'<span class="status-pill late">Просрочено</span>':'<span class="status-pill">К оплате</span>';}
 
+function payrollDetail(title,description,label,amount,kind='',action=''){
+ return '<div class="payroll-detail"><div><strong>'+esc(title)+'</strong>'+
+  (description?'<span class="payroll-caption">'+esc(description)+'</span>':'')+'</div>'+
+  '<div class="payroll-detail-amount '+kind+'"><span class="payroll-detail-label">'+esc(label)+'</span><strong>'+cash(amount)+'</strong>'+action+'</div></div>';
+}
+
 renderTimesheet=function(){
  if(!isOwner())return;
- if(!state.salaryHistory){if($('timesheetCard'))$('timesheetCard').innerHTML='<div class="empty-state">История окладов недоступна. Обновите данные.</div>';return;}
- style();const mi=$('ts-month');if(!mi)return;if(!mi.value)mi.value=today().slice(0,7);const month=mi.value,r=timesheetMonthRange(month),earned=completedProjectEarningsForRange(r.from,r.to).employees,p=splitPayrollByEmployee(earned).result,card=$('timesheetCard');if(!card)return;
- const rows=payrollEmployees().filter(e=>e.active!==false&&!e.deleted_at||n(p[e.id]?.payout)>0).filter(e=>isAdmin()||e.id===session?.employeeId).map(e=>{const total=n(p[e.id]?.payout),got=paid(e.id,month,total),left=Math.max(0,total-got),due=salaryDue(month);return {e,total,got,left,due,late:overdue(left,due),hist:salaryRows(e.id,month),items:earned[e.id]?.items||[]};}).filter(x=>x.total||x.got).sort((a,b)=>(b.late-a.late)||b.left-a.left);
- const t=rows.reduce((a,x)=>({a:a.a+x.total,p:a.p+x.got,l:a.l+x.left,o:a.o+(x.late?x.left:0)}),{a:0,p:0,l:0,o:0});
- let html=payrollHistoryNotice(r.from,r.to)+'<div class="payroll-summary"><div><span>Начислено</span><strong>'+cash(t.a)+'</strong></div><div><span>Выплачено</span><strong style="color:var(--green)">'+cash(t.p)+'</strong></div><div><span>Осталось</span><strong>'+cash(t.l)+'</strong></div><div class="'+(t.o?'late':'')+'"><span>Просрочено</span><strong>'+cash(t.o)+'</strong></div></div>';
- if(!rows.length){card.innerHTML=html+'<div class="empty-state">За выбранный месяц начислений нет</div>';return;}
- html+=rows.map(x=>{const ex=!!timesheetExpanded[x.e.id],pct=x.total?Math.min(100,x.got/x.total*100):0,history=x.hist.length?x.hist.map(h=>'<div class="salary-history"><div><strong>'+fmtDate(h.entry_date)+'</strong><small>'+esc(salaryNote(h)||'Выплата зарплаты')+'</small></div><div><b>'+cash(h.amount)+'</b>'+(isAdmin()?'<button class="icon-btn" onclick="event.stopPropagation();openSalaryPaymentSheet(\''+x.e.id+'\',\''+month+'\',\''+h.id+'\')">✎</button>':'')+'</div></div>').join(''):'<div class="finance-v-empty">Выплат пока нет</div>',items=x.items.map(it=>'<div class="list-item" style="padding-left:0"><div><div class="li-name">'+esc(it.name)+'</div><div class="li-meta">'+esc(it.role||'начисление')+'</div></div><div class="proj-sum">'+cash(it.amount)+'</div></div>').join('');
-  return '<div class="payroll-card '+(x.late?'late':'')+'"><div data-key-activate tabindex="0" role="button" class="payroll-head" onclick="toggleTimesheetRow(\''+x.e.id+'\')"><div><strong>'+(ex?'▾ ':'▸ ')+esc(x.e.name)+'</strong><small>'+esc(x.e.role||'Сотрудник')+(x.late?' · ПРОСРОЧКА':'')+'</small></div><div><small>'+cash(x.left)+' осталось</small><strong>'+cash(x.total)+'</strong></div></div><div class="payroll-bar"><i style="width:'+pct+'%"></i></div><div class="payroll-line"><span>Начислено <b>'+cash(x.total)+'</b></span><span>Выплачено <b style="color:var(--green)">'+cash(x.got)+'</b></span><span>Остаток <b>'+cash(x.left)+'</b></span>'+pill(x.left,x.due)+'</div>'+(isAdmin()&&x.left>0?'<button class="btn btn-secondary payroll-pay" onclick="event.stopPropagation();openSalaryPaymentSheet(\''+x.e.id+'\',\''+month+'\')">+ Записать выплату</button>':'')+(ex?'<div class="payroll-more"><div class="project-eyebrow">Из чего начислено</div>'+(items||'<div class="finance-v-empty">Фиксированный оклад</div>')+'<div class="project-eyebrow" style="margin-top:10px">История выплат</div>'+history+'<div class="note" style="margin-top:8px">Срок полной выплаты: '+fmtDate(x.due)+'</div></div>':'')+'</div>';
- }).join('');
- card.innerHTML=html;
+ const input=$('ts-month'),card=$('timesheetCard');
+ if(!input||!card)return;
+ if(!state.salaryHistory){
+  card.innerHTML='<div class="empty-state">История окладов недоступна. Обновите данные.</div>';
+  return;
+ }
+ style();
+ if(!input.value)input.value=today().slice(0,7);
+ const month=input.value,{from,to}=timesheetMonthRange(month);
+ const {employees:earned}=completedProjectEarningsForRange(from,to);
+ const projects=new Map(getFinancialProjects().map(project=>[project.id,project]));
+ const rows=payrollEmployees().map(employee=>{
+  const accrual=earned[employee.id];
+  const total=n(accrual?.salary)+n(accrual?.earned);
+  return {employee,accrual,...salaryPaymentState(employee.id,month,total,accrual||{})};
+ }).filter(x=>x.due||x.actualPaid||x.openAdvances||x.advanceReview.size)
+  .sort((a,b)=>b.overdue-a.overdue||b.remaining-a.remaining||a.employee.name.localeCompare(b.employee.name,'ru'));
+ const total=rows.reduce((sum,row)=>{
+  sum.due+=row.due;
+  sum.paid+=row.actualPaid;
+  sum.remaining+=row.remaining;
+  if(row.overdue)sum.overdue+=row.remaining;
+  if(row.legacyMarked)sum.legacy+=row.paid;
+  return sum;
+ },{due:0,paid:0,remaining:0,overdue:0,legacy:0});
+ const tile=(caption,amount,kind='')=>'<div><span>'+caption+'</span><strong class="'+kind+'">'+cash(amount)+'</strong></div>';
+ const assignmentEdits=new Set((state.salaryHistory.assignment_edits||[]).filter(edit=>{
+  const project=projects.get(edit.entity_id);
+  if(!project?.completed_at||edit.changes?.status_id)return false;
+  const reference=timesheetProjectRefDate(project);
+  const baseline=state.salaryHistory.project_versions?.find(v=>v.project_id===project.id);
+  return reference>=from&&reference<=to&&Date.parse(edit.created_at)>Date.parse(project.completed_at)&&
+   (!baseline||Date.parse(edit.created_at)<Date.parse(baseline.at));
+ }).map(edit=>edit.entity_id));
+ const notices=payrollHistoryNotice(from,to)+
+  (total.overdue?'<p class="payroll-due">Из остатка просрочено '+cash(total.overdue)+'</p>':'')+
+  (total.legacy?'<p class="note">По прежним отметкам о выплатах учтено '+cash(total.legacy)+' без денежных записей в журнале.</p>':'')+
+  (assignmentEdits.size?'<details class="note"><summary>Сверить получателей старых начислений</summary><p>После сдачи менялись исполнители. Проектов за этот месяц — '+assignmentEdits.size+'. По этим проектам сохранён последний известный расчёт.</p></details>':'');
+ const header='<div class="payroll-summary">'+tile('Осталось выплатить',total.remaining)+
+  tile('Начислено за месяц',total.due)+tile('Выплачено по журналу',total.paid,'payroll-paid')+'</div>';
+ const advanceProjects=state.financialDataReady?state.projects.filter(canRecordProjectPayrollAdvance):[];
+ const currentPicker=card.querySelector('.payroll-advance-picker');
+ const chosenProject=$('payrollAdvanceProject')?.value;
+ const retainedProject=advanceProjects.some(p=>p.id===chosenProject)?chosenProject:'';
+ const pickerFocus=currentPicker?.contains(document.activeElement)?document.activeElement.id:'';
+ const advancePicker=advanceProjects.length?'<details class="payroll-advance-picker"'+(currentPicker?.open?' open':'')+'><summary>Записать аванс за проект</summary>'+
+   '<div class="field"><label for="payrollAdvanceProject">Проект</label><select id="payrollAdvanceProject"><option value="">Выберите проект</option>'+
+   advanceProjects.map(p=>'<option value="'+esc(p.id)+'"'+(retainedProject===p.id?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select></div>'+
+   '<button class="btn btn-secondary" type="button" id="payrollAdvanceContinue"'+(retainedProject?'':' disabled')+'>Указать выплату</button></details>':'';
+ const activeToggle=card.contains(document.activeElement)?document.activeElement.dataset.payrollToggle:null;
+ card.innerHTML=header+advancePicker+(notices?'<div class="payroll-period-notes">'+notices+'</div>':'')+(rows.length?rows.map(x=>{
+  const person=x.employee,id=esc(person.id),expanded=!!timesheetExpanded[person.id];
+  const items=(x.accrual?.items||[]).map(it=>payrollDetail(it.name,it.role,'Начислено',it.amount));
+  if(x.accrual?.salary)items.unshift(payrollDetail('Оклад за месяц','','Начислено',x.accrual.salary));
+  for(const [projectId,value] of x.creditByProject){
+   items.push(payrollDetail(projects.get(projectId)?.name||'Проект','','Зачтено из аванса',value,'payroll-paid'));
+  }
+  const payments=x.payments.map(payment=>{
+   const project=projects.get(payment.project_id);
+   const edit=payment.type==='salary_payment'&&!window.ARHITTEKJournal?.active()?
+    '<button type="button" class="icon-btn" data-payroll-edit="'+esc(payment.id)+'" data-employee="'+id+'" aria-label="Изменить выплату">✎</button>':'';
+   const note=[project?.name,payment.paid_in_balance_check?'Учтено при сверке остатка':'',payrollPaymentNote(payment)].filter(Boolean).join(' · ');
+   return payrollDetail(fmtDate(payment.entry_date),note,payment.payroll_advance?'Выдано авансом':'Выплачено',payment.amount,'payroll-paid',edit);
+  });
+  const details=expanded?'<div class="payroll-more" id="payroll-'+id+'"><section><h3>Начисления</h3>'+
+    (items.join('')||'<p class="payroll-caption">За этот месяц начислений нет</p>')+'</section>'+
+    '<section><h3>Выплаты</h3>'+(payments.join('')||'<p class="payroll-caption">В журнале выплат нет</p>')+'</section></div>':'';
+  const notice=x.legacyMarked?'Оплата отмечена в старом табеле':x.overpaid?'Сверх начисления выплачено '+cash(x.overpaid):
+   x.overdue?'Срок выплаты прошёл '+fmtDate(x.dueDate):x.remaining?'Выплатить до '+fmtDate(x.dueDate):'';
+  return '<article class="payroll-card '+(x.overdue?'late':'')+'"><button class="payroll-head" type="button" data-payroll-toggle="'+id+
+    '" aria-expanded="'+expanded+'"'+(expanded?' aria-controls="payroll-'+id+'"':'')+'><span><strong><span class="payroll-arrow" aria-hidden="true">▸</span>'+
+    esc(person.name)+'</strong><span class="payroll-caption">'+esc(person.role||'Сотрудник')+'</span></span>'+
+    '<span class="payroll-balance"><span class="payroll-caption">Осталось выплатить</span><strong class="'+(x.overdue?'payroll-due':'')+'">'+
+    cash(x.remaining)+'</strong></span></button><dl class="payroll-metrics"><div><dt>Начислено</dt><dd>'+cash(x.due)+
+    '</dd></div><div><dt>Выплачено</dt><dd class="payroll-paid">'+cash(x.actualPaid)+'</dd></div></dl>'+
+    (notice?'<p class="payroll-status '+(x.overdue?'payroll-due':'')+'">'+esc(notice)+'</p>':'')+
+    (x.openAdvances?'<p class="payroll-status">Авансы до сдачи · '+cash(x.openAdvances)+'</p>':'')+
+    (x.credited?'<p class="payroll-status payroll-paid">Зачтено из аванса · '+cash(x.credited)+'</p>':'')+
+    (x.advanceReview.size?'<p class="payroll-status payroll-due">Сверить аванс · '+esc([...x.advanceReview].map(id=>projects.get(id)?.name||'Проект').join(', '))+'</p>':'')+
+    (x.remaining?'<button class="btn btn-secondary payroll-pay" type="button" data-payroll-pay="'+id+'">Записать выплату</button>':'')+
+    details+'</article>';
+ }).join(''):'<div class="empty-state">За этот месяц начислений и выплат нет</div>');
+ card.querySelectorAll('[data-payroll-toggle]').forEach(button=>{
+  button.onclick=()=>toggleTimesheetRow(button.dataset.payrollToggle);
+  if(button.dataset.payrollToggle===activeToggle)button.focus({preventScroll:true});
+ });
+ card.querySelectorAll('[data-payroll-pay]').forEach(button=>{button.onclick=()=>openSalaryPaymentSheet(button.dataset.payrollPay,month);});
+ card.querySelectorAll('[data-payroll-edit]').forEach(button=>{
+  button.onclick=()=>openSalaryPaymentSheet(button.dataset.employee,month,button.dataset.payrollEdit);
+ });
+ const advanceSelect=$('payrollAdvanceProject'),advanceButton=$('payrollAdvanceContinue');
+ if(advanceSelect){
+  advanceSelect.onchange=()=>{advanceButton.disabled=!advanceSelect.value;};
+  advanceButton.onclick=()=>openPaymentSheet(advanceSelect.value,{advanceOnly:true});
+  if(pickerFocus)$(pickerFocus)?.focus({preventScroll:true});
+ }
 };
 toggleTimesheetPaid=async function(emp,month,checked){if(!isAdmin()||!state.salaryHistory)return;if(!checked){renderTimesheet();return;}const left=balance(emp,month,accrued(emp,month));if(left<=0){showToast('Зарплата уже выплачена');return;}openSalaryPaymentSheet(emp,month);};
 

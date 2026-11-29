@@ -6,11 +6,22 @@
 // иначе расходы ложатся на доход компании, а исполнитель получает гонорар целиком.
 const EXECUTOR_FEE_EXPENSE_THRESHOLD = 30000;
 
-function projectEmployeeRole(id){
-  const role=String(findEmployee(id)?.role||'').trim().toLowerCase().replace(/ё/g,'е');
+function classifyProjectRole(value){
+  const role=String(value||'').trim().toLowerCase().replace(/ё/g,'е');
   if(/(^|\s)менеджер(?=\s|$)/.test(role)) return 'manager';
   if(/(^|\s)архитектор(?=\s|$)/.test(role)) return 'architect';
   return 'other';
+}
+function projectEmployeeRole(id){
+  return classifyProjectRole(findEmployee(id)?.role);
+}
+function projectPayrollAdvanceAmount(projectId,employeeId){
+  if(!employeeId)return 0;
+  const rows=(state.ledger||[]).filter(row=>row.payroll_advance&&row.type==='fee_payment'&&!row.deleted_at&&
+    row.project_id===projectId&&row.payee_employee_id===employeeId);
+  if(!rows.length)return 0;
+  const today=financeToday();
+  return Math.round(rows.reduce((sum,row)=>sum+(row.entry_date&&row.entry_date<=today?Number(row.amount||0)*100:0),0))/100;
 }
 function projectFeePercent(p){
   // Explicit historical terms stay intact. Salary alone does not imply a category fee.
@@ -18,14 +29,13 @@ function projectFeePercent(p){
   if(findEmployee(p.employee_id)?.is_salaried) return 0;
   return Number(findCategory(p.category_id)?.fee_percent) || 0;
 }
-function projectManagerSlots(p){
-  if(isConstructionProject(p))return [];
+function projectManagerSlots(p, roleFor=projectEmployeeRole){
   if(isConstructionProject(p)||p.fee_base==='m2')return [];
   return [[p.employee_id,projectFeePercent(p)],
-    [p.co_employee_id,p.co_fee_percent||0]].filter(([id])=>id&&projectEmployeeRole(id)==='manager');
+    [p.co_employee_id,p.co_fee_percent||0]].filter(([id])=>id&&roleFor(id)==='manager');
 }
 
-function calcFee(p){
+function calcFee(p, roleFor=projectEmployeeRole){
   const cat = findCategory(p.category_id);
   const feePercent = projectFeePercent(p);
   const feeBase = p.fee_base || (cat ? cat.fee_base : 'profit');
@@ -37,21 +47,21 @@ function calcFee(p){
 
   const slots = [{id:p.employee_id,rate:Math.max(0,feePercent)},
     {id:p.co_employee_id,rate:Math.max(0,coFeePercent)}];
-  const manager = slot => projectEmployeeRole(slot.id) === 'manager';
+  const manager = slot => roleFor(slot.id) === 'manager';
   const managerCommission = slots.filter(slot=>slot.id && manager(slot))
     .reduce((sum,slot)=>sum+Math.max(0,price)*slot.rate/100,0);
   const architectBase = Math.max(0,price-managerCommission-expenses);
   const legacyBase = feeBase === 'profit' ? Math.max(0,profit) : Math.max(0,price);
   const slotAmount = slot => !slot.id ? 0 : (manager(slot) ? Math.max(0,price)
-    : projectEmployeeRole(slot.id)==='architect' ? architectBase : legacyBase)*slot.rate/100;
+    : roleFor(slot.id)==='architect' ? architectBase : legacyBase)*slot.rate/100;
   const mainFeeAmount = slotAmount(slots[0]);
   const coFeeAmount = slotAmount(slots[1]);
   const grossMainFee = mainFeeAmount;
   const companyExpenseShare = expenses;
 
   const feeAmount = mainFeeAmount + coFeeAmount;
-  const mainPaid = Number(p.fee_paid) || 0;
-  const coPaid = Number(p.co_fee_paid) || 0;
+  const mainPaid = (Number(p.fee_paid)||0)+projectPayrollAdvanceAmount(p.id,p.employee_id);
+  const coPaid = (Number(p.co_fee_paid)||0)+(p.co_employee_id===p.employee_id?0:projectPayrollAdvanceAmount(p.id,p.co_employee_id));
   const paid = mainPaid + coPaid;
   const remaining = feeAmount - paid;
 

@@ -197,6 +197,29 @@ function salaryField(employee,month){
  const div=document.createElement('div');div.id='journalSalaryField';div.innerHTML=field('Из этой выплаты — за счёт зарезервированных гонораров (доступно '+money(held)+')','journalSalaryFunded','')+'<p class="note">Остальная часть выплаты спишется из свободного резерва. Укажите только гонорары, уже включённые в резервирование.</p>';$('salaryPaymentNote').parentElement.after(div);$('journalSalaryFunded').max=held;
 }
 function salaryDescription(description,amount){if(!active())return description;const funded=positive('journalSalaryFunded');if(funded>amount||funded>num($('journalSalaryFunded').max))throw new Error('Проверьте часть выплаты из зарезервированных гонораров');return description.replace(/\s*\[funded:[^\]]*\]/g,'')+' [funded:'+funded+']';}
+function payrollBalanceMarkup(id){
+ return '<div class="field" id="'+id+'" hidden><label for="'+id+'-choice">Учёт в остатке</label>'+
+  '<select id="'+id+'-choice" aria-describedby="'+id+'-note"><option value="">Выберите вариант</option>'+
+  '<option value="debit">Вычесть из остатка компании</option><option value="included">Уже учтено при сверке</option></select>'+
+  '<p class="note" id="'+id+'-note"></p></div>';
+}
+function renderPayrollBalanceChoice(id,date){
+ const field=$(id),choice=$(id+'-choice');
+ const check=active()&&state.financialJournal.workspace?.last_balance_check;
+ const available=check?.id&&date&&date<=check.date;
+ const identity=available?check.id+'|'+date:'';
+ if(field.dataset.check!==identity)choice.value='';
+ field.hidden=!available;field.dataset.check=identity;
+ $(id+'-note').textContent=available?'Сверка остатка была '+fmtDate(check.date)+'. Вспомните, учли ли тогда эту выплату.':'';
+ return available?check:null;
+}
+function payrollBalancePayment(id,date){
+ const check=renderPayrollBalanceChoice(id,date);
+ if(!check)return null;
+ const choice=$(id+'-choice');
+ if(!choice.value){choice.focus();throw new Error('Укажите, как учесть выплату в остатке компании.');}
+ return choice.value==='included'?check.id:null;
+}
 // Stable source UUIDs survive a lost response. No retry manufactures another debit.
 async function safeFetch(input,options={}){
  const chosenWallet=window.ARHITTEKFinanceWorkspace?.selectedWallet();if(chosenWallet){const h=new Headers(options.headers||{});h.set('x-finance-wallet',chosenWallet);options={...options,headers:h};}
@@ -230,5 +253,5 @@ document.addEventListener('click',async e=>{const button=e.target.closest('[data
  if(action==='adjust-reserve')await adjustReserve();else if(action==='history')await olderHistory();else if(action==='activate')await activate();else if(action==='close')await closeProject(id);else if(action==='transfer')transfer();else if(action==='reconcile')reconcile();else if(action==='reverse')reverse(id);else if(action==='income')openCompanyIncomeSheet(null);
  }catch(error){showToast(error.message);}finally{button.disabled=false;}});
 function clear(){modal?.remove();modal=null;$('journalSalaryField')?.remove();}
-window.ARHITTEKJournal={activate,adjustReserve,clear,active,valid,budget,renderFinance,pendingSiteFee,receiveSiteFee,reverseProjectPayment,salaryField,salaryDescription,safeFetch};
+window.ARHITTEKJournal={activate,adjustReserve,clear,active,valid,budget,renderFinance,pendingSiteFee,receiveSiteFee,reverseProjectPayment,salaryField,salaryDescription,payrollBalanceMarkup,renderPayrollBalanceChoice,payrollBalancePayment,safeFetch};
 })();

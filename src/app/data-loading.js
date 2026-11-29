@@ -136,7 +136,13 @@ async function loadSalaryHistorySafe(){
         deleted_at:e.deleted_at||null,versions,
       };
     });
-    return {data:{version:1,history_policy:data.history_policy,employees},error:null};
+    const projectVersions=data.project_versions??[];
+    if(!Array.isArray(projectVersions)||projectVersions.some(v=>!v||typeof v.project_id!=='string'||
+      !Number.isFinite(Date.parse(v.at))||!v.terms||typeof v.terms.fee_base!=='string'||
+      !['fee_percent','co_fee_percent','price'].every(key=>typeof v.terms[key]==='number'&&Number.isFinite(v.terms[key])))){
+      throw new Error('История гонораров проектов не подтверждена сервером');
+    }
+    return {data:{version:1,history_policy:data.history_policy,employees,project_versions:projectVersions},error:null};
   }catch(error){
     return {data:null,error};
   }
@@ -237,6 +243,8 @@ async function loadAllData(){
     state.companyIncome = compInc.error ? [] : (compInc.data || []);
     state.cashCounts = counts.data || [];
     state.financialStatusHistory=(statusHistory.data||[]).filter(row=>row.changes?.status_id);
+    if(state.salaryHistory)state.salaryHistory.assignment_edits=(statusHistory.data||[]).filter(row=>
+      row.changes?.employee_id||row.changes?.co_employee_id);
 
     const projectRows=proj.data||[];
     state.financialProjects=isOwner()?projectRows:[];

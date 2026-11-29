@@ -29,15 +29,18 @@ function salaryPaymentMonth(row){
   return m?m[1]:null;
 }
 function salaryPaymentNote(row){
-  return String(row?.description||'').replace(/^\[salary:\d{4}-\d{2}\]\s*/,'').trim();
+  return ARHITTEKCash.displayNote(String(row?.description||'')
+    .replace(/\s*\[(?:salary:\d{4}-\d{2}|plan:[^\]]+)\]/g,'')).trim();
 }
 function salaryPaymentRows(employeeId,month){
+  const today=todayISO();
   return (state.ledger||[])
-    .filter(x=>!x.deleted_at&&x.type==='salary_payment'&&x.payee_employee_id===employeeId&&salaryPaymentMonth(x)===month)
+    .filter(x=>!x.deleted_at&&x.type==='salary_payment'&&x.payee_employee_id===employeeId&&
+      x.entry_date&&x.entry_date<=today&&salaryPaymentMonth(x)===month)
     .sort((a,b)=>String(b.entry_date||'').localeCompare(String(a.entry_date||''))||String(b.created_at||'').localeCompare(String(a.created_at||'')));
 }
 function salaryDueDay(){
-  return Math.min(28,Math.max(1,parseInt(localStorage.getItem('finance_salary_due_day')||'10',10)||10));
+  return Math.min(28,Math.max(1,parseInt(localStorage.getItem('finance_salary_due_day')||'5',10)||5));
 }
 function officeDueDay(kind){
   const def=kind==='rent'?5:10;
@@ -55,23 +58,63 @@ function financeLocalDate(d){
   return new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);
 }
 function todayISO(){return financeLocalDate(new Date());}
-function salaryPaymentState(employeeId,month,dueOverride){
+function salaryPaymentState(employeeId,month,dueOverride,accrual){
   const due=dueOverride==null?payrollDueForEmployee(employeeId,month):Math.max(0,num(dueOverride));
   const rows=salaryPaymentRows(employeeId,month);
-  const projectFeeRows=(state.ledger||[]).filter(x=>!x.deleted_at&&x.type==='fee_payment'&&x.entry_date<=todayISO()&&
-    (()=>{const p=getFinancialProjects().find(p=>p.id===x.project_id);if(!p||(x.payee_employee_id||p.employee_id)!==employeeId)return false;
-      return projectEmployeeRole(employeeId)==='manager' ? String(x.entry_date||'').slice(0,7)===month :
-        findStatus(p.status_id)?.name==='Завершён'&&timesheetProjectRefDate(p)?.slice(0,7)===month;})());
-  const actualPaid=rows.filter(x=>x.entry_date&&x.entry_date<=todayISO()).reduce((s,x)=>s+num(x.amount),0)+projectFeeRows.reduce((sum,x)=>sum+num(x.amount),0);
-  const legacyMarked=!rows.length&&!projectFeeRows.length&&LEGACY_PAID_FN(employeeId,month);
-  const paid=Math.max(0,Math.round((legacyMarked?due:actualPaid)*100)/100);
-  const remaining=Math.max(0,due-paid);
+  const today=todayISO(),projects=new Map((typeof getFinancialProjects==='function'?getFinancialProjects():state.projects||[]).map(project=>[project.id,project]));
+  const sum=payments=>Math.round(payments.reduce((total,row)=>total+num(row.amount)*100,0))/100;
+  const advances=(state.ledger||[]).filter(row=>row.type==='fee_payment'&&row.payroll_advance&&
+    !row.deleted_at&&row.payee_employee_id===employeeId&&row.entry_date&&row.entry_date<=today);
+  const projectFeeRows=(state.ledger||[]).filter(row=>{
+    if(row.deleted_at||row.type!=='fee_payment'||row.payroll_advance||row.payee_employee_id!==employeeId||!row.entry_date||row.entry_date>today)return false;
+    const project=projects.get(row.project_id);
+    if(!project||isConstructionProject(project))return false;
+    const explicit=salaryPaymentMonth(row);
+    if(explicit)return explicit===month;
+    const receiptContext=projectPayrollContext(project,payrollReceiptTime(row));
+    const manager=receiptContext.role(employeeId)==='manager';
+    const finished=project.completed_at||findStatus(project.status_id)?.name==='Завершён';
+    return (manager||!finished?row.entry_date:timesheetProjectRefDate(project))?.slice(0,7)===month;
+  });
+  const creditByProject=new Map(),advanceReview=new Set();
+  let openAdvances=0;
+  if(advances.length){
+    const {from,to}=monthRange(month);
+    const items=(accrual||completedProjectEarningsForRange(from,to).employees[employeeId])?.items||[];
+    const dueByProject=new Map();
+    items.filter(item=>item.advanceEligible).forEach(item=>dueByProject.set(item.projectId,(dueByProject.get(item.projectId)||0)+item.amount));
+    for(const projectId of new Set(advances.map(row=>row.project_id))){
+      const project=projects.get(projectId),forProject=advances.filter(row=>row.project_id===projectId);
+      if(!project){if(forProject.some(row=>row.entry_date<=to))advanceReview.add(projectId);continue;}
+      const completed=project.completed_at||findStatus(project.status_id)?.name==='Завершён';
+      const completion=completed?timesheetProjectRefDate(project):null;
+      if(!completion||completion>to){openAdvances+=sum(forProject.filter(row=>row.entry_date<=to));continue;}
+      if(completion>=from){
+        const available=Math.max(0,(dueByProject.get(projectId)||0)-sum(projectFeeRows.filter(row=>row.project_id===projectId)));
+        const credit=Math.min(sum(forProject),available);
+        if(credit)creditByProject.set(projectId,credit);
+        if(sum(forProject)>credit+0.009)advanceReview.add(projectId);
+      }else{
+        const {project:terms}=completedPayrollContext(project);
+        if(![terms.employee_id,terms.co_employee_id].includes(employeeId))advanceReview.add(projectId);
+      }
+    }
+  }
+  const credited=Math.round([...creditByProject.values()].reduce((a,b)=>a+b,0)*100)/100;
+  const advanceRows=advances.filter(row=>row.entry_date.slice(0,7)===month);
+  const payments=[...rows,...projectFeeRows,...advanceRows].sort((a,b)=>b.entry_date.localeCompare(a.entry_date));
+  const actualPaid=sum(payments),regular=sum([...rows,...projectFeeRows]);
+  const legacyMarked=!rows.length&&!projectFeeRows.length&&!credited&&LEGACY_PAID_FN(employeeId,month);
+  const paid=Math.max(0,Math.round((legacyMarked?due:regular+credited)*100)/100);
+  const remaining=Math.max(0,Math.round((due-paid)*100)/100);
   const dueDate=salaryDueDate(month);
-  const overdue=remaining>0.009&&todayISO()>dueDate;
-  return {due,paid,actualPaid,legacyMarked,overpaid:Math.max(0,paid-due),remaining,dueDate,overdue,rows,full:due>0&&remaining<=0.009};
+  const overdue=remaining>0&&today>dueDate;
+  return {due,paid,actualPaid,legacyMarked,overpaid:Math.max(0,Math.round((regular+credited-due)*100)/100),
+    remaining,dueDate,overdue,rows,payments,openAdvances,creditByProject,credited,advanceReview,full:due>0&&remaining===0};
 }
 window.salaryPaymentState=salaryPaymentState;
 window.payrollDueForEmployee=payrollDueForEmployee;
+window.payrollPaymentNote=salaryPaymentNote;
 
 async function syncLegacySalaryFlag(employeeId,month){
   const st=salaryPaymentState(employeeId,month);
@@ -100,10 +143,11 @@ function ensureSalarySheet(){
       '<div class="sheet-title"><span id="salaryPaymentSheetTitle">Выплата зарплаты</span><button class="sheet-close" id="salaryPaymentClose" type="button">✕</button></div>'+
       '<div id="salaryPaymentSummary" class="fee-card" style="margin-bottom:12px"></div>'+
       '<div class="field-row">'+
-        '<div class="field"><label for="salaryPaymentAmount">Сумма выплаты, ₽</label><input type="number" id="salaryPaymentAmount" min="0" step="100"></div>'+
+        '<div class="field"><label for="salaryPaymentAmount">Сумма выплаты, ₽</label><input type="number" id="salaryPaymentAmount" min="0.01" step="0.01"></div>'+
         '<div class="field"><label for="salaryPaymentDate">Дата выплаты</label><input type="date" id="salaryPaymentDate"></div>'+
       '</div>'+
-      '<div class="field"><label>Комментарий</label><input type="text" id="salaryPaymentNote" placeholder="например: первая часть / перевод на карту"></div>'+
+      (window.ARHITTEKJournal?.payrollBalanceMarkup?.('salaryPaymentBalance')||'')+
+      '<div class="field"><label for="salaryPaymentNote">Комментарий</label><input type="text" id="salaryPaymentNote" placeholder="Например, часть зарплаты"></div>'+
       '<button class="btn btn-primary" id="salaryPaymentSave" type="button">Сохранить выплату</button>'+
       '<button class="btn btn-secondary" id="salaryPaymentCancelEdit" type="button" style="display:none;margin-top:8px">Отменить редактирование</button>'+
       '<div class="section-label" style="margin-top:18px"><span class="lbl-text">История выплат</span><span class="section-label-line"></span></div>'+
@@ -111,6 +155,8 @@ function ensureSalarySheet(){
     '</div>';
   document.body.appendChild(o);
   $('salaryPaymentClose').addEventListener('click',()=>o.classList.remove('active'));
+  $('salaryPaymentDate').addEventListener('input',renderSalaryBalanceChoice);
+  $('salaryPaymentBalance-choice')?.addEventListener('change',renderSalaryBalanceChoice);
   $('salaryPaymentSave').addEventListener('click',saveSalaryPayment);
   $('salaryPaymentCancelEdit').addEventListener('click',()=>{editingSalaryPaymentId=null;renderSalaryPaymentSheet();});
   $('salaryPaymentHistory').addEventListener('click',e=>{
@@ -121,6 +167,11 @@ function ensureSalarySheet(){
   });
   return o;
 }
+function renderSalaryBalanceChoice(){
+  window.ARHITTEKJournal?.renderPayrollBalanceChoice?.('salaryPaymentBalance',$('salaryPaymentDate').value);
+  const funding=$('journalSalaryField');
+  if(funding)funding.hidden=$('salaryPaymentBalance-choice')?.value==='included';
+}
 function renderSalaryPaymentSheet(){
   if(!salarySheetEmployeeId||!salarySheetMonth)return;
   const emp=findEmployee(salarySheetEmployeeId);
@@ -129,7 +180,8 @@ function renderSalaryPaymentSheet(){
   $('salaryPaymentSheetTitle').textContent=(edit?'Редактировать выплату':'Выплата зарплаты')+' · '+(emp?.name||'');
   $('salaryPaymentSummary').innerHTML=
     '<div class="fee-row"><div class="fl">Начислено за '+escapeHtml(monthLabel(salarySheetMonth))+'</div><div class="fv">'+fmtMoney(st.due)+'</div></div>'+
-    '<div class="fee-row"><div class="fl">Уже выплачено</div><div class="fv" style="color:var(--green)">'+fmtMoney(st.paid)+'</div></div>'+
+    '<div class="fee-row"><div class="fl">Выплачено по журналу</div><div class="fv" style="color:var(--green)">'+fmtMoney(st.actualPaid)+'</div></div>'+
+    (st.credited?'<div class="fee-row"><div class="fl">Зачтено из аванса</div><div class="fv">'+fmtMoney(st.credited)+'</div></div>':'')+
     '<div class="fee-row total"><div class="fl">Осталось выплатить</div><div class="fv" style="color:'+(st.overdue?'var(--red)':'var(--gold)')+'">'+fmtMoney(st.remaining)+'</div></div>'+
     '<div class="project-note" style="margin-top:8px">'+(st.full?'Закрыто полностью':st.overdue?'Просрочка · срок был до '+fmtDate(st.dueDate):'Срок выплаты до '+fmtDate(st.dueDate))+'</div>'+
     (st.legacyMarked?'<div class="note">По прежней отметке оплаты; отдельной денежной записи нет. Перед новой выплатой сверьте историю.</div>':'')+
@@ -138,22 +190,28 @@ function renderSalaryPaymentSheet(){
   $('salaryPaymentAmount').value=edit?edit.amount:(st.remaining||'');
   $('salaryPaymentAmount').max=String(max);
   $('salaryPaymentDate').value=edit?.entry_date||todayISO();
+  $('salaryPaymentDate').max=todayISO();
   $('salaryPaymentNote').value=edit?salaryPaymentNote(edit):'';
   window.ARHITTEKCash?.attachCountField('salaryPaymentNote');
   window.ARHITTEKJournal?.salaryField(salarySheetEmployeeId,salarySheetMonth);
+  if($('salaryPaymentBalance-choice'))$('salaryPaymentBalance-choice').value='';
+  renderSalaryBalanceChoice();
   $('salaryPaymentSave').textContent=edit?'Сохранить изменение':'Сохранить выплату';
   $('salaryPaymentSave').disabled=!edit&&st.remaining<=0.009;
   $('salaryPaymentCancelEdit').style.display=edit?'':'none';
   $('salaryPaymentHistory').innerHTML=st.rows.length?st.rows.map(x=>
     '<div class="list-item">'+
-      '<div><div class="li-name">'+fmtMoney(x.amount)+'</div><div class="li-meta">'+fmtDate(x.entry_date)+(salaryPaymentNote(x)?' · '+escapeHtml(window.ARHITTEKCash?.displayNote?ARHITTEKCash.displayNote(salaryPaymentNote(x)):salaryPaymentNote(x)):'')+'</div></div>'+
-      '<div class="li-actions"><button class="icon-btn" type="button" data-edit-salary-payment="'+escapeHtml(x.id)+'" title="Редактировать">✏️</button><button class="icon-btn danger" type="button" data-delete-salary-payment="'+escapeHtml(x.id)+'" title="Удалить выплату">🗑</button></div>'+
+      '<div><div class="li-name">'+fmtMoney(x.amount)+'</div><div class="li-meta">'+fmtDate(x.entry_date)+(x.paid_in_balance_check?' · Учтено при сверке остатка':'')+(salaryPaymentNote(x)?' · '+escapeHtml(salaryPaymentNote(x)):'')+'</div></div>'+
+      (window.ARHITTEKJournal?.active()?'':'<div class="li-actions"><button class="icon-btn" type="button" data-edit-salary-payment="'+escapeHtml(x.id)+'" title="Редактировать">✏️</button><button class="icon-btn danger" type="button" data-delete-salary-payment="'+escapeHtml(x.id)+'" title="Удалить выплату">🗑</button></div>')+
     '</div>'
   ).join(''):'<div class="empty-state">Выплат пока нет</div>';
 }
-function openSalaryPaymentSheet(employeeId,month){
-  if(!session?.isAdmin){showToast('Выплаты отмечает администратор');return;}
-  salarySheetEmployeeId=employeeId;salarySheetMonth=month;editingSalaryPaymentId=null;
+function openSalaryPaymentSheet(employeeId,month,paymentId=null){
+  if(!isOwner()){showToast('Выплаты отмечает администратор');return;}
+  if(!state.salaryHistory||!state.financialDataReady){showToast('Обновите данные табеля');return;}
+  if(!payrollEmployee(employeeId)||salarySaveInFlight)return;
+  salarySheetEmployeeId=employeeId;salarySheetMonth=month;
+  editingSalaryPaymentId=salaryPaymentRows(employeeId,month).find(row=>row.id===paymentId)?.id||null;
   const o=ensureSalarySheet();renderSalaryPaymentSheet();o.classList.add('active');
 }
 window.openSalaryPaymentSheet=openSalaryPaymentSheet;
@@ -168,39 +226,47 @@ async function saveSalaryPayment(){
   if(amount>max+0.009){showToast('Сумма больше остатка к выплате: '+fmtMoney(max));return;}
   if(!date){showToast('Укажите дату выплаты');return;}
   if(date>todayISO()){showToast('Фактическая выплата не может быть в будущем');return;}
-  const paymentNote=window.ARHITTEKCash?.operationDescription?ARHITTEKCash.operationDescription('salaryPaymentNote',note):note;
-  let description='[salary:'+salarySheetMonth+']'+(paymentNote?' '+paymentNote:'');
-  try{description=window.ARHITTEKJournal?.salaryDescription(description,amount)||description;}catch(e){showToast(e.message);return;}
+  let description,paidInBalanceCheck;
+  try{
+    paidInBalanceCheck=window.ARHITTEKJournal?.payrollBalancePayment?.('salaryPaymentBalance',date);
+    const paymentNote=paidInBalanceCheck?note:(window.ARHITTEKCash?.operationDescription?.('salaryPaymentNote',note)||note);
+    description='[salary:'+salarySheetMonth+']'+(paymentNote?' '+paymentNote:'');
+    if(!paidInBalanceCheck)description=window.ARHITTEKJournal?.salaryDescription(description,amount)||description;
+  }catch(e){showToast(e.message);return;}
   salarySaveInFlight=true;$('salaryPaymentSave').disabled=true;
+  let saved=false;
   try{
     let savedId=edit?.id||null;
     if(edit){
       const r=await sb.from('ledger_entries').update({amount:amount,entry_date:date,description:description,payee_employee_id:salarySheetEmployeeId}).eq('id',edit.id);
       if(r.error)throw r.error;
+      saved=true;
       await logAudit('salary_payment',edit.id,(findEmployee(salarySheetEmployeeId)?.name||'Сотрудник')+' · '+salarySheetMonth,'update',{
         amount:{old:num(edit.amount),new:amount},
         entry_date:{old:edit.entry_date||null,new:date},
         note:{old:salaryPaymentNote(edit),new:note}
       });
     }else{
-      const r=await sb.from('ledger_entries').insert({type:'salary_payment',payee_employee_id:salarySheetEmployeeId,amount:amount,entry_date:date,description:description,received_by:session.employeeId}).select().single();
+      const r=await sb.from('ledger_entries').insert({type:'salary_payment',payee_employee_id:salarySheetEmployeeId,amount:amount,entry_date:date,description:description,received_by:session.employeeId,
+        ...(paidInBalanceCheck?{paid_in_balance_check:paidInBalanceCheck}:{})}).select().single();
       if(r.error)throw r.error;
+      saved=true;
       savedId=r.data?.id||null;
       await logAudit('salary_payment',savedId,(findEmployee(salarySheetEmployeeId)?.name||'Сотрудник')+' · '+salarySheetMonth,'create',{
-        amount:{old:null,new:amount},entry_date:{old:null,new:date},note:{old:null,new:note}
+        amount:{old:null,new:amount},entry_date:{old:null,new:date},note:{old:null,new:note},
+        ...(paidInBalanceCheck?{paid_in_balance_check:{old:null,new:paidInBalanceCheck}}:{})
       });
     }
     editingSalaryPaymentId=null;
     await loadAll();
     await syncLegacySalaryFlag(salarySheetEmployeeId,salarySheetMonth);
     renderTimesheet();
-    renderSalaryPaymentSheet();
     renderFinancialObligations();
     try{enhanceFinanceSalaryCard();}catch(_){}
     try{enhanceCompanyBudgetObligations();}catch(_){}
     showToast(edit?'Выплата изменена':'Выплата сохранена');
-  }catch(e){console.error(e);showToast('Не удалось сохранить выплату');
-  }finally{salarySaveInFlight=false;renderSalaryPaymentSheet();}
+  }catch(e){console.error(e);showToast(ARHITTEKCash.insufficientFundsNotice?.(e)||(e.code==='23514'?e.message:'Не удалось сохранить выплату. Проверьте журнал перед повтором.'));
+  }finally{salarySaveInFlight=false;if(saved)renderSalaryPaymentSheet();else $('salaryPaymentSave').disabled=false;}
 }
 async function deleteSalaryPayment(id){
   if(!session?.isAdmin)return;
@@ -217,63 +283,6 @@ async function deleteSalaryPayment(id){
     renderTimesheet();renderSalaryPaymentSheet();renderFinancialObligations();try{enhanceFinanceSalaryCard();}catch(_){}try{enhanceCompanyBudgetObligations();}catch(_){}
     showToast('Выплата удалена');
   }catch(e){console.error(e);showToast('Не удалось удалить выплату');}
-}
-
-function enhanceTimesheet(){
-  const card=$('timesheetCard'),month=$('ts-month')?.value;
-  if(!card||!month)return;
-  card.querySelector('.payroll-explanation')?.remove();
-  const note=document.createElement('p');
-  note.className='project-note payroll-explanation';
-  note.textContent='Табель показывает начислено, фактически выплачено и остаток. Частичные выплаты сохраняются отдельно; просрочка появляется после установленного срока выплаты.';
-  card.prepend(note);
-
-  let totalDue=0,totalPaid=0,totalRemaining=0,totalOverdue=0,totalLegacy=0;
-  const range=monthRange(month),earned=completedProjectEarningsForRange(range.from,range.to).employees,split=splitPayrollByEmployee(earned).result;
-  Array.from(card.querySelectorAll('.list-item[onclick*="toggleTimesheetRow"]')).forEach(row=>{
-    const click=row.getAttribute('onclick')||'',id=(click.match(/toggleTimesheetRow\('([^']+)'\)/)||[])[1];
-    if(!id)return;
-    const due=num(split[id]?.payout),st=salaryPaymentState(id,month,due);
-    totalDue+=st.due;totalPaid+=st.paid;totalRemaining+=st.remaining;if(st.overdue)totalOverdue+=st.remaining;
-    if(st.legacyMarked)totalLegacy+=st.paid;
-    const checkbox=row.querySelector('input[type="checkbox"]');
-    if(checkbox)checkbox.style.display='none';
-    const meta=row.querySelector('.li-meta');
-    if(meta){
-      meta.innerHTML='Начислено '+fmtMoney(st.due)+' · <span style="color:var(--green)">'+(st.legacyMarked?'прежняя отметка оплаты ':'выплачено ')+fmtMoney(st.paid)+'</span> · <span style="color:'+(st.overdue?'var(--red)':'var(--gold)')+'">осталось '+fmtMoney(st.remaining)+'</span>'+(st.overpaid>0.009?' · <b style="color:var(--red)">СВЕРХ НАЧИСЛЕНИЯ '+fmtMoney(st.overpaid)+'</b>':st.overdue?' · <b style="color:var(--red)">ПРОСРОЧЕНО</b>':st.full?' · <b style="color:var(--green)">ОПЛАЧЕНО</b>':'');
-    }
-    const right=row.lastElementChild;
-    if(right){
-      const sum=right.querySelector('.proj-sum');
-      if(sum){sum.textContent=st.remaining>0?'Остаток '+fmtMoney(st.remaining):'Оплачено';sum.style.color=st.remaining?(st.overdue?'var(--red)':'var(--gold)'):'var(--green)';}
-      if(session?.isAdmin&&!right.querySelector('[data-salary-pay]')){
-        const b=document.createElement('button');
-        b.type='button';b.className='btn btn-secondary';b.dataset.salaryPay=id;b.style.cssText='width:auto;padding:7px 10px;font-size:11px;white-space:nowrap';
-        b.textContent=st.remaining>0?'Выплатить':'История';
-        b.addEventListener('click',e=>{e.stopPropagation();openSalaryPaymentSheet(id,month);});
-        right.appendChild(b);
-      }
-    }
-  });
-  Array.from(card.querySelectorAll('.list-item')).forEach(row=>{
-    const name=row.querySelector('.li-name')?.textContent?.trim();
-    const sum=row.querySelector('.proj-sum');
-    if(!sum)return;
-    if(name==='Всего начислено за месяц')sum.textContent=fmtMoney(totalDue);
-    if(name==='Отмечено выплаченным'){row.querySelector('.li-name').textContent=totalLegacy?'Учтено выплаченным':'Фактически выплачено';sum.textContent=fmtMoney(totalPaid);sum.style.color='var(--green)';}
-    if(name==='Осталось выплатить'){sum.textContent=fmtMoney(totalRemaining);sum.style.color=totalOverdue?'var(--red)':'var(--gold)';}
-  });
-  if(totalLegacy)note.textContent+=' В том числе '+fmtMoney(totalLegacy)+' по прежним отметкам без отдельных денежных записей.';
-  if(totalOverdue>0){
-    const warn=document.createElement('div');
-    warn.className='note';warn.style.cssText='margin:8px 0 10px;border:1px solid rgba(224,82,82,.35);background:rgba(224,82,82,.08);color:var(--red);';
-    warn.textContent='Просрочено по зарплате: '+fmtMoney(totalOverdue);
-    note.after(warn);
-  }
-}
-if(typeof renderTimesheet==='function'){
-  const oldRenderTimesheetV3=renderTimesheet;
-  renderTimesheet=function(){const r=oldRenderTimesheetV3.apply(this,arguments);try{enhanceTimesheet();}catch(e){console.warn('[Payroll]',e);}return r;};
 }
 
 function obligationPeriod(row){

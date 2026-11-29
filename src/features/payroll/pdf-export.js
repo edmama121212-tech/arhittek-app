@@ -11,7 +11,7 @@ function exportTimesheetToPdf(employeeId, monthStr){
   const {result: payrollByEmp} = splitPayrollByEmployee(earnedMap);
   const e = earnedMap[employeeId];
   const p = payrollByEmp[employeeId] || {earned:0, payout:0, retained:0, isSalaried:false, salary:0};
-  const items = e ? e.items : [];
+  const items = [...(p.salary?[{name:'Оклад за месяц',amount:p.salary}]:[]),...(e?.items||[])];
   const paid = isTimesheetPaid(employeeId, monthStr);
   const payState = (typeof salaryPaymentState==='function') ? salaryPaymentState(employeeId, monthStr, p.payout) : {paid:paid?p.payout:0,remaining:paid?0:p.payout,overdue:false};
   const c = state.companyInfo || {};
@@ -66,7 +66,7 @@ function exportTimesheetToPdf(employeeId, monthStr){
   doc.rect(margin, y-4.5, contentWidth, 7.5, 'F');
   doc.setFont('Roboto','bold'); doc.setFontSize(9); doc.setTextColor(255);
   doc.text('Проект / начисление', margin+3, y);
-  doc.text('Сумма, ₽', margin+contentWidth-3, y, {align:'right'});
+  doc.text('Начислено, ₽', margin+contentWidth-3, y, {align:'right'});
   doc.setTextColor(0);
   y += 8;
 
@@ -93,8 +93,8 @@ function exportTimesheetToPdf(employeeId, monthStr){
   doc.setDrawColor(200); doc.line(margin, y, margin+contentWidth, y); y += 7;
 
   doc.setFont('Roboto','bold'); doc.setFontSize(11);
-  doc.text('Заработано за месяц:', margin, y);
-  doc.text(fmtMoney(p.earned), margin+contentWidth, y, {align:'right'});
+  doc.text('Начислено за месяц', margin, y);
+  doc.text(fmtMoney(p.payout), margin+contentWidth, y, {align:'right'});
   y += 7;
   if(p.isSalaried && p.retained > 0){
     doc.setFont('Roboto','normal'); doc.setFontSize(9.5); doc.setTextColor(90);
@@ -105,13 +105,21 @@ function exportTimesheetToPdf(employeeId, monthStr){
   }
   y += 3;
   doc.setFont('Roboto','bold'); doc.setFontSize(13); doc.setTextColor(BLUE[0],BLUE[1],BLUE[2]);
-  doc.text('К ВЫПЛАТЕ: ' + fmtMoney(p.payout), margin, y);
+  doc.text('Осталось выплатить ' + fmtMoney(payState.remaining), margin, y);
   doc.setTextColor(0);
   y += 7;
   doc.setFont('Roboto','normal'); doc.setFontSize(9.5);
   doc.setTextColor(payState.remaining<=0 ? 46 : payState.overdue ? 192 : 180, payState.remaining<=0 ? 125 : payState.overdue ? 82 : 125, payState.remaining<=0 ? 91 : 47);
-  doc.text('Выплачено: ' + fmtMoney(payState.paid) + ' · Осталось: ' + fmtMoney(payState.remaining) + (payState.overdue ? ' · ПРОСРОЧЕНО' : ''), margin, y);
+  doc.text('Выплачено по журналу ' + fmtMoney(payState.actualPaid??payState.paid) + (payState.overdue ? ' · Есть просрочка' : ''), margin, y);
   doc.setTextColor(0);
+  if(payState.credited){
+    y += 6;
+    doc.text('Зачтено из аванса ' + fmtMoney(payState.credited),margin,y);
+  }
+  if(payState.legacyMarked){
+    y += 6;
+    doc.text('Учтена прежняя отметка о выплате без записи в журнале.',margin,y);
+  }
 
   y += 20;
   if(y > 270) newPage();
