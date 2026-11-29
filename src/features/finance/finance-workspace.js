@@ -223,19 +223,21 @@ function financeHome(root, retainHeadingFocus){
  }
  const retry=!!(state.financialDataError||state.financialDataReady&&!verified||verified&&journal.active&&cash===null);
  const receipts=breakdownState(root,'receipts'),expenses=breakdownState(root,'expenses');
+ const recordExpense=btn('Добавить общий расход','record-company-expense','',!verified||!workspace?.active||!workspace.wallets.some(w=>w.active));
  const html='<div class="fw-overview-title"><h1>Финансы</h1>'+
   '<div class="fw-company-balance" title="Без денег заказчиков на ремонт"><span>Баланс компании</span><strong>'+amount(cash!=null&&cash>=0?cash:null)+'</strong></div>'+
   '<p>'+esc(period)+'</p></div>'+
   '<div class="studio-money-grid fw-overview-grid">'+
   card('revenue','Выручка','Поступления за месяц до вычета расходов',totals?.revenueLines===null
    ?'<small>Обновите данные для просмотра всех поступлений.</small>':breakdown('receipts',totals?.revenueLines,receipts.open))+
-  card('expense','Расход','Проектирование и общие расходы',breakdown('expenses',totals?.expenseLines,expenses.open))+
+  card('expense','Расход','Проектирование и общие расходы',recordExpense+breakdown('expenses',totals?.expenseLines,expenses.open))+
   card('net','Доход','Выручка за вычетом расходов')+'</div>'+
   incomeByDirection(totals)+
   (status?'<p class="fw-home-status" role="status">'+esc(status)+(retry?' '+btn('Обновить','refresh'):'')+'</p>':'')+
   (pending()?'<div class="fw-warning">Проверьте результат последней операции. '+btn('Проверить','retry')+'</div>':'');
  if(root.financeMarkup===html)return;
  const active=document.activeElement;
+ const expenseButtonFocused=root.contains(active)&&active?.dataset.fw==='record-company-expense';
  const focused=active?.closest('.fw-breakdown');
  const focusSelector=focused?(focused.classList.contains('fw-company-receipts')?'.fw-company-receipts':'.fw-company-expenses')+' '+active.localName:null;
  root.innerHTML=html;root.financeMarkup=html;
@@ -243,6 +245,7 @@ function financeHome(root, retainHeadingFocus){
  restoreBreakdown(root,'receipts',receipts);
  restoreBreakdown(root,'expenses',expenses);
  if(focusSelector)root.querySelector(focusSelector)?.focus({preventScroll:true});
+ else if(expenseButtonFocused)root.querySelector('[data-fw="record-company-expense"]')?.focus({preventScroll:true});
 }
 function render(){
  const view=$('view-finance');if(!view)return;
@@ -571,6 +574,27 @@ async function act(action,id){
  if(action==='refresh'){await loadAll();lastRead=Date.now();render();return;}if(['overview','calendar','forecast'].includes(action)){tab=action;render();return;}
  if(action==='retry'){const p=pending();if(p)await send(p.command,p.payload,p);return;}
  if(!ready())throw new Error('Сначала обновите данные');const s=snapshot();
+ if(action==='record-company-expense'){
+  const wallets=s.wallets.filter(w=>w.active);
+  if(!s.active||!wallets.length)throw new Error('Сначала подтвердите остаток компании');
+  const wallet=wallets.length===1?'<input type="hidden" name="wallet_id" value="'+esc(wallets[0].id)+'">':
+   select('Счёт оплаты','wallet_id',[['','Выберите счёт'],...wallets.map(w=>[w.id,w.is_default?'Наличные':w.name])]);
+  form('Общий расход компании',input('На что потратили','label')+input('Сумма, ₽','amount','','number')+
+   input('Дата оплаты','date',s.as_of,'date')+wallet,f=>({command:'record',payload:{
+    label:f.label.trim(),reason:f.reason.trim(),amount:Number(f.amount),date:f.date,wallet_id:f.wallet_id,
+    direction:'expense',funding:'reserve'
+   }}),{reasonFromLabel:true,submit:'Сохранить расход'});
+  const fields=modal.querySelector('form').elements;
+  fields.label.required=true;
+  fields.label.minLength=3;
+  fields.label.maxLength=180;
+  fields.amount.required=true;
+  fields.date.required=true;
+  fields.date.max=s.as_of;
+  if(s.start_date)fields.date.min=s.start_date;
+  fields.wallet_id.required=true;
+  return;
+ }
  const projects=[['','Без проекта'],...(state.financialProjects||state.projects||[]).filter(p=>!p.deleted_at).map(p=>[p.id,p.name])],employees=[['','Без сотрудника'],...(state.employees||[]).filter(e=>!e.deleted_at).map(e=>[e.id,e.name])];
  const walletOptions=walletOptionsFor(s);
  const funding=[['reserve','Свободный резерв'],...Object.keys(s.balances||{}).filter(k=>k!=='reserve'&&!k.startsWith('obligation:')).map(k=>[k,accountName(k)])];
@@ -767,6 +791,7 @@ style.textContent += `
 #financeWorkspace .fw-overview-grid span{font-size:1rem;font-weight:600;line-height:1.35}
 #financeWorkspace .fw-overview-grid strong{font-variant-numeric:tabular-nums;font-size:clamp(1.45rem,3vw,2.45rem);letter-spacing:-.03em;line-height:1.15;overflow-wrap:anywhere}
 #financeWorkspace .fw-overview-grid small,.fw-home-status{color:var(--text-dim);font-size:.85rem;line-height:1.45}
+#financeWorkspace .fw-overview-grid [data-fw="record-company-expense"]{min-height:44px;width:auto;max-width:100%;margin:4px 0 0;padding:8px 14px;white-space:normal}
 #financeWorkspace .fw-overview-grid article:first-child{border-color:var(--blue);background:var(--blue-soft);color:var(--text)}
 @media(max-width:600px){
  #financeWorkspace .fw-overview-title{grid-template-columns:1fr auto;grid-template-areas:"heading period" "balance balance";gap:14px 8px}

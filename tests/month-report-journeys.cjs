@@ -92,7 +92,9 @@ async function run(browser, spec, index) {
     await page.waitForFunction(()=>typeof hasVerifiedAccess==='function'&&hasVerifiedAccess()&&state.financialDataReady&&!loadAllInFlight);
     await page.locator('#nav-finance').click();
     const workspace=page.locator('#financeWorkspace');
-    assert.equal(await workspace.getByRole('button').count(),0);
+    const expenseAction=workspace.getByRole('button',{name:'Добавить общий расход',exact:true});
+    assert.equal(await workspace.getByRole('button').count(),1);
+    assert.equal(await expenseAction.isEnabled(),spec.active!==false);
     const expectedCash=spec.active===false?null:75000;
     const balance=workspace.locator('.fw-overview-title .fw-company-balance strong');
     assert.equal(parseRubles(await balance.innerText()),expectedCash,spec.task);

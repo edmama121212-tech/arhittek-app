@@ -42,6 +42,7 @@ try{
  if(file&&fs.existsSync(file))return route.fulfill({path:file,contentType:/\.js$/.test(file)?'text/javascript':file.endsWith('.html')?'text/html':file.endsWith('.css')?'text/css':undefined});return route.fulfill({body:'',contentType:'text/javascript'});});
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.exposeFunction('__receiptRows',async()=>(await db.query('select * from public.ledger_entries')).rows);
+ await page.exposeFunction('__companyExpenseRows',async()=>(await db.query('select * from public.company_expenses')).rows);
  await page.exposeFunction('__financeRPC',async({name,args={}})=>{try{let data;
  if(name==='get_financial_journal')data=await snapshot();
  else if(name==='confirm_financial_operation')data=(await db.query('select public.confirm_financial_operation($1,$2,$3,$4) j',[args.p_command,args.p_payload,args.p_operation,args.p_revision])).rows[0].j;
@@ -88,7 +89,7 @@ try{
  const homeLabels=['Выручка','Расход','Доход'];
  const homeCash=page.locator('#financeWorkspace .fw-overview-title .fw-company-balance strong');
  eq(await page.locator('.studio-money-grid article span').allTextContents(),homeLabels);
- eq(await page.locator('#financeWorkspace button').count(),0);
+ eq(await page.locator('#financeWorkspace button').count(),1);
  await page.locator('#settingsBtn').click();
  await page.locator('#studio-finance summary').click();
  const balanceOpener=page.locator('[data-finance-tool="balance"]');
@@ -522,6 +523,38 @@ try{
    eq(held(afterOffice.workspace),held(beforeOffice.workspace));
    await denied(()=>db.query("insert into public.company_expenses(id,amount,expense_date,category) values($1,$2,$3,'Офис')",[U(1006),afterOffice.workspace.company_cash+0.01,receiptDay]));
  }
+ // The Finance shortcut posts only a company expense, using the same live reporting sources.
+ await page.evaluate(async()=>{
+   const previous=sb.rpc.bind(sb);
+   sb.rpc=async(name,args)=>{
+     const result=await previous(name,args);
+     if(name==='confirm_finance_workspace'&&!result.error)__db.company_expenses=await __companyExpenseRows();
+     return result;
+   };
+   __db.company_expenses=await __companyExpenseRows();
+   await loadAll();
+ });
+ await page.locator('#nav-finance').click();
+ const expense=workspace.getByRole('button',{name:'Добавить общий расход',exact:true});
+ const beforeExpense=await snapshot();
+ const expenseTotal=workspace.locator('[data-metric="expense"] strong');
+ const displayedMinor=async locator=>Math.round(Number((await locator.textContent()).replace(/[^\d,.-]/g,'').replace(',','.'))*100);
+ const beforeTotal=await displayedMinor(expenseTotal);
+ await expense.click();
+ eq(await modal.getByRole('heading').textContent(),'Общий расход компании');
+ eq(await modal.locator('[name="project_id"],[name="employee_id"],[name="funding"]').count(),0);
+ await modal.getByLabel('На что потратили').fill('Подписка на программу');
+ await modal.getByLabel('Сумма, ₽').fill('13.27');
+ const account=modal.locator('select[name="wallet_id"]');
+ if(await account.count())await account.selectOption(beforeExpense.workspace.wallets.find(w=>w.active&&w.is_default).id);
+ await modal.getByRole('button',{name:'Сохранить расход'}).evaluate(button=>{button.click();button.click();});
+ await modal.waitFor({state:'detached'});
+ const afterExpense=await snapshot();
+ eq(Math.round((beforeExpense.workspace.company_cash-afterExpense.workspace.company_cash)*100),1327);
+ eq(afterExpense.workspace.object_cash,beforeExpense.workspace.object_cash);
+ eq(await displayedMinor(expenseTotal),beforeTotal+1327);
+ eq((await db.query("select count(*)::int n from public.company_expenses where description like 'Подписка на программу%'")).rows[0].n,1);
+ eq(await expense.evaluate(el=>document.activeElement===el),true);
  eq(errors,[]);console.log(JSON.stringify({passed:checks,failed:[]}));
 }finally{await browser.close();await db.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
