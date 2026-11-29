@@ -13,6 +13,7 @@
         <div class="yn-btn selected" data-value="advance" style="flex-basis:48%;">Аванс</div>
         <div class="yn-btn" data-value="final_payment" style="flex-basis:48%;">Оплата остатка</div>
         <div class="yn-btn" data-value="materials_budget" style="flex-basis:48%;">Бюджет на материалы</div>
+        <button type="button" class="yn-btn" data-value="expense" hidden>Оплатить расход объекта</button>
         <div class="yn-btn" data-value="fee_payment" style="flex-basis:48%;">Выплата команде</div>
         <div class="yn-btn" data-value="withdrawal" style="flex-basis:100%;">Вывод средств из бюджета объекта</div>
       </div>
@@ -25,7 +26,7 @@
     <div class="field-row">
       <div class="field">
         <label>Сумма, ₽</label>
-        <input type="number" id="payment-amount" placeholder="0">
+        <input type="number" id="payment-amount" aria-describedby="payment-hint" placeholder="0">
       </div>
       <div class="field">
         <label>Фактическая дата платежа (можно прошедшую)</label>
@@ -33,14 +34,16 @@
       </div>
     </div>
 
+    <div id="payment-before-fields">
     <label style="display:flex;align-items:center;gap:10px"><input type="checkbox" role="switch" id="payment-before-start">Получено до начала текущего учёта, точная дата неизвестна</label>
     <p class="note">Прежняя оплата уменьшит долг клиента, но не увеличит сегодняшнюю выручку или деньги сверх начального остатка.</p>
+    </div>
     <div class="field">
       <label>Комментарий</label>
       <input type="text" id="payment-note" placeholder="например: наличными / переводом на карту / причина вывода средств...">
     </div>
 
-    <div class="note" id="payment-hint" style="margin-bottom:10px;"></div>
+    <div class="note" id="payment-hint" aria-live="polite" style="margin-bottom:10px;"></div>
 
     <button class="btn btn-primary" id="payment-save">Сохранить платёж</button>
   </div>

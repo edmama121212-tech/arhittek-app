@@ -31,6 +31,7 @@ const token='isolated-payment-integrity-'+'a'.repeat(48);
   await db.exec(read('supabase/migrations/'+fix));
 
   await db.exec(read('supabase/receipt-timing.sql'));
+  await db.exec(read('supabase/migrations/'+migrations.find(n=>n.endsWith('_client_receipt_ceiling.sql'))));
   const day=(await db.query("select to_char(clock_timestamp() at time zone 'Europe/Moscow','YYYY-MM-DD') as day")).rows[0].day;
   await db.exec('reset role');await db.query("update arhittek_finance.settings set opening_mode='reconciled',active=true,activated_at=$1::date::timestamp at time zone 'Europe/Moscow'",[day]);
   const owner=async()=>{await db.exec('reset role;set role anon');await db.query("select set_config('request.headers',$1,false)",[JSON.stringify({'x-session-token':token,'x-finance-client':'1'})]);};
@@ -54,6 +55,38 @@ const token='isolated-payment-integrity-'+'a'.repeat(48);
   eq((await snap()).workspace.cash,50000);
   await db.query("select set_config('request.headers','{}',false)");
   await assert.rejects(()=>cmd(payload,507));
+  await owner();
+  const project=id(11), receipt=id(512);
+  const pay=(key,type,amount,date=day)=>db.query(
+    'insert into public.ledger_entries(id,project_id,type,amount,entry_date) values($1,$2,$3,$4,$5)',
+    [key,project,type,amount,date]);
+  await pay(id(511),'advance',54000,earlier);await pay(receipt,'final_payment',108000,earlier);
+  await db.query('update public.projects set advance=108000,price=108000 where id=$1',[project]);
+  const walletBefore=(await snap()).workspace.cash;
+  await assert.rejects(()=>db.query('update public.ledger_entries set amount=54000 where id=$1',[receipt]));
+  await db.exec('reset role');
+  await assert.rejects(()=>db.query('update public.ledger_entries set amount=54000 where id=$1',[receipt]));
+  await db.transaction(async tx=>{
+    await tx.query(`insert into arhittek_finance.receipt_corrections(id,source_id,request,before_value,after_value,actor,transaction_id)
+      select $1,l.id,'{"command":"closed_receipt_amount","reason":"Owner verified both installments"}',to_jsonb(l),
+        to_jsonb(l)||jsonb_build_object('amount',54000),$2,txid_current() from public.ledger_entries l where l.id=$3`,
+      [id(513),id(1),receipt]);
+    await tx.query('update public.ledger_entries set amount=54000 where id=$1',[receipt]);
+    await tx.query('update public.projects set client_payment_limit=108000 where id=$1',[project]);
+  });
+  await owner();
+  eq((await snap()).workspace.cash,walletBefore);
+  eq((await db.query('select amount from public.ledger_entries where project_id=$1 order by id',[project])).rows.map(r=>Number(r.amount)),[54000,54000]);
+  await assert.rejects(()=>pay(id(514),'advance',0.01),/Лимит оплат/);
+  await assert.rejects(()=>pay(id(515),'income',1,earlier),/Лимит оплат/);
+  await assert.rejects(()=>db.query('update public.projects set advance=108000.01 where id=$1',[project]));
+  await db.query('update public.projects set advance=50000 where id=$1',[project]);
+  await assert.rejects(()=>pay(id(516),'final_payment',0.01),/Лимит оплат/);
+  await pay(id(517),'client_refund',100);
+  await db.query('update public.projects set advance=107900 where id=$1',[project]);
+  await assert.rejects(()=>pay(id(518),'income',100.01),/Лимит оплат/);
+  await pay(id(519),'income',100);
+  eq((await snap()).workspace.cash,walletBefore);
   console.log('Receipt corrections: cash, original source, retry, stale revision, tamper denial, prior receipts and access passed');
  }finally{await db.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

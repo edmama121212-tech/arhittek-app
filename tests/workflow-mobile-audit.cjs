@@ -138,6 +138,8 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
  },['invoice-b',null,'']);
  await fresh();
  await check('A late invoice-payment check keeps its original note and another payment form open',async()=>{
+  __db.ledger_entries.push({id:'workflow-site-budget',project_id:'workflow-build',type:'advance',amount:10000,entry_date:financeToday()});
+  await loadAll();
   openInvoicePayment('invoice-a');document.getElementById('cashInvoiceNote').value='Payment note A';
   const original=sb.from;let release,held=false;
   sb.from=function(table){const query=original.call(this,table);if(table==='invoices'&&!held){held=true;const then=query.then;query.then=(resolve,reject)=>(async()=>{await new Promise(r=>release=r);return then.call(query,x=>x);})().then(resolve,reject);}return query;};

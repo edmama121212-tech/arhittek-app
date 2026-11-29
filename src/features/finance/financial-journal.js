@@ -15,25 +15,31 @@ function budget(s){
   construction:window.ARHITTEKCash.constructionProject(s,p),completed:/заверш/i.test((s.statuses||[]).find(x=>x.id===p.status_id)?.name||''),team:Object.entries(b).filter(([k])=>k.startsWith('team:'+p.id+':')).map(([k,v])=>({employeeId:k.split(':')[2],month:k.split(':')[3],remaining:num(v),due:num(v),paid:0})),companyContribution:0,openingProjectFunds:0,receivedAfterSnapshot:0,amortization:0,directPaidAfterSnapshot:0,teamPaidAfterSnapshot:0}));
  return {cashBalance:total(b),companyReserve:num(b.reserve),available:num(b.reserve),amortization:num(b.amortization),projectsHeld:sum('project:'),teamHeld:sum('team:'),costsHeld:round(sum('costs:')+sum('obligation:')),constructionHeld:projects.filter(p=>p.construction).reduce((a,p)=>a+p.projectHeld,0),projects,warnings:[],countedCash:true,releasedOpeningFunds:0,openingFundsUsed:0};
 }
-async function rpc(name,args){const r=await sb.rpc(name,args);if(r.error)throw new Error(r.error.message||'Не удалось подтвердить операцию');return r.data;}
+async function rpc(name,args){const r=await sb.rpc(name,args);if(r.error)throw Object.assign(new Error(r.error.message||'Не удалось подтвердить операцию'),{code:r.error.code});return r.data;}
 let modal=null,busy=false;
 function field(label,id,value='',type='number'){return '<label class="field">'+esc(label)+'<input id="'+id+'" type="'+type+'" '+(type==='number'?'step="0.01" min="0" ':'')+'value="'+esc(value)+'"></label>';}
-function sheet(title,html,save){
+function sheet(title,html,save,retry=null){
  if(!ready())return showToast('Сначала обновите финансовые данные');
  if(modal)modal.remove();modal=document.createElement('div');modal.className='sheet-overlay active';modal.id='financialJournalSheet';
- modal.innerHTML='<div class="sheet" style="max-width:760px"><h3>'+esc(title)+'</h3>'+html+'<p id="journalFormError" role="alert" style="color:var(--red)"></p><button class="btn btn-primary" id="journalConfirm">Подтвердить</button><button class="btn btn-secondary" id="journalCancel">Закрыть</button></div>';
+ modal.setAttribute('role','dialog');modal.setAttribute('aria-modal','true');modal.setAttribute('aria-labelledby','financialJournalHeading');
+ modal.innerHTML='<div class="sheet" style="max-width:760px"><h3 id="financialJournalHeading">'+esc(title)+'</h3>'+html+'<p id="journalFormError" role="alert" style="color:var(--red)"></p><button class="btn btn-primary" id="journalConfirm">Подтвердить</button><button class="btn btn-secondary" id="journalCancel">Закрыть</button></div>';
  document.body.appendChild(modal);$('journalCancel').onclick=()=>{if(!busy){modal.remove();modal=null;}};
- const operation=crypto.randomUUID(),actor={employee:session.employeeId,token:session.token};let lockedPayload=null;
+ const operation=retry?.pending?.operation||crypto.randomUUID(),actor={employee:session.employeeId,token:session.token};let lockedPayload=retry?.pending?.proposal||null;
  $('journalConfirm').onclick=async()=>{if(busy||!ready()||actor.employee!==session?.employeeId||actor.token!==session?.token)return;busy=true;$('journalConfirm').disabled=true;$('journalFormError').textContent='';try{
-  const proposal=await save();
+  const proposal=retry?.pending?.proposal||await save();
   // Keep the same request through uncertain delivery; changed payload requires a new review.
   if(lockedPayload&&JSON.stringify(lockedPayload)!==JSON.stringify(proposal))throw new Error('Предыдущая отправка могла сохраниться. Закройте форму и обновите журнал перед изменением суммы.');
   lockedPayload=proposal;
+  if(retry)sessionStorage.setItem(retry.key,JSON.stringify({operation,proposal}));
   const j=await rpc('confirm_financial_operation',{p_command:proposal.command,p_payload:proposal.payload,p_operation:operation,p_revision:proposal.revision});
   if(actor.employee!==session?.employeeId||actor.token!==session?.token||!owner())return;
   if(!valid(j))throw new Error('Сервер не подтвердил полный остаток');state.financialJournal=j;
+  if(retry)sessionStorage.removeItem(retry.key);
   modal.remove();modal=null;await loadAll();showToast('Финансовая операция подтверждена');
- }catch(e){if(actor.employee===session?.employeeId&&actor.token===session?.token&&$('journalFormError'))$('journalFormError').textContent=e.message;}finally{busy=false;if($('journalConfirm'))$('journalConfirm').disabled=false;}};
+ }catch(e){
+  if(retry&&/^(22|23|40|42)/.test(String(e.code||''))){sessionStorage.removeItem(retry.key);lockedPayload=null;}
+  if(actor.employee===session?.employeeId&&actor.token===session?.token&&$('journalFormError'))$('journalFormError').textContent=e.message;
+ }finally{busy=false;if($('journalConfirm'))$('journalConfirm').disabled=false;}};
 }
 const reasonField=()=>field('Причина / комментарий','journalReason','','text');
 function positive(id){const raw=$(id).value;if(raw==='')throw new Error('Заполните все суммы');const v=Number(raw);if(!Number.isFinite(v)||v<0||Math.abs(round(v)-v)>1e-8)throw new Error('Суммы должны быть неотрицательными, до копейки');return v;}
@@ -76,9 +82,50 @@ async function closeProject(id){
  const preview=()=>{try{const existing=Object.entries(b).filter(([k])=>k==='costs:'+id||k.startsWith('team:'+id+':')).reduce((a,[,v])=>a+num(v),0);const held=extra().reduce((a,t)=>a+t.amount,0)+positive('journalCloseCosts')+team.reduce((a,t,i)=>a+positive('journalCloseTeam'+i),0);$('journalClosePreview').textContent='Изменение свободного резерва: '+money(num(b['project:'+id])+existing-held)+'. Общая сумма денег не изменится.';}catch(_){}};modal.addEventListener('input',preview);preview();
 }
 function accountName(k){if(k==='reserve')return 'Свободный резерв';if(k==='amortization')return 'Амортизация';const [kind,p,e,m]=k.split(':');const name=(state.financialProjects||state.projects).find(x=>x.id===p)?.name||p;return (kind==='project'?'Деньги проекта':kind==='costs'?'Расходы проекта':'Гонорар '+(findEmployee(e)?.name||'')+' '+m)+' · '+name;}
-function transfer(){const snap=state.financialJournal,b=snap.balances;const destinations=['reserve','amortization',...(state.projects||[]).map(p=>'project:'+p.id)];
+function siteFeeKey(id){return 'arhittek_site_fee_'+session.employeeId+'_'+id;}
+function pendingSiteFee(id){
+ try{return JSON.parse(sessionStorage.getItem(siteFeeKey(id))||'null');}catch(_){return null;}
+}
+function receiveSiteFee(id){
+ const project=(state.projects||[]).find(p=>p.id===id),snap=state.financialJournal;
+ if(!ready()||!snap?.active||!snap.workspace?.construction_fees_received||!project||!isConstructionProject(project)||!canAccessConstructionProject(id)){
+  showToast('Обновите данные объекта перед записью гонорара');return;
+ }
+ const from='project:'+id,available=num(snap.balances[from]),pending=pendingSiteFee(id),retry={key:siteFeeKey(id),pending};
+ if(pending){
+  const prior=pending.proposal.payload;
+  sheet('Проверить запись гонорара','<p>'+esc(project.name)+'</p>'+row('Гонорар к проверке',prior.amount)+
+   '<p>'+esc(fmtDate(prior.date))+' · '+esc(prior.reason)+'</p>',()=>pending.proposal,retry);
+  $('journalConfirm').textContent='Проверить запись';return;
+ }
+ if(available<=0){showToast('На объекте нет свободных денег для выплаты гонорара');return;}
+ const today=snap.workspace.as_of,start=snap.activated_at?ARHITTEKCash.day(new Date(snap.activated_at)):snap.workspace.start_date;
+ sheet('Записать полученный гонорар','<p>'+esc(project.name)+'</p>'+row('Доступно из денег объекта',available)+
+  field('Сумма, полученная компанией, ₽','journalSiteFeeAmount','','number')+
+  field('Дата получения','journalSiteFeeDate',today,'date')+
+  field('Основание выплаты','journalReason','','text'),async()=>{
+   const amount=positive('journalSiteFeeAmount'),date=$('journalSiteFeeDate').value,current=state.financialJournal;
+   if(!date||date>today||start&&date<start)throw new Error('Укажите фактическую дату получения в действующем периоде учёта');
+   if(amount<=0||amount>available)throw new Error('Укажите сумму от 0,01 ₽ до '+money(available));
+   if(!canAccessConstructionProject(id)||current?.revision!==snap.revision)throw new Error('Данные объекта изменились. Откройте форму заново.');
+   return {command:'transfer',revision:snap.revision,payload:{from,to:'reserve',amount,date,reason:reason()}};
+  },retry);
+ const amount=$('journalSiteFeeAmount'),date=$('journalSiteFeeDate');
+ amount.min='0.01';amount.step='0.01';amount.max=String(available);date.max=today;if(start)date.min=start;
+ $('journalConfirm').textContent='Подтвердить получение';amount.focus();
+}
+function transfer(){
+ const snap=state.financialJournal,b=snap.balances,projects=getFinancialProjects();
+ const sites=new Set(projects.filter(isConstructionProject).map(p=>p.id));
+ const sources=Object.keys(b).filter(key=>num(b[key])>0&&!key.startsWith('obligation:')&&!sites.has(key.split(':')[1]));
+ if(!sources.length){showToast('Свободных денег компании для распределения нет. Гонорар за стройку записывается в карточке объекта.');return;}
+ const destinations=['reserve','amortization',...projects.filter(p=>!p.deleted_at&&!sites.has(p.id)).map(p=>'project:'+p.id)];
  const select=(id,keys)=>'<select id="'+id+'">'+keys.map(k=>'<option value="'+esc(k)+'">'+esc(accountName(k))+(id==='journalFrom'?' · '+money(b[k]):'')+'</option>').join('')+'</select>';
- sheet('Распределить имеющиеся деньги','<p>Это перевод между назначениями внутри общей суммы. Для стройки укажите договорное основание вознаграждения компании.</p><label class="field">Откуда'+select('journalFrom',Object.keys(b).filter(k=>num(b[k])>0&&!k.startsWith('obligation:')))+'</label><label class="field">Куда'+select('journalTo',destinations)+'</label>'+field('Сумма','journalTransferAmount')+reasonField(),async()=>({command:'transfer',revision:snap.revision,payload:{from:$('journalFrom').value,to:$('journalTo').value,amount:positive('journalTransferAmount'),reason:reason()}}));
+ sheet('Распределить имеющиеся деньги','<p>Гонорар за стройку записывается в карточке объекта.</p><label class="field">Откуда'+select('journalFrom',sources)+'</label><label class="field">Куда'+select('journalTo',destinations)+'</label>'+field('Сумма','journalTransferAmount')+reasonField(),async()=>{
+  const from=$('journalFrom').value,to=$('journalTo').value;
+  if(!sources.includes(from)||!destinations.includes(to))throw new Error('Выберите источник и назначение денег компании');
+  return {command:'transfer',revision:snap.revision,payload:{from,to,amount:positive('journalTransferAmount'),reason:reason()}};
+ });
 }
 function reconcile(){const snap=state.financialJournal;sheet('Повторная сверка','<p>Все деньги по журналу: '+money(total(snap.balances))+'. Разница будет отдельной записью с вашей причиной и изменит свободный резерв.</p>'+field('Все деньги фактически','journalCash')+reasonField()+'<label><input type="checkbox" role="switch" id="journalChecked"> Фактическую сумму проверил</label>',async()=>{if(!$('journalChecked').checked)throw new Error('Подтвердите сверку');return {command:'reconcile',revision:snap.revision,payload:{cash:positive('journalCash'),reason:reason(),confirmed:true}};});}
 async function adjustReserve(){
@@ -183,5 +230,5 @@ document.addEventListener('click',async e=>{const button=e.target.closest('[data
  if(action==='adjust-reserve')await adjustReserve();else if(action==='history')await olderHistory();else if(action==='activate')await activate();else if(action==='close')await closeProject(id);else if(action==='transfer')transfer();else if(action==='reconcile')reconcile();else if(action==='reverse')reverse(id);else if(action==='income')openCompanyIncomeSheet(null);
  }catch(error){showToast(error.message);}finally{button.disabled=false;}});
 function clear(){modal?.remove();modal=null;$('journalSalaryField')?.remove();}
-window.ARHITTEKJournal={activate,adjustReserve,clear,active,valid,budget,renderFinance,reverseProjectPayment,salaryField,salaryDescription,safeFetch};
+window.ARHITTEKJournal={activate,adjustReserve,clear,active,valid,budget,renderFinance,pendingSiteFee,receiveSiteFee,reverseProjectPayment,salaryField,salaryDescription,safeFetch};
 })();

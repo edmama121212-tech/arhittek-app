@@ -59,23 +59,32 @@ function monthActuals(s,workspace,projects){
  register('construction','Строительство').cents=minor(workspace.construction_month?.revenue);
  register('rent','Аренда помещений');
  const other=register('other','Прочие доходы');
- let expense=minor(workspace.construction_month?.expense);
+ let expense=0;
+ const expenseLines=[];
+ const projectNames=new Map(projects.map(p=>[p.id,p.name]));
+ const typeLabels={salary_payment:'Зарплата',fee_payment:'Гонорар исполнителя',project_expense:'Расход проекта',payment:'Оплата'};
  for(const event of ARHITTEKCash.cashEvents(s)){
   const r=event.row,date=String(event.date).slice(0,10);
   if(r.received_before_start||date<from||date>asOf||construction.has(r.project_id)||ARHITTEKCash.isAdjustment(r)||ARHITTEKCash.isImportedExpense(r))continue;
   const refund=r.type==='client_refund'||r.purpose==='client_refund';
   if(!refund&&(r.type==='withdrawal'||r.purpose==='cash_handover'||r.category==='Вывод средств'))continue;
   const cents=minor(event.amount);
-  if(cents<0&&!refund){expense-=cents;continue;}
+  if(cents<0&&!refund){
+   expense-=cents;
+   const note=String(r.description||'').replace(/\[(?:salary|funded|plan):[^\]]+\]/g,'').trim();
+   expenseLines.push({date,amount:-cents/100,name:workspace.company_expense_labels?.[r.id]||note||r.category||typeLabels[r.type]||'Расход',
+    project:projectNames.get(r.project_id)||''});
+   continue;
+  }
   let destination;
   if(r.project_id)destination=directions.get('category:'+projectCategories.get(r.project_id));
   else if(r.category==='Аренда помещений')destination=directions.get('rent');
   (destination||other).cents+=cents;
  }
- const rows=[...directions.values()];
+ const rows=[...directions.entries()].map(([key,value])=>({key,...value}));
  const revenue=rows.reduce((sum,row)=>sum+row.cents,0);
  return {revenue:revenue/100,expense:expense/100,net:(revenue-expense)/100,from,
-  directions:rows.map(row=>({name:row.label,amount:row.cents/100}))};
+  expenseLines,directions:rows.map(row=>({key:row.key,name:row.label,amount:row.cents/100}))};
 }
 function managementSummary(s,workspace){
  const minor=v=>Math.round(Number(v||0)*100);
@@ -138,10 +147,20 @@ const homeMoney = new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'
 const monthLabel = new Intl.DateTimeFormat('ru-RU',{month:'long',year:'numeric',timeZone:'UTC'});
 function incomeByDirection(actuals){
  if(!actuals)return '';
- const rows=actuals.directions.map(({name,amount})=>'<tr><th scope="row">'+esc(name)+'</th><td>'+homeMoney.format(amount)+'</td></tr>').join('');
+ const section=(name,entries)=>entries.length?'<tbody aria-label="'+esc(name)+'"><tr class="fw-income-group"><th scope="rowgroup" colspan="2">'+esc(name)+'</th></tr>'+
+  entries.map(r=>'<tr data-direction-row><th scope="row">'+esc(r.name)+'</th><td>'+homeMoney.format(r.amount)+'</td></tr>').join('')+'</tbody>':'';
+ const rows=actuals.directions;
+ const design=rows.filter(r=>r.key.startsWith('category:'));
+ const fees=rows.filter(r=>r.key==='construction').map(r=>({...r,name:'Полученный гонорар'}));
+ const general=rows.filter(r=>(r.key==='rent'||r.key==='other')&&r.amount!==0);
  return '<section class="fw-direction-income"><h2 id="fw-income-heading">Доходы по направлениям</h2>'+
-  '<table aria-labelledby="fw-income-heading"><thead><tr><th scope="col">Направление</th><th scope="col">Доход за месяц</th></tr></thead><tbody>'+rows+'</tbody>'+
-  '<tfoot><tr><th scope="row">Итого до вычета расходов</th><td>'+homeMoney.format(actuals.revenue)+'</td></tr></tfoot></table></section>';
+  '<table aria-labelledby="fw-income-heading"><thead><tr><th scope="col">Направление</th><th scope="col">Доход за месяц</th></tr></thead>'+
+  section('Проектирование',design)+section('Строительство',fees)+section('Другие доходы компании',general)+'</table></section>';
+}
+function expenseBreakdown(actuals,open){
+ if(!actuals?.expenseLines.length)return '';
+ return '<details class="fw-company-expenses" '+(open?'open':'')+'><summary>Посмотреть расходы</summary><ul>'+
+  actuals.expenseLines.map(r=>'<li><div>'+esc(r.name)+'<small>'+esc([fmtDate(r.date),r.project].filter(Boolean).join(' · '))+'</small></div><b>'+homeMoney.format(r.amount)+'</b></li>').join('')+'</ul></details>';
 }
 function companyCash(workspace){
  if(!workspace)return null;
@@ -160,7 +179,7 @@ function financeHome(root, retainHeadingFocus){
  const day=verified&&workspace?workspace.as_of:ARHITTEKCash.day();
  const totals=verified?monthActuals(state,workspace||{as_of:day},getFinancialProjects()):null;
  const cash=verified&&journal.active?companyCash(workspace):null;
- const card=(label,value,detail)=>'<article><span>'+esc(label)+'</span><strong>'+((value==null)?'—':homeMoney.format(value))+'</strong><small>'+esc(detail)+'</small></article>';
+ const card=(label,value,detail,extra='')=>'<article><span>'+esc(label)+'</span><strong>'+((value==null)?'—':homeMoney.format(value))+'</strong><small>'+esc(detail)+'</small>'+extra+'</article>';
  const period=monthLabel.format(new Date(day.slice(0,7)+'-01T12:00:00Z'));
  let status='';
  if(!verified){
@@ -175,7 +194,7 @@ function financeHome(root, retainHeadingFocus){
  const retry=!!(state.financialDataError||state.financialDataReady&&!verified||verified&&journal.active&&cash===null);
  const html='<div class="fw-overview-title"><h1>Финансы</h1><p>'+esc(period)+'</p></div>'+
   '<div class="studio-money-grid fw-overview-grid">'+card('Заработали чистыми за месяц',totals?.net,'Доходы компании за вычетом расходов')+
-  card('Расходы за месяц',totals?.expense,'Фактически оплачено компанией')+
+  card('Расходы за месяц',totals?.expense,'Проектирование и общие расходы',expenseBreakdown(totals,root.querySelector('.fw-company-expenses')?.open))+
   card('Остаток баланса компании',cash!=null&&cash>=0?cash:null,'Без денег заказчиков на ремонт')+'</div>'+
   incomeByDirection(totals)+
   (status?'<p class="fw-home-status" role="status">'+esc(status)+(retry?' '+btn('Обновить','refresh'):'')+'</p>':'')+
@@ -187,6 +206,7 @@ function financeHome(root, retainHeadingFocus){
 function render(){
  const view=$('view-finance');if(!view)return;
  if(!owner()){clear();return;}
+ modal?.updateReceiptLimit?.();
  view.classList.add('finance-unified');let root=$('financeWorkspace');if(!root){root=document.createElement('section');root.id='financeWorkspace';view.appendChild(root);}
  const retainHeadingFocus=root.querySelector('h1')===document.activeElement;
  if(tab==='overview'||!enabled()){financeHome(root,retainHeadingFocus);return;}
@@ -255,12 +275,15 @@ function render(){
   const receipts=(state.ledger||[]).filter(x=>!x.deleted_at&&['advance','final_payment','income','materials_budget','construction_budget'].includes(x.type));
   const receiptCorrections=receipts.length?'<details class="fw-card" data-fw-section="receipt-corrections"><summary>Исправить дату или учёт оплаты клиента</summary><p>Оплата до начала текущего учёта сохраняется в проекте, но не прибавляется к уже подтверждённому начальному остатку. Каждое исправление требует причины.</p>'+receipts.map(x=>'<div class="fw-row"><span>'+esc((state.projects||[]).find(p=>p.id===x.project_id)?.name||'Оплата клиента')+' · '+money(x.amount)+' · '+esc(x.received_before_start?'Ранее получено, дата неизвестна':fmtDate(x.entry_date))+'</span>'+btn('Исправить оплату','correct-receipt',x.id,locked)+'</div>').join('')+'</details>':'';
   if(!ops.length)html+='<p class="fw-empty" data-fw-empty>В истории пока нет подтверждённых операций.</p>';
+  const closedReceipts=new Map(receipts.filter(r=>r.entry_date<s.start_date).map(r=>[r.id,r]));
   for(const o of ops){
-   const delta=number(o.cash_delta),reserve=o.balances_after?.reserve;
+   const originalDelta=number(o.cash_delta),closed=o.source_table==='ledger_entries'&&o.kind==='receipt'?closedReceipts.get(o.source_id):null;
+   const corrected=closed&&number(closed.amount)!==originalDelta;
+   const delta=corrected?number(closed.amount):originalDelta,reserve=o.balances_after?.reserve;
    const movement=delta<0?'Расход':delta>0?'Поступление':'Движение денег';
-   const canReverse=!['activate','obligation','obligation_release','receipt_correction','historical_receipt'].includes(o.kind)&&!o.reverses&&!o.is_reversed&&!reversed.has(o.id);
-   html+='<article class="fw-card" data-fw-operation data-fw-delta="'+esc(o.cash_delta)+'" data-fw-reason="'+esc(o.reason)+'"><h3>'+esc(historyTitle(o.reason))+'</h3><p>'+esc(new Date(o.created_at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}))+' · №'+o.revision+'</p>'+
-    row(movement,Math.abs(delta))+availableRows(reserve)+
+   const canReverse=!closed&&!['activate','obligation','obligation_release','receipt_correction','historical_receipt'].includes(o.kind)&&!o.reverses&&!o.is_reversed&&!reversed.has(o.id);
+   html+='<article class="fw-card" data-fw-operation data-fw-delta="'+esc(delta)+'" data-fw-reason="'+esc(o.reason)+'"><h3>'+esc(historyTitle(o.reason))+'</h3><p>'+esc(new Date(o.created_at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}))+' · №'+o.revision+'</p>'+
+    row(movement,Math.abs(delta))+(corrected?'<details><summary>Исправление до сверки</summary>'+row('Изначально было записано',originalDelta)+'</details>':'')+availableRows(reserve)+
     (canReverse?journalBtn('Отменить с причиной','reverse',o.id):'')+'</article>';
   }
   html+=btn('Более ранние операции','history','',locked)+receiptCorrections+btn('Корректировать резерв','reserve-adjust','',locked);
@@ -348,6 +371,79 @@ function bind(root,retainHeadingFocus){
 }
 function input(label,name,value='',type='text'){return '<label>'+esc(label)+'<input name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+(type==='number'?'min="0.01" step="0.01"':'')+'></label>';}
 function select(label,name,options,value=''){return '<label>'+esc(label)+'<select name="'+name+'">'+options.map(([id,label])=>'<option value="'+esc(id)+'" '+(String(id)===String(value)?'selected':'')+'>'+esc(label)+'</option>').join('')+'</select></label>';}
+function calendarSite(id){
+ const project=id&&getFinancialProjects().find(p=>p.id===id);
+ return project&&ARHITTEKCash.constructionProject(state,project)?project:null;
+}
+function siteFundingOwner(key){
+ const [kind,id]=String(key||'').split(':');
+ return ['project','costs','team'].includes(kind)?calendarSite(id):null;
+}
+function sitePlanPayment(item){
+ const site=calendarSite(item.project_id);
+ const held=item.funding.startsWith('obligation:');
+ const source=held?item.terms?.original_funding:item.funding;
+ if(!site&&!siteFundingOwner(source))return null;
+ const project='project:'+item.project_id;
+ const allowed=site&&(source===project||item.direction==='expense'&&(
+  source==='costs:'+item.project_id||item.employee_id&&String(source).startsWith('team:'+item.project_id+':'+item.employee_id+':')
+ ))&&(!held||item.direction==='expense'&&item.funding==='obligation:'+item.id);
+ if(!allowed)return {error:'Источник оплаты не соответствует объекту. Отмените неоплаченный остаток плана и создайте план из бюджета нужного объекта.'};
+ if(item.direction==='income')return null;
+ const available=Math.max(0,number(snapshot()?.balances?.[item.funding]));
+ return {available,message:'На эту оплату из денег объекта «'+site.name+'» доступно '+money(available)+'.'};
+}
+function bindPlanFunding(fields,options,direction){
+ const hint=document.createElement('p');
+ hint.setAttribute('role','status');fields.project_id.closest('label').after(hint);
+ const general=options.filter(([key])=>!siteFundingOwner(key));
+ const update=()=>{
+  const site=calendarSite(fields.project_id.value);
+  if(fields.funding){
+   const choices=site?[['project:'+site.id,'Бюджет объекта · '+site.name]]:general;
+   const previous=fields.funding.value;
+   fields.funding.replaceChildren(...choices.map(([key,name])=>new Option(name,key)));
+   if(choices.some(([key])=>key===previous))fields.funding.value=previous;
+  }
+  hint.hidden=!site;
+  if(site)hint.textContent=direction==='income'?'Деньги поступят на объект «'+site.name+'».':
+   'Источник — бюджет объекта «'+site.name+'». Доступно '+money(Math.max(0,number(snapshot()?.balances?.['project:'+site.id])))+'.';
+ };
+ fields.project_id.addEventListener('change',update);update();
+}
+function bindReceiptLimit(dialog,projectId,planKey){
+ const form=dialog.querySelector('form'),fields=form.elements,amount=fields.amount;
+ const submit=form.querySelector('button[type="submit"]'),hint=document.createElement('p');
+ hint.id='fw-receipt-limit';hint.setAttribute('role','status');amount.closest('label').after(hint);
+ amount.setAttribute('aria-describedby',hint.id);
+ const alert=form.querySelector('.fw-form-error');
+ let lastError='';
+ const update=(initial=false)=>{
+  const id=projectId(fields),project=id&&getFinancialProjects().find(p=>p.id===id);
+  const cap=project&&projectClientPaymentCap(project);
+  let error='',message=cap?cap.message:'';
+  if(cap){
+   const pending=planKey?snapshot()?.items?.find(item=>item.key===planKey)?.remaining:cap.remaining;
+   const maximum=Math.min(cap.remaining,number(pending));
+   const planMessage='По плану осталось получить '+money(maximum)+'.';
+   if(maximum<cap.remaining)message+=' '+planMessage;
+   amount.max=String(maximum);
+   if(initial&&planKey&&amount.valueAsNumber>maximum)amount.value=maximum>0?String(maximum):'';
+   if(cap.remaining<=0||amount.valueAsNumber>cap.remaining)error=cap.message;
+   else if(maximum<=0||amount.valueAsNumber>maximum)error=planMessage;
+  }else amount.removeAttribute('max');
+  hint.hidden=!cap;
+  if(hint.textContent!==message)hint.textContent=message;
+  if(lastError&&alert.textContent===lastError&&error!==lastError)alert.textContent='';
+  lastError=error;
+  amount.setCustomValidity(error);submit.disabled=!!error;
+  return error;
+ };
+ fields.project_id?.addEventListener('change',()=>update());
+ amount.addEventListener('input',()=>update());
+ dialog.updateReceiptLimit=()=>update();
+ update(true);
+}
 function form(title,html,build,options={}){
  if(!ready())throw new Error('Сначала обновите подтверждённые данные');modal?.remove();modal=document.createElement('div');modal.id='financeWorkspaceModal';modal.className='sheet-overlay active';
  const reasonField=options.reasonFromLabel?'':input('Основание операции','reason');
@@ -378,8 +474,9 @@ function form(title,html,build,options={}){
   const alert=event.currentTarget.querySelector('[role="alert"]');
   if(value?.length>=3&&alert.textContent===reasonError)alert.textContent='';
  });
+ if(options.receiptProject)bindReceiptLimit(modal,options.receiptProject,options.planKey);
  const actor=session.token;modal.querySelector('[data-close]').onclick=()=>{if(!busy)close();};
- modal.querySelector('form').onsubmit=async e=>{e.preventDefault();if(busy||actor!==session?.token||!owner())return;const f=Object.fromEntries(new FormData(e.target));try{if(options.reasonFromLabel&&!f.reason?.trim())f.reason=f.label.trim();if(f.reason.trim().length<3)throw new Error(reasonError);const command=build(f);await send(command.command,command.payload);if(actor===session?.token)close();}catch(error){if(actor===session?.token&&modal)modal.querySelector('[role="alert"]').textContent=error.message;}};
+ modal.querySelector('form').onsubmit=async e=>{e.preventDefault();if(busy||actor!==session?.token||!owner())return;const f=Object.fromEntries(new FormData(e.target));try{const limitError=modal.updateReceiptLimit?.();if(limitError)throw new Error(limitError);if(options.reasonFromLabel&&!f.reason?.trim())f.reason=f.label.trim();if(f.reason.trim().length<3)throw new Error(reasonError);const command=build(f);await send(command.command,command.payload);if(actor===session?.token)close();}catch(error){if(actor===session?.token&&modal)modal.querySelector('[role="alert"]').textContent=error.message;}};
 }
 async function send(command,payload,restore=null){
  if(busy||!ready())throw new Error('Дождитесь обновления финансов');const old=pending();if(old&&!restore)throw new Error('Сначала повторите подтверждение предыдущей отправки');
@@ -398,6 +495,11 @@ function correctReceipt(id){
  const mode=modal.querySelector('[name="mode"]'),date=modal.querySelector('[name="date"]');
  mode.value=e.received_before_start?'before':'date';date.max=snapshot().as_of;
  const sync=()=>{date.disabled=mode.value==='before';};mode.onchange=sync;sync();
+}
+async function paySiteFeePlan(projectId,key){
+ const item=snapshot()?.items?.find(row=>row.key===key&&row.project_id===projectId&&row.direction==='release');
+ if(!item||!calendarSite(projectId)||!canAccessConstructionProject(projectId))throw new Error('План гонорара изменился. Обновите карточку объекта.');
+ return act('pay',key);
 }
 async function act(action,id){
  if(!owner())return;
@@ -429,8 +531,15 @@ async function act(action,id){
    (record?'<input type="hidden" name="certainty" value="confirmed">':select('Согласование','certainty',[['confirmed','Согласовано'],['expected','Требует уточнения']],project?'expected':'confirmed'))+
    input('Отдельный комментарий для журнала','reason');
   const extra='<details class="fw-extra"><summary>Сотрудник, '+(direction==='expense'?'источник средств и ':'')+'другие реквизиты</summary>'+details+'</details>';
-  form(title,label+amount+timing+projectField+debt+extra,f=>({command:record?'record':'plan',payload:{...f,amount:number(f.amount),obligation:f.obligation==='true',direction,funding:direction==='income'||direction==='release'?f.project_id?'project:'+f.project_id:'reserve':f.funding,terms:{payroll_month:f.payroll_month||null,recorded_at:new Date().toISOString(),basis:f.reason,employee:f.employee_id?(state.employees||[]).filter(e=>e.id===f.employee_id).map(e=>({id:e.id,role:e.role,fixed_salary:e.fixed_salary}))[0]:null}}}),{reasonFromLabel:true,submit:record?'Записать оплату':'Добавить в план'});
+  form(title,label+amount+timing+projectField+debt+extra,f=>{
+   const site=calendarSite(f.project_id),obligation=f.obligation==='true';
+   const source=direction==='expense'&&!site?f.funding:f.project_id?'project:'+f.project_id:'reserve';
+   if(!site&&siteFundingOwner(source))throw new Error('Выберите бюджет того же объекта.');
+   if(site&&obligation&&number(f.amount)>number(snapshot()?.balances?.[source]))throw new Error('В бюджете этого объекта недостаточно денег для резервирования.');
+   return {command:record?'record':'plan',payload:{...f,amount:number(f.amount),obligation,direction,funding:source,terms:{payroll_month:f.payroll_month||null,recorded_at:new Date().toISOString(),basis:f.reason,employee:f.employee_id?(state.employees||[]).filter(e=>e.id===f.employee_id).map(e=>({id:e.id,role:e.role,fixed_salary:e.fixed_salary}))[0]:null}}};
+  },{reasonFromLabel:true,submit:record?'Записать оплату':'Добавить в план',receiptProject:record?fields=>fields.project_id.value:null});
   const fields=modal.querySelector('form').elements;
+  bindPlanFunding(fields,funding,direction);
   fields.label.required=true;
   fields.label.minLength=2;
   fields.label.maxLength=180;
@@ -475,7 +584,23 @@ async function act(action,id){
   }
  }else if(action==='pay'){
   const item=s.items.find(x=>x.key===id);if(!item)throw new Error('Обязательство уже изменено');
-  form(item.direction==='income'?'Подтвердить поступление':item.direction==='release'?'Подтвердить распределение':'Подтвердить фактическую выплату','<p>'+esc(item.label)+' · '+esc(accountName(item.funding))+'</p>'+input('Сумма фактической оплаты','amount',item.remaining,'number')+input('Дата','date',s.as_of,'date')+walletField('Место оплаты',walletOptions),f=>({command:'pay',payload:{...f,key:id,amount:number(f.amount)}}));
+  const siteFunds=sitePlanPayment(item);
+  if(siteFunds?.error)throw new Error(siteFunds.error);
+  if(siteFunds?.available===0)throw new Error(siteFunds.message);
+  const maximum=Math.min(item.remaining,siteFunds?.available??item.remaining);
+  const siteFee=item.direction==='release'&&calendarSite(item.project_id);
+  const wallet=siteFee?'<input type="hidden" name="wallet_id" value="'+esc(walletOptions[0]?.[0]||'')+'">':walletField('Место оплаты',walletOptions);
+  const info=siteFunds?'<p>'+esc(siteFunds.message)+'</p>':'';
+  form(item.direction==='income'?'Подтвердить поступление':item.direction==='release'?(siteFee?'Получить гонорар по плану':'Подтвердить распределение'):'Подтвердить фактическую выплату','<p>'+esc(item.label)+' · '+esc(accountName(item.funding))+'</p>'+info+input('Сумма фактической оплаты','amount',maximum,'number')+input(siteFee?'Дата получения':'Дата','date',s.as_of,'date')+wallet,f=>{
+   const current=snapshot()?.items?.find(x=>x.key===id);
+   if(!current||current.project_id!==item.project_id||current.funding!==item.funding)throw new Error('План изменился. Откройте его заново.');
+   const funds=sitePlanPayment(current);
+   if(funds?.error)throw new Error(funds.error);
+   if(funds&&number(f.amount)>funds.available)throw new Error(funds.message);
+   return {command:'pay',payload:{...f,key:id,amount:number(f.amount)}};
+  },
+   {receiptProject:item.direction==='income'&&item.project_id?()=>item.project_id:null,planKey:id});
+  if(siteFunds)modal.querySelector('[name="amount"]').max=String(maximum);
  }else if(action==='reschedule'){
   const item=s.items.find(x=>x.key===id);
   if(!item)throw new Error('Обязательство уже изменено');
@@ -559,12 +684,19 @@ style.textContent += `
 #financeWorkspace .studio-money-grid .fw-safe-reconcile{display:flex;align-items:center;min-height:44px;margin-top:6px;padding:4px 0;border:0;background:none;color:var(--blue);font:inherit;font-size:13px;font-weight:600;cursor:pointer}#financeWorkspace .fw-safe-reconcile:disabled{opacity:.45;cursor:default}
 
 #financeWorkspace .fw-direction-income{background:var(--card);border:1px solid var(--line);border-radius:18px;margin-top:16px;padding:clamp(16px,2.5vw,26px)}
+#financeWorkspace .fw-company-expenses summary{cursor:pointer;color:var(--blue);font-size:.86rem;padding:4px 0}
+#financeWorkspace .fw-company-expenses ul{list-style:none;margin:6px 0 0;padding:0}
+#financeWorkspace .fw-company-expenses li{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:9px 0;border-top:1px solid var(--line);font-size:.85rem}
+#financeWorkspace .fw-company-expenses li div{min-width:0;overflow-wrap:anywhere}
+#financeWorkspace .fw-company-expenses li small{display:block}
+#financeWorkspace .fw-company-expenses li b{font-variant-numeric:tabular-nums;white-space:nowrap}
+#financeWorkspace .fw-direction-income .fw-income-group th{width:auto;text-align:left;padding:14px 0 4px;border-bottom:0;font-weight:650}
 #financeWorkspace .fw-direction-income h2{font-size:1.15rem;margin:0 0 12px;color:var(--text)}
 #financeWorkspace .fw-direction-income table{width:100%;border-collapse:collapse;font:inherit;table-layout:fixed}
 #financeWorkspace .fw-direction-income th,#financeWorkspace .fw-direction-income td{padding:10px 0;border-bottom:1px solid var(--line);text-align:left;font-weight:400;overflow-wrap:anywhere;color:var(--text)}
 #financeWorkspace .fw-direction-income thead th{font-size:.85rem;color:var(--text-dim)}
 #financeWorkspace .fw-direction-income th:last-child,#financeWorkspace .fw-direction-income td{text-align:right;padding-left:8px;width:43%;font-variant-numeric:tabular-nums}
-#financeWorkspace .fw-direction-income tfoot th,#financeWorkspace .fw-direction-income tfoot td{border:0;padding-bottom:0;font-weight:700}
+#financeWorkspace .fw-direction-income tbody tr:last-child > *{border-bottom:0}
 #financeWorkspace .fw-overview-title{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:6px 0 22px}
 #financeWorkspace .fw-overview-title h1{margin:0;font-size:clamp(1.55rem,3vw,2.1rem);color:var(--text)}
 #financeWorkspace .fw-overview-title p{margin:0;color:var(--text-dim);font-size:.92rem}
@@ -585,7 +717,7 @@ style.textContent += `
 for(const name of ['renderAll','renderCashFinance']){const old=window[name];if(typeof old==='function')window[name]=function(){const r=old.apply(this,arguments);schedule();return r;};}
 for(const name of ['renderAnalytics','renderFinanceSalaries']){const old=window[name];if(typeof old==='function')window[name]=function(){if(enabled())return schedule();return old.apply(this,arguments);};}
 const oldClear=ARHITTEKJournal.clear;ARHITTEKJournal.clear=function(){clear();oldClear();};
-window.ARHITTEKFinanceWorkspace={correctReceipt,enabled,render,schedule,refresh,accepted,clear,selectedWallet,managementSummary,openTools};
+window.ARHITTEKFinanceWorkspace={paySiteFeePlan,correctReceipt,enabled,render,schedule,refresh,accepted,clear,selectedWallet,managementSummary,openTools};
 document.querySelector('.nav-btn[data-view="view-finance"]')?.addEventListener('click',()=>{tab='overview';settingsLink=null;schedule();if(enabled()&&Date.now()-lastRead>15000)void refresh();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&enabled()&&Date.now()-lastRead>30000)void refresh();});
 setInterval(()=>{if(enabled()&&!document.hidden&&(snapshot().as_of!==ARHITTEKCash.day()||document.getElementById('view-finance')?.classList.contains('active')&&Date.now()-lastRead>25000))void refresh();},30000);

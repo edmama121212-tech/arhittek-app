@@ -96,6 +96,46 @@ await test('final payment uses the unpaid part and only a confirmed receipt chan
   openPaymentSheet(editingProjectId);
   return [shown,planned-initial,suggested,excess,future-initial,confirmed-initial,paid,afterCancel-initial,remaining];
 },['200000',0,'150000',true,0,150000,'0',0,'150000']);
+await test('an explicit contract limit caps every receipt type and leaves other contracts unrestricted',async()=>{
+  const original=editingProjectId,id='limited-project';
+  const fields=name=>document.getElementById(name);
+  const amount=fields('payment-amount'),submit=fields('payment-save');
+  const type=value=>document.querySelector('#payment-type [data-value="'+value+'"]').click();
+  const enter=value=>{amount.value=value;amount.dispatchEvent(new Event('input',{bubbles:true}));};
+  __db.projects.push({id,name:'Договор с лимитом',category_id:'design',status_id:'done',price:108000,advance:54000,balance:54000,client_payment_limit:108000,fee_base:'m2'});
+  __db.ledger_entries.push({id:'first-advance',project_id:id,type:'advance',amount:54000,entry_date:financeToday()});
+  try{
+    await loadAll();openProjectSheet(id);openPaymentSheet(id);type('final_payment');
+    const initial=[amount.max,amount.value,submit.disabled];
+    enter('54000.01');
+    const over=submit.disabled;
+    await savePayment();
+    enter('54000');
+    state.ledger.push({id:'remote-payment',project_id:id,type:'final_payment',amount:54000});
+    await savePayment();
+    const concurrent=submit.disabled&&__db.ledger_entries.filter(row=>row.project_id===id&&row.type==='final_payment').length===0;
+    state.ledger=state.ledger.filter(row=>row.id!=='remote-payment');
+    const before=__db.ledger_entries.filter(row=>row.project_id===id&&!row.deleted_at).length;
+    enter('54000');await savePayment();openPaymentSheet(id);
+    const closed=['advance','final_payment','materials_budget'].every(value=>{
+      type(value);return submit.disabled&&amount.max==='0'&&fields('payment-hint').textContent.includes('Новые платежи от клиента недоступны');
+    });
+    fields('payment-before-start').checked=true;enter('1');await savePayment();
+    const cached=__db.projects.find(row=>row.id===id),recorded=__db.ledger_entries.filter(row=>row.project_id===id&&!row.deleted_at);
+    type('fee_payment');const expenseEnabled=!submit.disabled&&!amount.hasAttribute('max');
+    const staleLedger=projectClientPaymentCap({...cached,advance:1}).remaining;
+    const staleCard=projectClientPaymentCap({...cached,id:'legacy-only'}).remaining;
+    __db.ledger_entries.push({id:'cancelled-extra-payment',project_id:id,type:'final_payment',amount:1,entry_date:financeToday(),deleted_at:financeToday()});
+    await restoreItem('ledger_entries','cancelled-extra-payment','Прежний платёж');
+    const stayedCancelled=!!__db.ledger_entries.find(row=>row.id==='cancelled-extra-payment').deleted_at;
+    openPaymentSheet(original);const unrestricted=!submit.disabled&&!amount.hasAttribute('max');
+    return [initial,over,concurrent,before,closed,cached.advance,cached.balance,recorded.length,expenseEnabled,staleLedger,staleCard,stayedCancelled,unrestricted];
+  }finally{
+    __db.projects=__db.projects.filter(row=>row.id!==id);
+    __db.ledger_entries=__db.ledger_entries.filter(row=>row.project_id!==id);
+    await loadAll();openProjectSheet(original);openPaymentSheet(original);
+  }
+},[['54000','54000',false],true,true,1,true,108000,0,2,true,0,0,true,true]);
 await test('double click guard',async()=>{document.getElementById('payment-amount').value='10000';await Promise.all([savePayment(),savePayment()]);return __db.projects[0].advance},60000);
 await test('payment cancellation',async()=>{await cancelPayment(state.ledger.find(e=>e.type==='advance'&&e.amount===10000).id);return __db.projects[0].advance},50000);
 await test('restore cancelled payment recalculates project',async()=>{await loadDeferredData();const row=state.trash.ledger.find(e=>e.type==='advance'&&e.amount===10000);await restoreItem('ledger_entries',row.id,'Тестовый платёж');return [__db.projects[0].advance,__db.projects[0].balance]},[60000,140000]);

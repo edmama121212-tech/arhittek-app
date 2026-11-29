@@ -19,7 +19,16 @@ const snapshot=async()=>(await db.query('select public.get_financial_journal() j
 const cmd=(c,p,id,rev)=>db.query('select public.confirm_financial_operation($1,$2,$3,$4) j',[c,p,U(id),rev]);
 const eq=(a,b)=>{assert.deepEqual(a,b);checks++};
 
-await db.exec(fs.readFileSync('supabase/migrations/20261030192422_finance_workspace.sql','utf8'));await db.exec(fs.readFileSync('supabase/receipt-timing.sql','utf8'));await db.exec(fs.readFileSync('supabase/migrations/20261129124055_company_and_construction_cash.sql','utf8'));await role(1);
+await db.exec(fs.readFileSync('supabase/migrations/20261030192422_finance_workspace.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261031103834_finance_zero_start.sql','utf8'));
+await db.exec("update arhittek_finance.settings set opening_mode='reconciled',zero_start_date=null where singleton");
+await db.exec(fs.readFileSync('supabase/receipt-timing.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261120020000_finance_spending_limits.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261129124055_company_and_construction_cash.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261129125808_client_receipt_ceiling.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261129145700_monthly_construction_income.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261129145701_separate_department_funds.sql','utf8'));
+await role(1);
 let j=await snapshot();const activatePayload={reason:'Isolated verified cash',confirmed:true,fingerprint:j.fingerprint,cash:100000,amortization:0,projects:[]};
 const path=require('path'),{chromium,webkit}=require('playwright'),root=path.resolve(__dirname,'..');
 const browser=await(process.env.CATALOG_BROWSER==='webkit'?webkit:chromium).launch({executablePath:process.env.BROWSER_EXECUTABLE||undefined,headless:true,args:process.env.CATALOG_BROWSER==='webkit'?[]:['--no-sandbox','--disable-dev-shm-usage']});
@@ -255,6 +264,220 @@ try{
  await page.locator('#journalConfirm').click();await page.waitForSelector('#financialJournalSheet',{state:'detached'});
  const reversed=await db.query('select advance,balance,(select deleted_at is not null from public.ledger_entries where id=$2) cancelled from public.projects where id=$1',[designId,validReceipt]);
  eq([Number(reversed.rows[0].advance),Number(reversed.rows[0].balance),reversed.rows[0].cancelled],[50000,50000,true]);
+ await db.query('update public.projects set client_payment_limit=50090.25 where id=$1',[designId]);
+ await page.evaluate(async id=>{
+   closeProjectSheet();
+   Object.assign(__db.projects.find(p=>p.id===id),{client_payment_limit:50090.25,advance:50000});
+   __db.ledger_entries=await __receiptRows();
+   await loadAll();
+   const rpc=sb.rpc.bind(sb);window.__workspaceSends=0;
+   sb.rpc=(name,args)=>{if(name==='confirm_finance_workspace')++window.__workspaceSends;return rpc(name,args);};
+   ARHITTEKFinanceWorkspace.openTools('more');
+ },designId);
+ await workspace.locator('[data-fw="record-income"]').click();
+ await modal.locator('[name="label"]').fill('Часть оплаты по договору');
+ const projectField=modal.locator('[name="project_id"]'),submit=modal.locator('button[type="submit"]');
+ const limitHint=modal.locator('#fw-receipt-limit');
+ await projectField.selectOption(designId);
+ eq(await amount.getAttribute('max'),'90.25');
+ eq(await amount.getAttribute('aria-describedby'),'fw-receipt-limit');
+ eq(await limitHint.isVisible(),true);
+ await amount.fill('90.26');eq(await submit.isDisabled(),true);
+ await amount.fill('90.25');eq(await submit.isEnabled(),true);
+ await page.evaluate(id=>{state.projects.find(p=>p.id===id).advance=50090.25;
+   document.querySelector('#financeWorkspaceModal form').requestSubmit();},designId);
+ eq(await page.evaluate(()=>__workspaceSends),0);eq(await submit.isDisabled(),true);eq(await amount.getAttribute('max'),'0');
+ eq((await limitHint.textContent()).length>0,true);
+ await projectField.selectOption('');
+ eq(await amount.getAttribute('max'),null);eq(await submit.isEnabled(),true);eq(await limitHint.isVisible(),false);
+ await modal.locator('[data-close]').click();
+
+ const plan=await db.query('select public.confirm_finance_workspace($1,$2,$3,$4) j',['plan',{
+   label:'Оплата частями',reason:'Согласована оплата частями',amount:150,direction:'income',project_id:designId,
+   funding:'project:'+designId,certainty:'confirmed',due_date:receiptDay
+ },U(905),(await snapshot()).revision]);
+ const key=plan.rows[0].j.workspace.items.find(item=>item.label==='Оплата частями').key;
+ await page.evaluate(async()=>{await loadAll();ARHITTEKFinanceWorkspace.openTools('calendar');});
+ await workspace.locator('[data-fw="pay"][data-id="'+key+'"]').click();
+ eq(await amount.inputValue(),'90.25');eq(await amount.getAttribute('max'),'90.25');eq(await submit.isEnabled(),true);
+ await amount.fill('91');eq(await submit.isDisabled(),true);
+ await amount.fill('90.25');await modal.locator('[name="reason"]').fill('Поступили деньги по договору');await submit.click();
+ await modal.waitFor({state:'detached'});
+ eq(await page.evaluate(()=>__workspaceSends),1);
+ eq(Number((await snapshot()).workspace.items.find(item=>item.key===key).remaining),59.75);
+ const paidProject=(await db.query('select advance,client_payment_limit from public.projects where id=$1',[designId])).rows[0];
+ eq([Number(paidProject.advance),Number(paidProject.client_payment_limit)],[50090.25,50090.25]);
+ const buildId=U(11),buildAccount='project:'+buildId,buildName='Стройка заказчика';
+ await page.evaluate(async({id,name})=>{
+   __db.projects.push({id,name,category_id:'build',status_id:'active',price:500000,advance:0});
+   await loadAll();ARHITTEKFinanceWorkspace.openTools('more');
+ },{id:buildId,name:buildName});
+ const beforeSite=await snapshot();
+ await workspace.locator('[data-fw="record-income"]').click();
+ await projectField.selectOption(buildId);
+ eq(await modal.getByText('Деньги поступят на объект «'+buildName+'».',{exact:true}).isVisible(),true);
+ await modal.locator('[name="label"]').fill('Аванс на закупки');await amount.fill('600');await submit.click();
+ await modal.waitFor({state:'detached'});
+ const fundedSite=await snapshot(),openingSiteFunds=Number(beforeSite.balances[buildAccount]||0);
+ eq(Number(fundedSite.balances[buildAccount]),openingSiteFunds+600);
+ eq(fundedSite.balances.reserve,beforeSite.balances.reserve);
+ await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('calendar'));
+ const makeSitePlan=async(label,value,obligation=false)=>{
+   await workspace.locator('[data-fw="expense"]').click();
+   await projectField.selectOption(buildId);
+   const funding=modal.locator('[name="funding"]');
+   eq(await funding.locator('option').evaluateAll(options=>options.map(o=>o.value)),[buildAccount]);
+   await projectField.selectOption(designId);
+   eq(await funding.locator('option[value="reserve"]').count(),1);
+   eq(await funding.locator('option[value="'+buildAccount+'"]').count(),0);
+   await projectField.selectOption(buildId);
+   await modal.locator('[name="label"]').fill(label);await amount.fill(value);
+   if(obligation)await modal.locator('[name="obligation"]').selectOption('true');
+   await submit.click();await modal.waitFor({state:'detached'});
+   return (await snapshot()).workspace.items.find(item=>item.label===label);
+ };
+ const materialsPlan=await makeSitePlan('Окончательная закупка материалов','1000');
+ eq(materialsPlan.funding,buildAccount);
+ const siteBalance=Number(fundedSite.balances[buildAccount]);
+ await workspace.locator('[data-fw="pay"][data-id="'+materialsPlan.key+'"]').click();
+ eq(await amount.getAttribute('max'),String(Math.min(1000,siteBalance)));
+ await amount.fill('230');await modal.locator('[name="reason"]').fill('Материалы для этого объекта');
+ await submit.click();await modal.waitFor({state:'detached'});
+ const afterMaterials=await snapshot();
+ eq(Number(afterMaterials.balances[buildAccount]),siteBalance-230);
+ eq(afterMaterials.balances.reserve,beforeSite.balances.reserve);
+ const hold=await makeSitePlan('Оплата подрядчику','70',true);
+ eq(hold.terms.original_funding,buildAccount);eq(hold.funding,'obligation:'+hold.id);
+ await workspace.locator('[data-fw="pay"][data-id="'+hold.key+'"]').click();
+ eq(await amount.getAttribute('max'),'70');
+ await modal.locator('[name="reason"]').fill('Расчёт с подрядчиком');await submit.click();await modal.waitFor({state:'detached'});
+ const afterHold=await snapshot();
+ eq(afterHold.balances.reserve,beforeSite.balances.reserve);eq(Number(afterHold.balances[buildAccount]),siteBalance-300);
+ eq(Number(afterHold.balances[hold.funding]||0),0);
+ const sends=await page.evaluate(()=>__workspaceSends);
+ await page.evaluate(({source,id})=>{
+   const items=state.financialJournal.workspace.items;
+   const base=items.find(i=>i.key===id);
+   items.push({...base,key:'old-company-source',funding:'reserve'},{...base,key:'other-project',project_id:null,funding:source});
+   ARHITTEKFinanceWorkspace.render();
+ },{source:buildAccount,id:materialsPlan.key});
+ for(const id of ['old-company-source','other-project']){
+   await workspace.locator('[data-fw="pay"][data-id="'+id+'"]').click();
+   eq(await modal.count(),0);
+   eq(await page.locator('#toast').textContent(),'Источник оплаты не соответствует объекту. Отмените неоплаченный остаток плана и создайте план из бюджета нужного объекта.');
+ }
+ eq(await page.evaluate(()=>__workspaceSends),sends);
+ await page.evaluate(({site,worker,baseKey})=>{
+   const journal=state.financialJournal,ws=journal.workspace,base=ws.items.find(i=>i.key===baseKey);
+   for(const [key,funding,employee_id,value] of [
+    ['own-costs','costs:'+site,null,40],['own-team','team:'+site+':'+worker+':2026-11',worker,20]
+   ]){
+    ws.items.push({...base,key,funding,employee_id,origin:'funded',remaining:value});
+    for(const balances of new Set([ws.balances,journal.balances])){
+     balances['project:'+site]-=value;balances[funding]=value;
+    }
+   }
+   ws.items.push({...base,id:'foreign-hold',key:'foreign-hold',funding:'obligation:foreign-hold',terms:{original_funding:'reserve'}});
+   ARHITTEKFinanceWorkspace.render();
+ },{site:buildId,worker:U(2),baseKey:materialsPlan.key});
+ for(const [key,max] of [['own-costs','40'],['own-team','20']]){
+   await workspace.locator('[data-fw="pay"][data-id="'+key+'"]').click();eq(await amount.getAttribute('max'),max);
+   await modal.locator('[data-close]').click();
+ }
+ await workspace.locator('[data-fw="pay"][data-id="foreign-hold"]').click();eq(await modal.count(),0);
+ await workspace.locator('[data-fw="pay"][data-id="'+materialsPlan.key+'"]').click();
+ await amount.fill('50');await modal.locator('[name="reason"]').fill('Проверка доступных денег');
+ await page.evaluate(account=>{
+   const journal=state.financialJournal;
+   for(const balances of new Set([journal.balances,journal.workspace.balances])){
+    balances.reserve+=balances[account]-10;balances[account]=10;
+   }
+ },buildAccount);
+ await submit.click();
+ eq(await modal.getByRole('alert').textContent(),await page.evaluate(()=> 'На эту оплату из денег объекта «Стройка заказчика» доступно '+new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(10)+'.'));
+ eq(await page.evaluate(()=>__workspaceSends),sends);
+ await modal.locator('[data-close]').click();await page.evaluate(async()=>{await loadAll();});
+ const beforeFee=await snapshot(),free=Number(beforeFee.balances[buildAccount]);
+ await page.evaluate(async id=>{
+   __db.ledger_entries=await __receiptRows();await loadAll();openObjectView(id);
+   const rpc=sb.rpc.bind(sb);
+   window.__feeCommands=[];
+   sb.rpc=async(name,args)=>{
+     const result=await rpc(name,args);
+     if(name==='confirm_financial_operation'&&args.p_command==='transfer'){
+       __feeCommands.push(args.p_operation);
+       if(__feeCommands.length===1&&!result.error)return {data:null,error:{message:'Ответ не получен'}};
+     }
+     return result;
+   };
+ },buildId);
+ const feeButton=page.locator('#objSummary [data-record-site-fee]'),feeDialog=page.locator('#financialJournalSheet');
+ await feeButton.click();
+ const feeAmount=feeDialog.getByLabel('Сумма, полученная компанией, ₽');
+ eq(await feeAmount.inputValue(),'');eq(Number(await feeAmount.getAttribute('max')),free);
+ await feeAmount.fill(String(free+0.01));await feeDialog.getByLabel('Основание выплаты').fill('Гонорар по акту работ');
+ await feeDialog.locator('#journalConfirm').click();
+ eq((await feeDialog.getByRole('alert').textContent()).includes('Укажите сумму'),true);
+ await feeAmount.fill('45.25');await feeDialog.locator('#journalConfirm').click();
+ await page.waitForFunction(()=>document.querySelector('#journalFormError')?.textContent.includes('Ответ не получен'));
+ await feeDialog.locator('#journalCancel').click();await page.evaluate(async()=>{await loadAll();});
+ eq(await feeButton.innerText(),'Проверить запись гонорара');
+ await feeButton.click();eq(await feeDialog.locator('input').count(),0);await feeDialog.locator('#journalConfirm').click();
+ await feeDialog.waitFor({state:'detached'});await page.waitForFunction(()=>!loadAllInFlight);
+ const afterFee=await snapshot(),fees=w=>Number(w.construction_fees_received[buildId]||0);
+ const held=w=>Number(w.construction_cash_by_project[buildId]||0);
+ eq(fees(afterFee.workspace)-fees(beforeFee.workspace),45.25);
+ eq(held(beforeFee.workspace)-held(afterFee.workspace),45.25);
+ eq(Number(afterFee.workspace.company_cash)-Number(beforeFee.workspace.company_cash),45.25);
+ eq(Number(afterFee.workspace.construction_month.revenue)-Number(beforeFee.workspace.construction_month.revenue),45.25);
+ eq(afterFee.workspace.cash,beforeFee.workspace.cash);
+ eq(afterFee.workspace.wallets,beforeFee.workspace.wallets);
+ eq(await page.evaluate(()=>__feeCommands.length===2&&__feeCommands[0]===__feeCommands[1]),true);
+ eq(await page.evaluate(id=>getConstructionFinancials(state.projects.find(p=>p.id===id)).balance,buildId),held(afterFee.workspace));
+ const feeOp=afterFee.operations.find(o=>o.reason==='Гонорар по акту работ');
+ eq([feeOp.kind,feeOp.cash_delta,feeOp.changes[buildAccount],feeOp.changes.reserve],['transfer',0,-45.25,45.25]);
+ await cmd('reverse',{operation:feeOp.id,reason:'Отмена проверочного получения'},985,afterFee.revision);
+ const afterUndo=await snapshot();
+ eq(fees(afterUndo.workspace),fees(beforeFee.workspace));eq(held(afterUndo.workspace),held(beforeFee.workspace));
+ eq(afterUndo.workspace.company_cash,beforeFee.workspace.company_cash);
+ eq(afterUndo.workspace.construction_month.revenue,beforeFee.workspace.construction_month.revenue);
+ const scheduledFee=await db.query('select public.confirm_finance_workspace($1,$2,$3,$4) j',['plan',{
+   label:'Гонорар по этапу',reason:'По договору с заказчиком',amount:12.55,direction:'release',
+   funding:buildAccount,project_id:buildId,certainty:'confirmed',due_date:receiptDay
+ },U(986),afterUndo.revision]);
+ const feeKey=scheduledFee.rows[0].j.workspace.items.find(item=>item.label==='Гонорар по этапу').key;
+ await page.evaluate(async()=>{await loadAll();});
+ eq(await feeButton.innerText(),'Записать гонорар вне плана');
+ const plannedFeeButton=page.locator('#objSummary [data-site-fee-plan]').filter({hasText:'Гонорар по этапу'});
+ await plannedFeeButton.click();eq(await modal.locator('h2').innerText(),'Получить гонорар по плану');
+ eq(Number(await modal.locator('[name="amount"]').inputValue()),12.55);
+ await modal.locator('[name="reason"]').fill('Оплата по этапу подтверждена заказчиком');
+ await modal.locator('[type="submit"]').click();await modal.waitFor({state:'detached'});
+ const settledFee=await snapshot();
+ eq(settledFee.workspace.items.some(item=>item.key===feeKey),false);
+ eq(Math.round((fees(settledFee.workspace)-fees(afterUndo.workspace))*100),1255);
+ eq(Math.round((held(afterUndo.workspace)-held(settledFee.workspace))*100),1255);
+ eq(await plannedFeeButton.count(),0);
+ // Raw inserts exercise the same boundary as old mobile clients and invoice uploads.
+ const writeSite=(id,type,amount)=>db.query("insert into public.ledger_entries(id,project_id,type,amount,entry_date,description) values($1,$2,$3,$4,$5,'Site boundary')",[U(id),buildId,type,amount,receiptDay]);
+ await denied(()=>writeSite(1001,'project_expense',held(settledFee.workspace)+1));
+ const totalBefore=settledFee.workspace.cash,ownBefore=settledFee.workspace.company_cash;
+ await writeSite(1002,'withdrawal',1.25);
+ const afterWithdrawal=await snapshot();
+ eq(afterWithdrawal.workspace.company_cash,ownBefore);
+ eq(Math.round((totalBefore-afterWithdrawal.workspace.cash)*100),125);
+ eq(Math.round((held(settledFee.workspace)-held(afterWithdrawal.workspace))*100),125);
+ await denied(()=>cmd('transfer',{from:'reserve',to:buildAccount,amount:1,reason:'Use company funds on a site'},1003,afterWithdrawal.revision));
+ // Make the company hold money in a design project while its general reserve is zero.
+ const design=U(10),reserveBalance=afterWithdrawal.workspace.reserve;
+ if(reserveBalance>0)await cmd('transfer',{from:'reserve',to:'project:'+design,amount:reserveBalance,reason:'Design funds held'},1004,afterWithdrawal.revision);
+ const beforeOffice=await snapshot();
+ if(beforeOffice.workspace.reserve<=0&&beforeOffice.workspace.company_cash>=1){
+   await db.query("insert into public.company_expenses(id,amount,expense_date,category,description) values($1,1,$2,'Офис','Office from all company funds')",[U(1005),receiptDay]);
+   const afterOffice=await snapshot();eq(afterOffice.workspace.company_cash,beforeOffice.workspace.company_cash-1);
+   eq(held(afterOffice.workspace),held(beforeOffice.workspace));
+   await denied(()=>db.query("insert into public.company_expenses(id,amount,expense_date,category) values($1,$2,$3,'Офис')",[U(1006),afterOffice.workspace.company_cash+0.01,receiptDay]));
+ }
  eq(errors,[]);console.log(JSON.stringify({passed:checks,failed:[]}));
 }finally{await browser.close();await db.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

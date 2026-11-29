@@ -51,9 +51,10 @@ function constructionCompanyMarkup(p,costBase){
   const base=minor===null?null:minor/100;
   const feeMinor=rate===null||minor===null?null:Number((BigInt(minor)*BigInt(Math.round(rate*100))+5000n)/10000n);
   const amount=feeMinor===null?null:feeMinor/100;
+  const confirmedFees=state.financialJournal?.active&&state.financialJournal.workspace?.construction_fees_received;
   return {companyMarkupRate:rate,companyMarkupBase:base,companyMarkupAmount:amount,
     totalWithMarkup:amount===null||!Number.isSafeInteger(minor+feeMinor)?null:(minor+feeMinor)/100,
-    companyMarkupRecordedPaid:Math.max(0,Number(p.fee_paid)||0)};
+    companyMarkupRecordedPaid:confirmedFees?Number(confirmedFees[p.id]||0):Math.max(0,Number(p.fee_paid)||0)};
 }
 
 function getConstructionFinancials(p, ledgerOverride=null){
@@ -69,7 +70,18 @@ function getConstructionFinancials(p, ledgerOverride=null){
   const paidRows=ledger.filter(e=>e.project_id===p.id&&outgoingTypes.includes(e.type)&&
     !(e.type==='project_expense'&&(e.description==='Ранее внесённые расходы'||String(e.description||'').startsWith('[cash:historical-expense]'))));
   const cashOutgoing=sumConstructionMoney(paidRows);
-  const balance = Math.round((received-cashOutgoing)*100)/100;
+  const journal=state.financialJournal,siteBalances=journal?.active&&journal.workspace?.construction_cash_by_project;
+  const hasJournalBalance=!!siteBalances&&typeof siteBalances==='object';
+  let balance=Math.round((received-cashOutgoing)*100)/100;
+  if(hasJournalBalance){
+    balance=Number(siteBalances[p.id]||0);
+    if(ledgerOverride){
+      const start=journal.activated_at?ARHITTEKCash.day(new Date(journal.activated_at)):'';
+      const currentCash=rows=>ARHITTEKCash.cashEvents({ledger:rows}).filter(event=>event.row.project_id===p.id&&
+        event.date>=start&&event.date<=today&&!ARHITTEKCash.isImportedExpense(event.row)).reduce((cents,event)=>cents+Math.round(event.amount*100),0);
+      balance=(Math.round(balance*100)+currentCash(ledgerOverride)-currentCash(state.ledger||[]))/100;
+    }
+  }
   const projectInvoices=(state.invoices||[]).filter(i=>i.project_id===p.id&&!i.deleted_at&&!i.paid_by_client&&(!i.invoice_date||i.invoice_date<=today));
   const unpaidInvoices=sumConstructionMoney(projectInvoices,i=>window.ARHITTEKCash?.invoicePaymentState({ledger},i,today).remaining??i.amount);
   const undatedCashRows=ledger.filter(e=>e.project_id===p.id&&!e.entry_date&&(CONSTRUCTION_INCOME_TYPES.includes(e.type)||outgoingTypes.includes(e.type))).length;
@@ -83,7 +95,7 @@ function getConstructionFinancials(p, ledgerOverride=null){
   const documentaryPct=countedAgainstAdvance===null?null:received>0?Math.max(0,Math.min(100,Math.round(countedAgainstAdvance/received*100))):countedAgainstAdvance>0?100:0;
   return {received, directPaid, matTotal, workTotal, otherTotal, manualTotal, rolePayouts,
     directCosts, expenses: totalCosts, cashOutgoing, unpaidInvoices, undatedCashRows,
-    balance, cashRemaining:Math.max(0,balance), cashOverspend:Math.max(0,-balance), pct, isOverspent: balance < 0,...markup,costFromAdvance,calculatedAdvanceBalance,documentaryPct,
+    balance, hasJournalBalance, cashRemaining:Math.max(0,balance), cashOverspend:Math.max(0,-balance), pct, isOverspent: balance < 0,...markup,costFromAdvance,calculatedAdvanceBalance,documentaryPct,
     advanceRemaining:calculatedAdvanceBalance===null?null:Math.max(0,calculatedAdvanceBalance),
     advanceShortfall:calculatedAdvanceBalance===null?null:Math.max(0,-calculatedAdvanceBalance),
     isCalculatedDeficit:calculatedAdvanceBalance!==null&&calculatedAdvanceBalance<0};

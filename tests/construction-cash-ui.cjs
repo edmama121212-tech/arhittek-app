@@ -24,6 +24,16 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
    __db.invoices=[];__db.expense_photos=[];await loadAll();__writes=[];
   });
  }
+ async function fundedSite(){
+  await fresh();
+  await page.evaluate(async()=>{
+   __journal={version:1,active:true,revision:12,operations:[],balances:{
+    'project:build-a':100.25,'costs:build-a':20.5,'team:build-a:architect':7000,
+    'project:build-b':50000,'costs:build-b':6000,reserve:900000
+   }};
+   await loadAll();__writes=[];
+  });
+ }
  async function check(name,fn,expected,args){try{const actual=await page.evaluate(fn,args);assert.deepEqual(actual,expected);results.push({name,pass:true});}catch(e){results.push({name,pass:false,error:e.message});}}
  await fresh();
  await check('The project card shows available site money, separately from its contract price',()=>{
@@ -131,6 +141,59 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
  await check('Documentary company markup display does not change company cash, reserve or employee terms',()=>{
   const before=[ARHITTEKCash.balance(state),ARHITTEKCash.available(state),JSON.stringify(state.projects[0]),JSON.stringify(state.ledger)],p=state.projects[0];constructionCompanyFeePlanHtml(p);constructionCompanyFeePlanHtml({...p,price:0});return JSON.stringify(before)===JSON.stringify([ARHITTEKCash.balance(state),ARHITTEKCash.available(state),JSON.stringify(p),JSON.stringify(state.ledger)]);
  },true);
+ await fundedSite();
+ await check('Quick expense and withdrawal reject an extra kopeck even with company and other site money',async()=>{
+  openPaymentSheet('build-a');
+  const field=document.getElementById('payment-amount'),note=document.getElementById('payment-note');
+  const limits=[];
+  for(const [type,excess] of [['expense','120.76'],['withdrawal','100.26']]){
+   document.querySelector('#payment-type [data-value="'+type+'"]').click();
+   field.value=excess;field.dispatchEvent(new Event('input',{bubbles:true}));note.value='Оплата со стройки';
+   limits.push([field.max,document.getElementById('payment-save').disabled,
+    document.getElementById('payment-hint').textContent.includes('Тестовый ремонт')]);
+   await savePayment();
+  }
+  return [limits,__db.ledger_entries.length,__db.company_expenses.length];
+ },[[['120.75',true,true],['100.25',true,true]],1,0]);
+ await check('Submit rechecks the site budget after the form was opened',async()=>{
+  document.querySelector('#payment-type [data-value="expense"]').click();
+  const field=document.getElementById('payment-amount');field.value='120.75';field.dispatchEvent(new Event('input',{bubbles:true}));
+  const wasEnabled=!document.getElementById('payment-save').disabled;
+  state.financialJournal.balances['costs:build-a']=0;
+  await savePayment();
+  return [wasEnabled,field.max,document.getElementById('payment-save').disabled,__db.ledger_entries.length];
+ },[true,'100.25',true,1]);
+ await fundedSite();
+ await check('An exact site expense is recorded once and preserves customer receipts',async()=>{
+  openPaymentSheet('build-a');document.querySelector('#payment-type [data-value="expense"]').click();
+  const amount=document.getElementById('payment-amount');amount.value='120.75';amount.dispatchEvent(new Event('input',{bubbles:true}));
+  document.getElementById('payment-note').value='Доставка на стройку';
+  const before=__db.projects[0].advance,enabled=!document.getElementById('payment-save').disabled;
+  await Promise.all([savePayment(),savePayment()]);
+  const expenses=__db.ledger_entries.filter(r=>r.type==='expense');
+  return [enabled,expenses.map(r=>[r.project_id,r.amount,r.description]),__db.projects[0].advance===before,
+   getConstructionFinancials(state.projects[0]).cashOutgoing,__db.company_expenses.length];
+ },[true,[['build-a',120.75,'Доставка на стройку']],true,120.75,0]);
+ await fundedSite();
+ await check('Saving an unpaid or customer-paid document never debits the site budget',async()=>{
+  openObjectView('build-a');
+  const docs=[];
+  for(const [direct,amount] of [[false,1600],[true,1900]]){
+   switchObjTab('add');
+   document.getElementById('inv-num-obj').value=direct?'ПР-1':'ОЖ-1';
+   document.getElementById('inv-desc-obj').value='Материалы по накладной';
+   document.getElementById('inv-amount-obj').value=String(amount);
+   document.getElementById('inv-date-obj').value='2026-10-11';
+   document.getElementById('inv-paid-client-obj').checked=direct;
+   await addInvoice('build-a');
+   const invoice=state.invoices.find(row=>row.number===(direct?'ПР-1':'ОЖ-1'));
+   docs.push([invoice.amount,invoice.paid_by_client]);
+   if(direct)openInvoicePayment(invoice.id);
+  }
+  const cash=getConstructionFinancials(state.projects[0]);
+  return [docs,cash.directPaid,cash.unpaidInvoices,cash.cashOutgoing,__db.ledger_entries.length,
+   !!document.querySelector('#cashInvoiceOverlay.active'),ARHITTEKCash.constructionSpending('build-a').available];
+ },[[[1600,false],[1900,true]],1900,1600,0,1,false,120.75]);
  await fresh();
  await check('Construction withdrawal save and cancellation synchronize stored and derived cash',async()=>{
   openPaymentSheet('build-a');paymentType='withdrawal';document.getElementById('payment-amount').value='10000';document.getElementById('payment-date').value='2026-10-11';document.getElementById('payment-note').value='Тестовая выплата';await savePayment();

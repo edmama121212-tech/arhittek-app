@@ -51,6 +51,52 @@ function constructionProject(s,p){
  if(category&&(department?.name==='Строительный отдел'||/строительств|ремонт|монтаж/i.test(category.name||'')))return true;
  return typeof isConstructionProject==='function'&&isConstructionProject(p);
 }
+function constructionSpending(projectId,includeReservedCosts=true){
+ if(!projectId)return null;
+ const project=(state.projects||[]).find(p=>p.id===projectId)||(state.financialProjects||[]).find(p=>p.id===projectId);
+ if(!project)return {available:null,message:'Обновите данные, чтобы подтвердить бюджет выбранного объекта.'};
+ if(!constructionProject(state,project))return null;
+ const journal=state.financialJournal,balances=journal?.balances;
+ const label='Бюджет объекта «'+(project.name||'Строительство')+'»';
+ if(!state.financialDataReady||state.financialDataError||typeof journal?.active!=='boolean'||!balances)
+  return {available:null,message:label+'. Обновите финансовые данные, чтобы подтвердить остаток.'};
+ if(journal.active===false){
+  const available=getConstructionFinancials(project).cashRemaining;
+  return {available,message:label+'. Доступно '+fmtMoney(available)+'.'};
+ }
+ const key='project:'+projectId,costs='costs:'+projectId;
+ const held=Number(balances[key]??0),reserved=includeReservedCosts?Number(balances[costs]??0):0;
+ if(!Number.isFinite(held)||!Number.isFinite(reserved))return {available:null,message:label+'. Не удалось подтвердить остаток.'};
+ const available=rounded(Math.max(0,held)+Math.max(0,reserved));
+ return {available,message:label+'. Доступно '+fmtMoney(available)+'.'};
+}
+function invoiceExpenseFromObject(row,older=[]){
+ const journal=state.financialJournal;
+ if(journal?.active===false)return state.financialDataReady&&!state.financialDataError&&row.funding_source!=='company_fee'&&row.purpose!=='company_fee_expense';
+ const id=row.project_id,sources=[...(journal?.operations||[]),...(journal?.history||[]),...older,...(journal?.workspace?.unmatched||[])];
+ const operation=sources.find(o=>o.source_table==='ledger_entries'&&o.source_id===row.id&&!o.reverses);
+ if(!operation)return journal?.operations?.length===100&&journal.moreHistory!==false?null:false;
+ if(operation.is_reversed||sources.some(other=>other.reverses===operation.id))return false;
+ const charges=Object.entries(operation.changes||{}).filter(([,v])=>Number(v)<0);
+ return charges.length>0&&charges.every(([key])=>key==='project:'+id||key==='costs:'+id)&&
+  rounded(-charges.reduce((sum,[,v])=>sum+Number(v),0))===rounded(row.amount);
+}
+async function verifyInvoiceExpenseSource(row){
+ let match=invoiceExpenseFromObject(row);
+ if(match!==null)return match;
+ const actor=session.token,journal=state.financialJournal;
+ let before=Math.min(...[...journal.operations,...(journal.history||[])].map(o=>o.revision));
+ while(Number.isSafeInteger(before)&&before>0){
+  const response=await sb.rpc('get_financial_journal_history',{p_before:before});
+  if(response.error||!Array.isArray(response.data)||session.token!==actor||state.financialJournal!==journal)return false;
+  match=invoiceExpenseFromObject(row,response.data);
+  if(match!==null)return match;
+  if(response.data.length<100)return false;
+  const next=Math.min(...response.data.map(o=>o.revision));if(next>=before)return false;
+  before=next;
+ }
+ return false;
+}
 function amortEvents(s,until=day(),construction=p=>constructionProject(s,p)){
  const projects=window.ARHITTEKBudget.projectRows(s);
  // A client's construction advance is entrusted money, not company revenue.
@@ -80,7 +126,7 @@ function auditData(s){
 }
 function expected(p){const received=typeof isConstructionProject==='function'&&isConstructionProject(p)&&typeof getConstructionFinancials==='function'?getConstructionFinancials(p).received:p.advance;return Math.max(0,n(p.price)-n(received));}
 function dueProjects(s,month){return (s.projects||[]).filter(p=>!p.deleted_at&&String(p.end_date||'').slice(0,7)===month).filter(p=>{const status=(s.statuses||[]).find(x=>x.id===p.status_id);return !/заморож|отмен/i.test(status?.name||'');});}
-window.ARHITTEKCash={insufficientFundsNotice,day,shift,period,constructionProject,cashEvents,balance,bookBalance,cashCount,cashStatus,isCountedNote,displayNote,amortEvents,amortization,projectBudget,available,monthSummary,flowGroup,flowSummary,isAdjustment,isImportedExpense,invoicePaymentId,invoicePaymentState,auditData,forecastProject,expected,dueProjects,opening:OPENING,cutoff:CUTOFF};
+window.ARHITTEKCash={insufficientFundsNotice,constructionSpending,day,shift,period,constructionProject,cashEvents,balance,bookBalance,cashCount,cashStatus,isCountedNote,displayNote,amortEvents,amortization,projectBudget,available,monthSummary,flowGroup,flowSummary,isAdjustment,isImportedExpense,invoicePaymentId,invoicePaymentState,auditData,forecastProject,expected,dueProjects,opening:OPENING,cutoff:CUTOFF};
 if(typeof document==='undefined')return;
 const $=id=>document.getElementById(id),esc=v=>escapeHtml(String(v??'')),money=v=>v===null?'—':fmtMoney(n(v));let selected=day().slice(0,7),following=true,busy=false,lastDay=day();
 function attachCountField(fieldId){
@@ -138,6 +184,8 @@ function invoicesHTML(){
 }
 function panel(id,html){const p=document.querySelector('.finance-visual-panel[data-fin-panel="'+id+'"]');if(!p)return;let el=$('cash-panel-'+id);if(!el){el=document.createElement('section');el.id='cash-panel-'+id;el.className='cash-panel';p.appendChild(el);}p.classList.add('cash-managed');el.innerHTML=html;}
 function render(){
+ if($('cashInvoiceOverlay')?.classList.contains('active'))$('cashInvoiceOverlay').updateConstructionBudget?.();
+ if($('paymentSheetOverlay')?.classList.contains('active')&&typeof updateProjectPaymentHint==='function')updateProjectPaymentHint();
  if(window.ARHITTEKFinanceWorkspace?.enabled()){window.ARHITTEKFinanceWorkspace.schedule();return;}
  if(!session?.isAdmin||!$('view-finance'))return;
  const tabs=$('financeVisualTabs');if(!tabs)return;
@@ -255,11 +303,29 @@ function openInvoicePayment(invoiceId){
  let draftId=attempt?.id||crypto.randomUUID();
  const ownsForm=()=>generation===invoicePaymentFormGeneration;
  let overlay=$('cashInvoiceOverlay');if(!overlay){overlay=document.createElement('div');overlay.id='cashInvoiceOverlay';overlay.className='sheet-overlay';document.body.appendChild(overlay);}
- const payment=invoicePaymentState(state,invoice),existing=(state.ledger||[]).filter(r=>!r.deleted_at&&r.project_id===invoice.project_id&&['expense','project_expense','payment'].includes(r.type)&&!r.payee_employee_id&&!invoicePaymentId(r)&&!isImportedExpense(r)&&r.entry_date<=day());
+ const scopedBudget=()=>constructionSpending(invoice.project_id);
+ const budget=scopedBudget();
+ const payment=invoicePaymentState(state,invoice),existing=(state.ledger||[]).filter(r=>!r.deleted_at&&r.project_id===invoice.project_id&&['expense','project_expense','payment'].includes(r.type)&&!r.payee_employee_id&&!invoicePaymentId(r)&&!isImportedExpense(r)&&r.entry_date<=day()&&(!budget||invoiceExpenseFromObject(r)!==false));
  if(attempt?.mode==='link'&&!existing.some(r=>r.id===attempt.id))existing.push({id:attempt.id,...attempt.payload});
  overlay.innerHTML='<div class="sheet"><h3>Оплата накладной</h3><p>'+esc(invoice.description||invoice.number||invoice.item_type)+'</p>'+rowHTML('Связано оплат',payment.paid)+rowHTML('Осталось подтвердить',payment.remaining)+'<div class="field"><label>Запись оплаты</label><select id="cashInvoiceExisting"><option value="">Новая фактическая оплата</option>'+existing.map(r=>'<option value="'+esc(r.id)+'">Связать: '+esc(fmtDate(r.entry_date)+' · '+money(r.amount)+' · '+r.description)+'</option>').join('')+'</select></div><div class="field"><label>Сумма оплаты, ₽</label><input id="cashInvoiceAmount" type="number" min="0.01" step="0.01" value="'+payment.remaining+'"></div><div class="field"><label>Фактическая дата оплаты</label><input id="cashInvoiceDate" type="date" value="'+day()+'"></div><div class="field"><label>Комментарий</label><input id="cashInvoiceNote"></div><button id="cashInvoiceSave" type="button" class="btn btn-primary">Сохранить оплату</button><button id="cashInvoiceClose" type="button" class="btn btn-secondary">Закрыть</button><div class="card">'+payment.rows.map(r=>'<div class="list-item"><span>'+esc(fmtDate(r.entry_date))+' · '+money(r.amount)+'</span>'+btn('Отменить оплату','cancel-invoice',r.id)+'</div>').join('')+'</div></div>';
+ const amountInput=$('cashInvoiceAmount'),save=$('cashInvoiceSave');
+ const source=document.createElement('p');source.id='cashInvoiceSource';source.setAttribute('role','status');amountInput.closest('.field').before(source);
+ amountInput.setAttribute('aria-describedby',source.id);
+ function updateInvoiceBudget(){
+  const current=scopedBudget(),link=$('cashInvoiceExisting').value;
+  const message=current?(link?'Проверим источник прежней оплаты. Дополнительное списание — 0 ₽.':current.message):'';
+  source.hidden=!message;if(source.textContent!==message)source.textContent=message;
+  if(current&&!link&&!attempt){
+   amountInput.max=String(Math.min(payment.remaining,current.available??0));
+   save.disabled=busy||current.available==null||!amountInput.valueAsNumber||!amountInput.validity.valid;
+  }else{amountInput.removeAttribute('max');save.disabled=busy;}
+ }
+ if(budget&&budget.available!==null&&!attempt)amountInput.value=String(Math.min(payment.remaining,budget.available));
+ amountInput.addEventListener('input',updateInvoiceBudget);
+ overlay.updateConstructionBudget=updateInvoiceBudget;
  if(attempt){$('cashInvoiceExisting').value=attempt.mode==='link'?attempt.id:'';$('cashInvoiceAmount').value=attempt.payload.amount;$('cashInvoiceDate').value=attempt.payload.entry_date;$('cashInvoiceNote').value=attempt.note||'';const notice=document.createElement('p');notice.className='note';notice.id='cashInvoicePending';notice.textContent='Предыдущая попытка пока не подтверждена. Сохранение сначала проверит её номер и не спишет деньги повторно.';$('cashInvoiceSave').before(notice);}
- $('cashInvoiceExisting').onchange=()=>{const r=existing.find(r=>r.id===$('cashInvoiceExisting').value);$('cashInvoiceAmount').disabled=!!r;$('cashInvoiceDate').disabled=!!r;if(r){$('cashInvoiceAmount').value=r.amount;$('cashInvoiceDate').value=r.entry_date;}else{$('cashInvoiceAmount').value=payment.remaining;$('cashInvoiceDate').value=day();}};
+ $('cashInvoiceExisting').onchange=()=>{const r=existing.find(r=>r.id===$('cashInvoiceExisting').value);$('cashInvoiceAmount').disabled=!!r;$('cashInvoiceDate').disabled=!!r;if(r){$('cashInvoiceAmount').value=r.amount;$('cashInvoiceDate').value=r.entry_date;}else{const current=scopedBudget();amountInput.value=String(current?Math.min(payment.remaining,current.available??0):payment.remaining);$('cashInvoiceDate').value=day();}updateInvoiceBudget();};
+ updateInvoiceBudget();
  $('cashInvoiceClose').onclick=()=>{if(ownsForm()){invoicePaymentFormGeneration++;overlay.classList.remove('active');}};
  overlay.onclick=e=>{const b=e.target.closest('[data-cash-action="cancel-invoice"]');if(b)cancelInvoicePayment(b.dataset.id,invoiceId);};
  $('cashInvoiceSave').onclick=async()=>{
@@ -281,6 +347,11 @@ function openInvoicePayment(invoiceId){
    if(!confirmed){
     const fresh=invoicePaymentState({ledger:check.data||[]},currentInvoice),effectiveAmount=attempt?.payload.amount??amount;
     if(effectiveAmount>fresh.remaining+0.009)throw new InvoicePaymentNotice('Оплата больше неподтверждённого остатка');
+    const budgetNow=scopedBudget(),linking=attempt?attempt.mode==='link':!!linked;
+    if(budgetNow&&!linking&&!attempt&&(budgetNow.available===null||effectiveAmount>budgetNow.available))
+     throw new InvoicePaymentNotice(budgetNow.message);
+    if(budgetNow&&linking&&!await verifyInvoiceExpenseSource(linked||{id:attempt.id,...attempt.payload}))
+     throw new InvoicePaymentNotice('Источник прежней оплаты не подтверждён для этого объекта. Обновите историю операций.');
     if(!attempt){
      const marker='[invoice-payment:'+invoiceId+']';
      if(linked){const row=(check.data||[]).find(r=>r.id===linked.id);if(!row||row.project_id!==invoice.project_id||row.payee_employee_id||invoicePaymentId(row))throw new InvoicePaymentNotice('Расход уже изменён');attempt={version:1,mode:'link',id:row.id,note,payload:{type:row.type,project_id:row.project_id,amount:n(row.amount),entry_date:row.entry_date,description:marker+' '+(row.description||'Оплата накладной')},originalDescription:row.description??null};}
@@ -309,13 +380,14 @@ function openInvoicePayment(invoiceId){
     }catch(error){saveError=error;}
     confirmed=await readInvoicePaymentRow(attempt.id);
     const shortage=insufficientFundsNotice(saveError);
-    if(shortage&&(!confirmed||attempt.mode==='link'&&confirmed.description===attempt.originalDescription&&!confirmed.deleted_at)){
+    if((shortage||saveError?.code==='23514')&&(!confirmed||attempt.mode==='link'&&confirmed.description===attempt.originalDescription&&!confirmed.deleted_at)){
      // A definite rejection can be corrected. An uncertain response must keep its payload and UUID.
      forgetInvoiceDraft(key,attempt.id);
      attempt=null;
      draftId=crypto.randomUUID();
      if(ownsForm())$('cashInvoicePending')?.remove();
-     throw new InvoicePaymentNotice(shortage);
+     await loadAll();
+     throw new InvoicePaymentNotice(shortage||invoicePaymentError(saveError));
     }
     if(!confirmed)throw new InvoicePaymentNotice(invoicePaymentError(saveError));
     if(!invoiceDraftMatches(confirmed,attempt))throw new InvoicePaymentNotice('Запись изменена или отменена. Повторная оплата не создана; проверьте историю.');
@@ -330,11 +402,18 @@ function openInvoicePayment(invoiceId){
   }catch(error){
    const message=persisted?'Оплата записана. Не удалось обновить данные — повторите обновление':error instanceof InvoicePaymentNotice?error.message:'Не удалось сохранить оплату. Проверьте соединение и повторите попытку.';
    showToast(ownsForm()?message:'Накладная «'+(invoice.description||invoice.number||'Накладная')+'»: '+message);
-  }finally{busy=false;saveButton.disabled=false;}
+  }finally{busy=false;if(ownsForm())updateInvoiceBudget();}
  };
  overlay.classList.add('active');
 }
-async function cancelInvoicePayment(id,invoiceId){if(busy||!session?.isAdmin||!confirm('Отменить запись оплаты накладной?'))return;busy=true;try{const result=await sb.from('ledger_entries').update({deleted_at:new Date().toISOString()}).eq('id',id);if(result.error)throw result.error;await loadAll();openInvoicePayment(invoiceId);render();}catch(e){showToast('Не удалось отменить оплату');}finally{busy=false;}}
+async function cancelInvoicePayment(id,invoiceId){
+ if(busy||!session?.isAdmin)return;
+ if(window.ARHITTEKJournal?.active()){
+  try{await ARHITTEKJournal.reverseProjectPayment(id);if($('financialJournalSheet'))$('cashInvoiceOverlay')?.classList.remove('active');}
+  catch(error){showToast(error.message||'Не удалось открыть отмену оплаты');}
+  return;
+ }
+ if(!confirm('Отменить запись оплаты накладной?'))return;busy=true;try{const result=await sb.from('ledger_entries').update({deleted_at:new Date().toISOString()}).eq('id',id);if(result.error)throw result.error;await loadAll();openInvoicePayment(invoiceId);render();}catch(e){showToast('Не удалось отменить оплату');}finally{busy=false;}}
 window.openInvoicePayment=openInvoicePayment;
 
 async function confirmRecurring(kind){

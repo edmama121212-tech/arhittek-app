@@ -18,9 +18,11 @@ const cases = [
       entry('project_expense',8000,{project_id:'build-qa'}),entry('client_refund',83,{project_id:'build-qa'}),
       income(207.02,{category:'Аренда помещений'}),income(10),entry('income',12.15,{project_id:'missing-project'}),
       entry('income',47.12,{project_id:'archived-land'}),expense(200.10)],
-    expected:[6062.62,430.10,5632.52],
+    expected:[6062.62,200.10,5862.52],
     breakdown:{'Дизайн интерьера':924.92,'Архитектурное решение':1111.11,'Ландшафтный дизайн':47.12,
-      'Дизайн мебели':250.25,'Строительство':3500.05,'Аренда помещений':207.02,'Прочие доходы':22.15}},
+      'Дизайн мебели':250.25,'Полученный гонорар':3500.05,'Аренда помещений':207.02,'Прочие доходы':22.15}},
+  { task:'Платёж долга компании виден в расходах, накладная объекта остаётся в строительстве',labels:{'qa-0':'Возврат долгов'},
+    rows:[expense(400000,{description:'Платёж по календарю'}),entry('project_expense',8000,{project_id:'build-qa'})],expected:[0,400000,-400000]},
   { task:'Направления без выручки показывают ноль',rows:[],expected:[0,0,0] },
   { task:'Офисная аренда при отсутствии продаж', rows:[expense(55000.05)], expected:[0,55000.05,-55000.05] },
   { task:'Возврат заказчику после аванса', rows:[entry('advance',39000),entry('client_refund',4000.25)], expected:[34999.75,0,34999.75] },
@@ -34,7 +36,7 @@ const cases = [
   { task:'Оплата будущей датой и аннулированный расход', rows:[expense(1999,{expense_date:'2026-11-20'}),expense(300,{deleted_at:day}),income(1500,{income_date:'2026-11-01'})], expected:[1500,0,1500] }
 ];
 
-function seed({rows,start,day,construction}) {
+function seed({rows,start,day,construction,labels}) {
   window.__db.categories.push({id:'furniture',name:'Дизайн мебели',department_id:'d'});
   window.__db.projects = ['design','arch','furniture','build'].map(type=>({
     id:type+'-qa', name:'QA '+type, category_id:type,status_id:'active', created_at:day+'T00:00:00Z'
@@ -46,7 +48,7 @@ function seed({rows,start,day,construction}) {
   const balances = {reserve:75000};
   window.__journal = {version:1,active:true,revision:2,balances,operations:[],fingerprint:'monthly-qa',
     workspace:{version:2,active:true,revision:2,as_of:day,opening_mode:start?'zero':'reconciled',start_date:start,
-      cash:75000,reserve:75000,balances,construction_month:construction||{revenue:0,expense:0},items:[],forecast:Array(91).fill({}),wallets:[
+      cash:75000,reserve:75000,balances,company_expense_labels:labels||{},construction_month:construction||{revenue:0,expense:0},items:[],forecast:Array(91).fill({}),wallets:[
         {id:'safe',name:'Сейф',is_default:true,balance:75000,active:true}
       ]}};
 }
@@ -80,30 +82,36 @@ async function run(browser, spec, index) {
     assert.deepEqual(actual,[spec.expected[2],spec.expected[1],75000],spec.task);
     assert.deepEqual(await report.locator('article span').allTextContents(),['Заработали чистыми за месяц','Расходы за месяц','Остаток баланса компании']);
     const table=workspace.getByRole('table',{name:'Доходы по направлениям'});
-    const lines=await table.locator('tbody tr').evaluateAll(trs=>trs.map(tr=>[tr.cells[0].textContent,tr.cells[1].textContent]));
+    const lines=await table.locator('tr[data-direction-row]').evaluateAll(trs=>trs.map(tr=>[tr.cells[0].textContent,tr.cells[1].textContent]));
     const amounts=Object.fromEntries(lines.map(([name,value])=>[name,parseRubles(value)]));
     assert.equal(lines.length,Object.keys(amounts).length);
-    const total=parseRubles(await table.locator('tfoot td').textContent());
+    assert.equal(await table.locator('tfoot').count(),0);
+    assert.ok(await table.locator('tbody[aria-label="Проектирование"]').count());
+    assert.ok(await table.locator('tbody[aria-label="Строительство"]').count());
+    if(spec.labels){
+      const expensePanel=workspace.locator('.fw-company-expenses');
+      await expensePanel.locator('summary').click();
+      assert.match(await expensePanel.innerText(),/Возврат долгов/);
+      assert.equal(await expensePanel.locator('li').count(),1);
+      assert.equal(parseRubles(await expensePanel.locator('b').innerText()),400000);
+      await expensePanel.locator('summary').click();
+    }
+    const total=lines.reduce((sum,[,value])=>sum+Math.round(parseRubles(value)*100),0)/100;
     assert.equal(total,spec.expected[0]);
-    assert.equal(lines.reduce((sum,[,value])=>sum+Math.round(parseRubles(value)*100),0),Math.round(total*100));
     assert.equal(Math.round(total*100)-Math.round(homeExpenses*100),Math.round(actual[0]*100));
     if(spec.breakdown)assert.deepEqual(amounts,spec.breakdown);
-    if(!spec.rows.length)assert.ok(lines.length===7&&Object.values(amounts).every(n=>n===0));
+    if(!spec.rows.length)assert.ok(lines.length===5&&Object.values(amounts).every(n=>n===0));
     assert.ok(await table.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     if(spec.breakdown){
       await page.evaluate(async()=>{
         __db.company_income.push({id:'delta-test',income_date:'2026-11-19',category:'Аренда помещений',amount:1.05});await loadAll();
       });
-      await page.waitForFunction(cents=>{
-        const text=document.querySelector('.fw-direction-income tfoot td')?.textContent||'';
-        return Math.round(Number(text.replace(/[\s₽]/gu,'').replace(',','.'))*100)===cents;
-      },Math.round(spec.expected[0]*100)+105);
       const rent=table.getByRole('row',{name:/Аренда помещений/}).getByRole('cell');
-      assert.equal(parseRubles(await rent.innerText()),208.07);
+      await rent.getByText(/208,07/).waitFor();
       await page.evaluate(()=>{state.financialDataReady=false;ARHITTEKFinanceWorkspace.render();});
       assert.equal(await table.count(),0);
       await page.evaluate(()=>{state.financialDataReady=true;ARHITTEKFinanceWorkspace.render();});
-      assert.equal(parseRubles(await table.locator('tfoot td').innerText()),(Math.round(spec.expected[0]*100)+105)/100);
+      assert.equal(parseRubles(await rent.innerText()),208.07);
     }
     const layout=await report.evaluate(element=>{
       const cards=[...element.querySelectorAll('article')], boxes=cards.map(c=>c.getBoundingClientRect());

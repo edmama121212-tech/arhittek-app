@@ -54,6 +54,26 @@ function renderEmployeeFilters(){
   projectFilter(el,'Исполнитель',choices,activeEmployeeFilter,value=>{activeEmployeeFilter=value;});
 }
 
+const PROJECT_RECEIPT_TYPES = ['advance','final_payment','income','materials_budget','construction_budget'];
+
+function projectClientPaymentCap(project){
+  if(project?.client_payment_limit==null)return null;
+  const cents=value=>Math.round((Number(value)||0)*100);
+  const limit=cents(project.client_payment_limit);
+  let confirmed=0;
+  for(const row of state.ledger||[]){
+    if(row.project_id!==project.id||row.deleted_at)continue;
+    if(PROJECT_RECEIPT_TYPES.includes(row.type))confirmed+=cents(row.amount);
+    else if(row.type==='client_refund'||row.purpose==='client_refund')confirmed-=cents(row.amount);
+  }
+  const received=Math.max(cents(project.advance),confirmed);
+  const remaining=Math.max(0,limit-received)/100;
+  const paid=cents(project.price)>0&&received>=cents(project.price);
+  const message=remaining>0?'Лимит договора '+fmtMoney(limit/100)+'. Можно принять ещё '+fmtMoney(remaining)+'.'
+    :(paid?'Договор полностью оплачен. ':'')+'Лимит '+fmtMoney(limit/100)+' исчерпан. Новые платежи от клиента недоступны.';
+  return {limit:limit/100,remaining,message};
+}
+
 function projectClientPayment(project){
   const price=Math.round((Number(project.price)||0)*100);
   const received=Math.round((Number(project.advance)||0)*100);

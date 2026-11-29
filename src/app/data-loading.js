@@ -384,6 +384,10 @@ function renderAll(){
   renderConstrStatusFilters();
   renderProjects();
   renderConstruction();
+  if(currentObjectId&&document.getElementById('view-object').classList.contains('active')){
+    const project=state.projects.find(p=>p.id===currentObjectId);
+    if(project&&canAccessConstructionProject(project.id))renderObjectSummary(project);
+  }
   if(isOwner()){renderFeeCalc();renderEmployeeFeeSummary();}
   // renderLedger убран — раздел Финансы удалён
   if(isOwner()){renderEmployees();renderCategories();renderTariffs();renderStatuses();renderHistory();renderTrash();}

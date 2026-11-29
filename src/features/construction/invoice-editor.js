@@ -240,7 +240,7 @@ async function exportConstrPdf(projectId){
     ['Расходы по документам:', `${constructionAmount(constrFin.companyMarkupBase)} руб.`],
     ['Расчётная наценка ARHITTEK'+(constrFin.companyMarkupRate===null?'':` ${constructionAmount(constrFin.companyMarkupRate)}%`)+':', constrFin.companyMarkupAmount===null?'Ставка не указана':`${constructionAmount(constrFin.companyMarkupAmount)} руб.`],
     ['Расходы с наценкой:', constrFin.totalWithMarkup===null?'Не определены':`${constructionAmount(constrFin.totalWithMarkup)} руб.`],
-    ['Гонорар компании, записанный ранее:', `${constructionAmount(constrFin.companyMarkupRecordedPaid)} руб.`],
+    [(constrFin.hasJournalBalance?'Гонорар, полученный компанией за время учёта:':'Гонорар компании, записанный ранее:'), `${constructionAmount(constrFin.companyMarkupRecordedPaid)} руб.`],
     ['Расчётный остаток аванса:', constrFin.advanceRemaining===null?'Не определён':`${constructionAmount(constrFin.advanceRemaining)} руб.`],
     ...(constrFin.isCalculatedDeficit?[['Не хватает аванса по расчёту:', `${constructionAmount(constrFin.advanceShortfall)} руб.`]]:[]),
   ];

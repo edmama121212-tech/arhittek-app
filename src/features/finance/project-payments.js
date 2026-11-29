@@ -10,12 +10,35 @@ const paymentHints = {
   materials_budget: 'Запишите деньги, которые клиент передал на закупку материалов.',
   fee_payment: 'Фактическая выплата выбранному сотруднику. Уменьшит деньги компании и будет учтена в табеле; оплату клиента не меняет.',
   withdrawal: 'Укажите сумму, которую забрали из бюджета объекта, и причину вывода.',
+  expense: 'Запишите уже оплаченные работы, материалы или другие расходы объекта.',
 };
 
+function paymentConstructionBudget(project){
+  if(!project||!['expense','withdrawal','fee_payment'].includes(paymentType))return null;
+  return ARHITTEKCash.constructionSpending(project.id,paymentType==='expense');
+}
 function updateProjectPaymentHint(){
   const project=state.projects.find(item=>item.id===paymentProjectId);
+  const field=document.getElementById('payment-amount');
+  const cap=PROJECT_RECEIPT_TYPES.includes(paymentType)?projectClientPaymentCap(project):null;
+  const overLimit=cap&&Number(field.value)>cap.remaining;
   let hint=paymentHints[paymentType]||'';
-  if(project&&!isConstructionProject(project)&&['advance','final_payment'].includes(paymentType)){
+  if(cap){
+    field.max=String(cap.remaining);
+    field.step='0.01';
+    hint=cap.message+(overLimit&&cap.remaining>0?' Уменьшите сумму платежа.':'');
+  }else{
+    field.removeAttribute('max');
+    field.removeAttribute('step');
+  }
+  const budget=paymentConstructionBudget(project);
+  if(budget){
+    field.max=String(budget.available??0);field.step='0.01';
+    hint=budget.message+(paymentType==='expense'?' Укажите в комментарии, что оплатили.':'');
+  }
+  const blockedByBudget=budget&&(budget.available===null||budget.available<=0||Number(field.value)>budget.available);
+  document.getElementById('payment-save').disabled=paymentSaveInFlight||!!cap&&(cap.remaining===0||overLimit)||!!blockedByBudget;
+  if(!cap&&project&&!isConstructionProject(project)&&['advance','final_payment'].includes(paymentType)){
     const {remaining}=projectClientPayment(project);
     const entered=Number(document.getElementById('payment-amount').value)||0;
     hint+=' По договору осталось получить '+fmtMoney(remaining)+'.';
@@ -30,6 +53,7 @@ function openPaymentSheet(projectId){
   if(!paymentProjectId) return;
   paymentType = 'advance';
   document.getElementById('payment-before-start').checked=false;
+  document.getElementById('payment-before-fields').hidden=false;
   document.querySelectorAll('#payment-type .yn-btn').forEach(b=>b.classList.toggle('selected', b.dataset.value==='advance'));
   document.getElementById('payment-amount').value = '';
   document.getElementById('payment-note').value = '';
@@ -37,6 +61,7 @@ function openPaymentSheet(projectId){
   document.getElementById('payment-date').value = financeToday();
   updateProjectPaymentHint();
   const p=state.projects.find(p=>p.id===paymentProjectId);
+  document.querySelector('#payment-type [data-value="expense"]').hidden=!isConstructionProject(p);
   const ids=[...new Set([p?.employee_id,p?.co_employee_id,...projectRolePayoutEntries(paymentProjectId).map(r=>r.payee_employee_id)].filter(Boolean))];
   document.getElementById('payment-payee').innerHTML=ids.map(id=>`<option value="${escapeHtml(id)}">${escapeHtml(findEmployee(id)?.name||'Сотрудник')}</option>`).join('');
   document.getElementById('payment-payee-field').hidden=true;
@@ -49,11 +74,14 @@ document.querySelectorAll('#payment-type .yn-btn').forEach(btn=>{
     document.querySelectorAll('#payment-type .yn-btn').forEach(b=>b.classList.remove('selected'));
     btn.classList.add('selected');
     paymentType = btn.dataset.value;
+    const receipt=PROJECT_RECEIPT_TYPES.includes(paymentType),historical=document.getElementById('payment-before-start');
+    if(!receipt)historical.checked=false;
+    document.getElementById('payment-before-fields').hidden=!receipt;
     document.getElementById('payment-payee-field').hidden=paymentType!=='fee_payment';
     const project=state.projects.find(item=>item.id===paymentProjectId);
     const amount=document.getElementById('payment-amount');
     if(paymentType==='final_payment'&&project&&!isConstructionProject(project)&&!amount.value){
-      const {remaining}=projectClientPayment(project);
+      const remaining=Math.min(projectClientPayment(project).remaining,projectClientPaymentCap(project)?.remaining??Infinity);
       if(remaining>0)amount.value=remaining;
     }
     updateProjectPaymentHint();
@@ -84,18 +112,21 @@ async function savePayment(){
 
   const p = state.projects.find(x=>x.id===projectId);
   if(!p) return;
+  if(paymentType==='expense'&&(!isConstructionProject(p)||!note)){showToast('Укажите, что оплатили по строительному объекту');return;}
+  const budget=paymentConstructionBudget(p);
+  if(budget&&(budget.available===null||amount>budget.available)){updateProjectPaymentHint();showToast(budget.message);return;}
+  const cap=PROJECT_RECEIPT_TYPES.includes(paymentType)?projectClientPaymentCap(p):null;
+  if(cap&&amount>cap.remaining){updateProjectPaymentHint();showToast(cap.message);return;}
   const payeeEmployeeId=paymentType==='fee_payment'?document.getElementById('payment-payee').value:null;
   if(paymentType==='fee_payment'&&!payeeEmployeeId){showToast('Укажите сотрудника в команде проекта');return;}
 
   const historical=document.getElementById('payment-before-start').checked;
-  if(historical&&!['advance','final_payment','income','materials_budget','construction_budget'].includes(paymentType)){showToast('Прежняя оплата доступна только для поступлений клиента');return;}
+  if(historical&&!PROJECT_RECEIPT_TYPES.includes(paymentType)){showToast('Прежняя оплата доступна только для поступлений клиента');return;}
   const updates = {};
   if(paymentType === 'fee_payment'){
     const field=projectFeePaidField(p,{payee_employee_id:payeeEmployeeId});
     if(field)updates[field]=(Number(p[field])||0)+amount;
-  }else if(paymentType === 'withdrawal'){
-    // No effect on project financial fields — purely a journal record with a reason
-  }else{
+  }else if(PROJECT_RECEIPT_TYPES.includes(paymentType)){
     const newAdvance = (Number(p.advance)||0) + amount;
     updates.advance = newAdvance;
     updates.balance = Math.max(0, (Number(p.price)||0) - newAdvance);
@@ -162,11 +193,11 @@ async function savePayment(){
     if(insertedPayment&&!projectSynced){
       const rollback=await sb.from('ledger_entries').update({deleted_at:new Date().toISOString()}).eq('id',insertedPayment.id);
       showToast(rollback.error?'Не удалось завершить платёж. Проверьте журнал перед повтором':'Платёж не сохранён: данные проекта изменились или недоступны');
-    }else showToast(projectSynced?'Платёж сохранён. Обновите страницу для проверки':'Платёж не сохранён. Проверьте журнал перед повтором');
+    }else showToast(ARHITTEKCash.insufficientFundsNotice(e)||(projectSynced?'Платёж сохранён. Обновите страницу для проверки':'Платёж не сохранён. Проверьте журнал перед повтором'));
     await loadAll();
   }finally{
     paymentSaveInFlight=false;
-    document.getElementById('payment-save').disabled=false;
+    updateProjectPaymentHint();
   }
 }
 

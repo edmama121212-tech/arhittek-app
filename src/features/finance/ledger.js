@@ -40,8 +40,9 @@ function renderPaymentHistory(projectId){
   const container = document.getElementById('pf-payment-history');
   if(!container) return;
   const paymentTypes = ['advance','final_payment','materials_budget','construction_budget','income','fee_payment','withdrawal'];
+  const construction=isConstructionProject(state.projects.find(p=>p.id===projectId));
   const entries = state.ledger
-    .filter(l=>l.project_id===projectId && paymentTypes.includes(l.type))
+    .filter(l=>l.project_id===projectId && (paymentTypes.includes(l.type)||construction&&l.type==='expense'&&!ARHITTEKCash.invoicePaymentId(l)))
     .sort((a,b)=> new Date(b.entry_date) - new Date(a.entry_date) || new Date(b.created_at) - new Date(a.created_at));
 
   if(!entries.length){

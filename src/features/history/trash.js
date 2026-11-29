@@ -117,6 +117,11 @@ async function restoreItem(table, id, name){
     const before=await sb.from(table).select(columns).eq('id',id).not('deleted_at','is',null).maybeSingle();
     if(before.error)throw before.error;
     if(!before.data){await loadAll();showToast('Запись уже восстановлена или удалена. Данные обновлены.');return;}
+    if(table==='ledger_entries'&&PROJECT_RECEIPT_TYPES.includes(before.data.type)){
+      const project=getFinancialProjects().find(item=>item.id===before.data.project_id);
+      const cap=projectClientPaymentCap(project);
+      if(cap&&Number(before.data.amount)>cap.remaining){showToast(cap.message);return;}
+    }
     previousDeletedAt=before.data.deleted_at;
     const result=await sb.from(table).update({deleted_at:null}).eq('id',id).eq('deleted_at',previousDeletedAt).select(columns).maybeSingle();
     if(result.error)throw result.error;

@@ -212,28 +212,31 @@ const root = path.resolve(__dirname, '..');
     __db.projects = [{id: 'build-test', name: 'Тестовая стройка', category_id: 'build', status_id: 'active', fee_base: 'price', expenses: 20000}];
     __db.invoices = [{id: 'invoice-test', project_id: 'build-test', item_type: 'Материал', description: 'Тестовая закупка', amount: 20000,
       invoice_date: '2026-11-14', created_at: '2026-11-14T00:00:00Z', paid_by_client: false}];
-    __db.ledger_entries = []; __db.company_income = []; __db.company_expenses = []; await loadAll();
+    __db.ledger_entries = [{id:'site-funding',project_id:'build-test',type:'construction_budget',amount:20000,
+      entry_date:'2026-11-13',created_at:'2026-11-13T12:00:00Z'}]; __db.company_income = []; __db.company_expenses = []; await loadAll();
   });
-  await check('Invoice cost alone does not pretend to be a cash payment', () => [ARHITTEKCash.balance(state), getProjectExpenses(state.projects[0])], [20000, 20000]);
+  await check('Invoice cost alone does not pretend to be a cash payment', () => [ARHITTEKCash.balance(state), ARHITTEKCash.constructionSpending('build-test').available, getProjectExpenses(state.projects[0])], [40000, 20000, 20000]);
   await check('Double invoice payment click debits cash once', async () => {
     openInvoicePayment('invoice-test'); document.getElementById('cashInvoiceAmount').value = '5000';
     const save = document.getElementById('cashInvoiceSave'); save.click(); save.click(); await new Promise(resolve => setTimeout(resolve, 150));
-    return [__db.ledger_entries.filter(r => !r.deleted_at).length, ARHITTEKCash.balance(state), getProjectExpenses(state.projects[0])];
-  }, [1, 15000, 20000]);
+    return [__db.ledger_entries.filter(r => !r.deleted_at).length, ARHITTEKCash.balance(state),
+      ARHITTEKCash.constructionSpending('build-test').available, getProjectExpenses(state.projects[0])];
+  }, [2, 35000, 15000, 20000]);
   await check('Linking an existing expense changes neither cash nor invoice cost twice', async () => {
     __db.ledger_entries.push({id: 'existing-expense', project_id: 'build-test', type: 'project_expense', amount: 15000,
       description: 'Оплачены материалы', entry_date: '2026-11-14', created_at: '2026-11-14T00:00:00Z'});
     await loadAll(); const before = ARHITTEKCash.balance(state); openInvoicePayment('invoice-test');
     const select = document.getElementById('cashInvoiceExisting'); select.value = 'existing-expense'; select.dispatchEvent(new Event('change'));
     document.getElementById('cashInvoiceSave').click(); await new Promise(resolve => setTimeout(resolve, 150));
-    return [ARHITTEKCash.balance(state) === before, getProjectExpenses(state.projects[0]),
+    return [ARHITTEKCash.balance(state) === before, ARHITTEKCash.constructionSpending('build-test').available, getProjectExpenses(state.projects[0]),
       ARHITTEKCash.invoicePaymentState(state, state.invoices[0]).remaining];
-  }, [true, 20000, 0]);
+  }, [true, 0, 20000, 0]);
   await check('Cancelling invoice payment restores cash once', async () => {
     openInvoicePayment('invoice-test'); document.querySelector('#cashInvoiceOverlay [data-id="existing-expense"]').click();
     await new Promise(resolve => setTimeout(resolve, 150));
-    return [ARHITTEKCash.balance(state), ARHITTEKCash.invoicePaymentState(state, state.invoices[0]).remaining, getProjectExpenses(state.projects[0])];
-  }, [15000, 15000, 20000]);
+    return [ARHITTEKCash.balance(state), ARHITTEKCash.constructionSpending('build-test').available,
+      ARHITTEKCash.invoicePaymentState(state, state.invoices[0]).remaining, getProjectExpenses(state.projects[0])];
+  }, [35000, 15000, 15000, 20000]);
   await check('Client-paid invoice cannot create a company payment', () => {
     document.getElementById('cashInvoiceOverlay').classList.remove('active'); state.invoices[0].paid_by_client = true;
     openInvoicePayment('invoice-test'); const opened = document.getElementById('cashInvoiceOverlay').classList.contains('active');
@@ -245,7 +248,7 @@ const root = path.resolve(__dirname, '..');
   await check('Audit export excludes employee credentials', () => {
     state.employees[0].pin = 'test-secret'; state.employees[0].auth_token = 'test-secret';
     const data = ARHITTEKCash.auditData(state); return [JSON.stringify(data).includes('test-secret'), data.calculation.balance];
-  }, [false, 15000]);
+  }, [false, 35000]);
   await check('A failed financial refresh preserves verified ownership but clears private registers', async () => {
     __fail = {table: 'company_expenses', op: 'select'}; await loadAll(); __fail = null;
     const text = document.getElementById('cash-panel-reserve').textContent;

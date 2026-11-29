@@ -130,11 +130,13 @@ function refresh(){
  }
  const construction=isConstructionCategory(p.category_id);
  const payment=projectClientPayment(p);
+ const paymentCap=projectClientPaymentCap(p);
  const objectMoney=construction?getConstructionFinancials(p):null;
  $('pf-advance').value=construction?objectMoney.received:payment.received;
  $('pf-balance').value=construction?objectMoney.cashRemaining:payment.remaining;
  sheet.querySelector('label[for="pf-balance"]').textContent=construction?'Деньги на объекте, ₽':'Осталось получить, ₽';
- $('pf-payment-hint').textContent=construction?'Деньги на объекте — поступления заказчика за вычетом оплаченных расходов и возвратов.':'Записывайте платёж, когда деньги поступили. Аванс уже входит в полученную сумму.';
+ $('pf-add-payment').textContent=paymentCap?.remaining===0?'Операции по проекту':'💰 Принять платёж';
+ $('pf-payment-hint').textContent=paymentCap?paymentCap.message:construction?'Деньги на объекте — поступления заказчика за вычетом оплаченных расходов и возвратов.':'Записывайте платёж, когда деньги поступили. Аванс уже входит в полученную сумму.';
  const overspend=$('pf-cash-overspend');
  overspend.hidden=!objectMoney?.isOverspent;
  if(!overspend.hidden)overspend.textContent='Перерасход: '+money(objectMoney.cashOverspend);
@@ -183,6 +185,7 @@ const oldRenderAll=renderAll;renderAll=function(){
    if(isOwner()&&editingProjectId)renderPaymentHistory(editingProjectId);
    refresh();
  }
+ if($('paymentSheetOverlay').classList.contains('active'))updateProjectPaymentHint();
 };
 sheet.addEventListener('click',e=>{
  const edit=e.target.closest('[data-edit-payout]');
