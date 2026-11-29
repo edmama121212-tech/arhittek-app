@@ -81,7 +81,10 @@ const {chromium,webkit}=require('playwright');const root=path.resolve(__dirname,
  });
  await page.getByText('Записать аванс за проект',{exact:true}).click();
  eq(await page.locator('#payrollAdvanceProject option[value="build-advance-p"]').count(),0,'Building cash cannot fund a design payroll advance');
- await page.locator('#payrollAdvanceProject').selectOption('fee-advance-p');await page.locator('#payrollAdvanceContinue').click();
+ await page.locator('#payrollAdvanceProject').selectOption('fee-advance-p');
+ await page.evaluate(()=>renderTimesheet());
+ eq(await page.locator('#payrollAdvanceProject').inputValue(),'fee-advance-p','Refreshing data keeps the selected project');
+ await page.locator('#payrollAdvanceContinue').click();
  eq(await page.locator('#payment-sheet-title').textContent(),'Аванс за проект','Separate advance entry opens the real payment form');
  eq(await page.locator('#payment-payee').inputValue(),'architect','The chosen project identifies the payee');
  await page.locator('#payment-amount').fill('30000');await page.locator('#payment-date').fill('2026-10-28');

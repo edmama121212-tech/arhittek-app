@@ -1269,10 +1269,14 @@ renderTimesheet=function(){
  const header='<div class="payroll-summary">'+tile('Осталось выплатить',total.remaining)+
   tile('Начислено за месяц',total.due)+tile('Выплачено по журналу',total.paid,'payroll-paid')+'</div>';
  const advanceProjects=state.financialDataReady?state.projects.filter(canRecordProjectPayrollAdvance):[];
- const advancePicker=advanceProjects.length?'<details class="payroll-advance-picker"><summary>Записать аванс за проект</summary>'+
+ const currentPicker=card.querySelector('.payroll-advance-picker');
+ const chosenProject=$('payrollAdvanceProject')?.value;
+ const retainedProject=advanceProjects.some(p=>p.id===chosenProject)?chosenProject:'';
+ const pickerFocus=currentPicker?.contains(document.activeElement)?document.activeElement.id:'';
+ const advancePicker=advanceProjects.length?'<details class="payroll-advance-picker"'+(currentPicker?.open?' open':'')+'><summary>Записать аванс за проект</summary>'+
    '<div class="field"><label for="payrollAdvanceProject">Проект</label><select id="payrollAdvanceProject"><option value="">Выберите проект</option>'+
-   advanceProjects.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('')+'</select></div>'+
-   '<button class="btn btn-secondary" type="button" id="payrollAdvanceContinue" disabled>Указать выплату</button></details>':'';
+   advanceProjects.map(p=>'<option value="'+esc(p.id)+'"'+(retainedProject===p.id?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select></div>'+
+   '<button class="btn btn-secondary" type="button" id="payrollAdvanceContinue"'+(retainedProject?'':' disabled')+'>Указать выплату</button></details>':'';
  const activeToggle=card.contains(document.activeElement)?document.activeElement.dataset.payrollToggle:null;
  card.innerHTML=header+advancePicker+(notices?'<div class="payroll-period-notes">'+notices+'</div>':'')+(rows.length?rows.map(x=>{
   const person=x.employee,id=esc(person.id),expanded=!!timesheetExpanded[person.id];
@@ -1318,6 +1322,7 @@ renderTimesheet=function(){
  if(advanceSelect){
   advanceSelect.onchange=()=>{advanceButton.disabled=!advanceSelect.value;};
   advanceButton.onclick=()=>openPaymentSheet(advanceSelect.value,{advanceOnly:true});
+  if(pickerFocus)$(pickerFocus)?.focus({preventScroll:true});
  }
 };
 toggleTimesheetPaid=async function(emp,month,checked){if(!isAdmin()||!state.salaryHistory)return;if(!checked){renderTimesheet();return;}const left=balance(emp,month,accrued(emp,month));if(left<=0){showToast('Зарплата уже выплачена');return;}openSalaryPaymentSheet(emp,month);};
