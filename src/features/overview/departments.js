@@ -52,19 +52,12 @@ function renderActiveDeptSplit(){
       var price = Number(p.price)||0;
       var balance = Number(p.balance)||0;
       var paid = Math.max(0, price - balance);
-      var dateTxt, dateColor;
-      if(d===null){ dateTxt = 'без срока'; dateColor = 'var(--text-dim)'; }
-      else if(d < 0){ dateTxt = 'просрочен на ' + Math.abs(d) + ' дн.'; dateColor = 'var(--red)'; }
-      else if(d <= 7){ dateTxt = d + ' дн. до сдачи'; dateColor = 'var(--gold)'; }
-      else { dateTxt = d + ' дн. до сдачи'; dateColor = 'var(--text-dim)'; }
       return '<div data-key-activate tabindex="0" role="button" class="list-item" onclick="openProjectSheet(\'' + p.id + '\')" style="cursor:pointer;">' +
         '<div style="min-width:0;">' +
           '<div class="li-name">' + escapeHtml(p.name) + '</div>' +
           '<div class="li-meta">оплачено ' + fmtMoney(paid) + ' · осталось ' + fmtMoney(balance) + '</div>' +
         '</div>' +
-        '<div style="text-align:right; flex-shrink:0;">' +
-          '<div class="proj-sum" style="font-size:12px; color:' + dateColor + ';">' + dateTxt + '</div>' +
-        '</div>' +
+        renderProjectDeadline(d) +
       '</div>';
     }).join('');
     return '<div class="dept-col">' +

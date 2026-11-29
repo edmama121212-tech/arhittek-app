@@ -181,11 +181,7 @@ function renderProjectRow(p){
       statusChips += `<span class="status-chip" data-status="${escapeHtml(st.name)}">${escapeHtml(st.name)}</span>`;
     }
     statusChips += `<span class="status-chip" style="background:${payColor.bg}; color:${payColor.fg};">${escapeHtml(payStatus)}</span>`;
-    if(!frozen && d !== null && d < 0 && !isDone){
-      statusChips += `<span class="status-chip overdue">просрочен ${Math.abs(d)} дн.</span>`;
-    } else if(!frozen && d !== null && d >= 0 && d <= 7 && !isDone){
-      statusChips += `<span class="status-chip" data-status="Ждём оплату">${d} дн. до сдачи</span>`;
-    }
+    if(!frozen && !isDone) statusChips += renderProjectDeadline(d);
     const overdueStages = frozen ? [] : state.projectStages.filter(s=>s.project_id===p.id && !s.done && s.due_date && daysUntil(s.due_date)<0);
     if(overdueStages.length && !isDone){
       statusChips += `<span class="status-chip overdue">⚠ этап просрочен (${overdueStages.length})</span>`;

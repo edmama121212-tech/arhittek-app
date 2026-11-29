@@ -197,18 +197,12 @@ function renderOverview(){
     let html = '';
     withDeadline.forEach(({p,d})=>{
       const st = findStatus(p.status_id);
-      let dateTxt, dateColor;
-      if(d < 0){ dateTxt = `просрочен на ${Math.abs(d)} дн.`; dateColor = 'var(--red)'; }
-      else if(d <= 7){ dateTxt = `${d} дн. до сдачи`; dateColor = 'var(--gold)'; }
-      else { dateTxt = `${d} дн. до сдачи`; dateColor = 'var(--text-dim)'; }
       html += `<div data-key-activate tabindex="0" role="button" class="list-item" onclick="openProjectSheet('${p.id}')" style="cursor:pointer;">
         <div>
           <div class="li-name">${escapeHtml(p.name)}</div>
           <div class="li-meta">${st ? escapeHtml(st.name) : ''} · сдача ${fmtDate(p.end_date)}</div>
         </div>
-        <div style="text-align:right;">
-          <div class="proj-sum" style="font-size:12px; color:${dateColor};">${dateTxt}</div>
-        </div>
+        ${renderProjectDeadline(d)}
       </div>`;
     });
     withoutDeadline.forEach(p=>{
@@ -218,7 +212,6 @@ function renderOverview(){
           <div class="li-name">${escapeHtml(p.name)}</div>
           <div class="li-meta">${st ? escapeHtml(st.name) : ''}</div>
         </div>
-        <div class="proj-sum" style="font-size:12px; color:var(--text-dim);">без срока</div>
       </div>`;
     });
     activeCard.innerHTML = html;

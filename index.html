@@ -263,6 +263,11 @@
     display:inline-block; font-size:10px; font-weight:600; padding:3px 9px; border-radius:20px;
     margin-top:6px; margin-right:4px; letter-spacing:0.3px;
   }
+  .project-deadline{display:inline-block; flex:none; white-space:nowrap; font-size:13px; font-weight:700; font-variant-numeric:tabular-nums;}
+  .project-deadline[data-urgency="overdue"]{color:var(--red);}
+  .project-deadline[data-urgency="soon"]{color:#866400;}
+  .project-deadline[data-urgency="normal"]{color:var(--green);}
+  html[data-studio-theme="dark"] .project-deadline[data-urgency="soon"]{color:#f2c950;}
   .proj-right{text-align:right; flex-shrink:0;}
   .proj-sum{font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:14px; color:var(--blue);}
   .proj-rest{font-size:11px; color:var(--text-dim); margin-top:2px;}
@@ -2541,6 +2546,15 @@ function daysUntil(dateStr){
   const d = new Date(dateStr);
   return Math.round((d - today) / (1000*60*60*24));
 }
+const projectDeadlineDays = new Intl.NumberFormat('ru-RU', {style:'unit', unit:'day', unitDisplay:'long'});
+function renderProjectDeadline(days){
+  if(!Number.isInteger(days)) return '';
+  const urgency = days < 0 ? 'overdue' : days <= 7 ? 'soon' : 'normal';
+  const duration = projectDeadlineDays.format(Math.abs(days));
+  const label = days < 0 ? 'Просрочка ' + duration : days === 0 ? 'Срок сдачи сегодня' : 'До сдачи ' + duration;
+  const value = days < 0 ? '−' + Math.abs(days) : String(days);
+  return `<span class="project-deadline" data-urgency="${urgency}" role="img" aria-label="${label}">${value}</span>`;
+}
 function fmtDate(d){
   if(!d) return '';
   const [y,m,day] = d.split('-');
@@ -4195,18 +4209,12 @@ function renderOverview(){
     let html = '';
     withDeadline.forEach(({p,d})=>{
       const st = findStatus(p.status_id);
-      let dateTxt, dateColor;
-      if(d < 0){ dateTxt = `просрочен на ${Math.abs(d)} дн.`; dateColor = 'var(--red)'; }
-      else if(d <= 7){ dateTxt = `${d} дн. до сдачи`; dateColor = 'var(--gold)'; }
-      else { dateTxt = `${d} дн. до сдачи`; dateColor = 'var(--text-dim)'; }
       html += `<div data-key-activate tabindex="0" role="button" class="list-item" onclick="openProjectSheet('${p.id}')" style="cursor:pointer;">
         <div>
           <div class="li-name">${escapeHtml(p.name)}</div>
           <div class="li-meta">${st ? escapeHtml(st.name) : ''} · сдача ${fmtDate(p.end_date)}</div>
         </div>
-        <div style="text-align:right;">
-          <div class="proj-sum" style="font-size:12px; color:${dateColor};">${dateTxt}</div>
-        </div>
+        ${renderProjectDeadline(d)}
       </div>`;
     });
     withoutDeadline.forEach(p=>{
@@ -4216,7 +4224,6 @@ function renderOverview(){
           <div class="li-name">${escapeHtml(p.name)}</div>
           <div class="li-meta">${st ? escapeHtml(st.name) : ''}</div>
         </div>
-        <div class="proj-sum" style="font-size:12px; color:var(--text-dim);">без срока</div>
       </div>`;
     });
     activeCard.innerHTML = html;
@@ -4313,19 +4320,12 @@ function renderActiveDeptSplit(){
       var price = Number(p.price)||0;
       var balance = Number(p.balance)||0;
       var paid = Math.max(0, price - balance);
-      var dateTxt, dateColor;
-      if(d===null){ dateTxt = 'без срока'; dateColor = 'var(--text-dim)'; }
-      else if(d < 0){ dateTxt = 'просрочен на ' + Math.abs(d) + ' дн.'; dateColor = 'var(--red)'; }
-      else if(d <= 7){ dateTxt = d + ' дн. до сдачи'; dateColor = 'var(--gold)'; }
-      else { dateTxt = d + ' дн. до сдачи'; dateColor = 'var(--text-dim)'; }
       return '<div data-key-activate tabindex="0" role="button" class="list-item" onclick="openProjectSheet(\'' + p.id + '\')" style="cursor:pointer;">' +
         '<div style="min-width:0;">' +
           '<div class="li-name">' + escapeHtml(p.name) + '</div>' +
           '<div class="li-meta">оплачено ' + fmtMoney(paid) + ' · осталось ' + fmtMoney(balance) + '</div>' +
         '</div>' +
-        '<div style="text-align:right; flex-shrink:0;">' +
-          '<div class="proj-sum" style="font-size:12px; color:' + dateColor + ';">' + dateTxt + '</div>' +
-        '</div>' +
+        renderProjectDeadline(d) +
       '</div>';
     }).join('');
     return '<div class="dept-col">' +
@@ -5080,11 +5080,7 @@ function renderProjectRow(p){
       statusChips += `<span class="status-chip" data-status="${escapeHtml(st.name)}">${escapeHtml(st.name)}</span>`;
     }
     statusChips += `<span class="status-chip" style="background:${payColor.bg}; color:${payColor.fg};">${escapeHtml(payStatus)}</span>`;
-    if(!frozen && d !== null && d < 0 && !isDone){
-      statusChips += `<span class="status-chip overdue">просрочен ${Math.abs(d)} дн.</span>`;
-    } else if(!frozen && d !== null && d >= 0 && d <= 7 && !isDone){
-      statusChips += `<span class="status-chip" data-status="Ждём оплату">${d} дн. до сдачи</span>`;
-    }
+    if(!frozen && !isDone) statusChips += renderProjectDeadline(d);
     const overdueStages = frozen ? [] : state.projectStages.filter(s=>s.project_id===p.id && !s.done && s.due_date && daysUntil(s.due_date)<0);
     if(overdueStages.length && !isDone){
       statusChips += `<span class="status-chip overdue">⚠ этап просрочен (${overdueStages.length})</span>`;

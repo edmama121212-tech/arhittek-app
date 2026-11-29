@@ -129,6 +129,59 @@ async function browserChecks(){
     assert.equal(await client.locator('.catalog-prices,.includes-grid').count(),0);
     assert.match(await client.locator('#catalogContact').getAttribute('href'),/wa.me\/79111111111/);
     assert.equal(await client.locator('#catalogCall').getAttribute('href'),'tel:+79111111111');
+    const deadlines=[
+      [-127,'overdue','−127','Просрочка 127 дней'],[0,'soon','0','Срок сдачи сегодня'],
+      [2,'soon','2','До сдачи 2 дня'],[7,'soon','7','До сдачи 7 дней'],[33,'normal','33','До сдачи 33 дня']
+    ];
+    await page.evaluate(async offsets=>{
+      function project(id,days,status='active'){
+        const due=new Date();
+        due.setDate(due.getDate()+days);
+        const date=[due.getFullYear(),String(due.getMonth()+1).padStart(2,'0'),String(due.getDate()).padStart(2,'0')].join('-');
+        return {id,name:'Срок '+id,category_id:'arch',status_id:status,end_date:days===null?null:date,price:10000,balance:4000,advance:6000};
+      }
+      __db.projects=offsets.map(d=>project(String(d),d)).concat(project('пустой',null),project('заморожен',-127,'frozen'));
+      await loadAll();
+    },deadlines.map(d=>d[0]));
+
+    const luminance=channels=>channels.map(value=>{
+      const c=value/255;
+      return c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4;
+    }).reduce((sum,c,i)=>sum+c*[0.2126,0.7152,0.0722][i],0);
+    for(const theme of ['light','dark']){
+      await page.locator('#settingsBtn').click();
+      await open('look');
+      await page.locator('#pref-theme').selectOption(theme);await saved('theme');
+      await page.locator('.nav-btn[data-view=view-overview]').click();
+      const rows=page.locator('#plBlock .list-item');
+      assert.equal(await rows.count(),6);
+      const rowFor=id=>rows.filter({has:page.getByText('Срок '+id,{exact:true})});
+      for(const [d,urgency,value,label] of deadlines){
+        const row=rowFor(d),badge=row.locator(':scope > .project-deadline');
+        assert.equal(await badge.innerText(),value);
+        assert.equal(await badge.getAttribute('data-urgency'),urgency);
+        assert.equal((await badge.getAttribute('aria-label')).replace(/\s+/gu,' '),label);
+        assert.match((await row.locator('.li-meta').innerText()).replace(/\s/gu,''),/оплачено6000₽·осталось4000₽/);
+        const [ink,paper]=await badge.evaluate(el=>{
+          const rgb=color=>color.match(/[\d.]+/g).map(Number);
+          let surface=el;
+          while(surface && getComputedStyle(surface).backgroundColor==='rgba(0, 0, 0, 0)')surface=surface.parentElement;
+          return [rgb(getComputedStyle(el).color),rgb(getComputedStyle(surface).backgroundColor)];
+        });
+        const [r,g,b]=ink;
+        const color=g>r&&g>b?'green':r>g&&g>b?(r-g>g-b?'red':'yellow'):'other';
+        assert.equal(color,{overdue:'red',soon:'yellow',normal:'green'}[urgency],theme+' '+value);
+        const fg=luminance(ink),bg=luminance(paper);
+        assert.ok((Math.max(fg,bg)+0.05)/(Math.min(fg,bg)+0.05)>=4.5,theme+' '+value+' contrast');
+      }
+      assert.equal(await rowFor('пустой').count(),1);
+      assert.equal(await rowFor('пустой').locator('.project-deadline').count(),0);
+      assert.equal(await rowFor('заморожен').count(),0);
+    }
+    await page.locator('.nav-btn[data-view=view-projects]').click();
+    const frozen=page.locator('#projectsCard .proj-row').filter({hasText:'Срок заморожен'});
+    assert.match(await frozen.locator('.proj-name').innerText(),/❄/);
+    assert.equal(await frozen.locator('.project-deadline').count(),0);
     assert.deepEqual(errors,[]);
   } finally {await browser.close();}
 }

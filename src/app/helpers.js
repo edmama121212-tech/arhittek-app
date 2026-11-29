@@ -136,6 +136,15 @@ function daysUntil(dateStr){
   const d = new Date(dateStr);
   return Math.round((d - today) / (1000*60*60*24));
 }
+const projectDeadlineDays = new Intl.NumberFormat('ru-RU', {style:'unit', unit:'day', unitDisplay:'long'});
+function renderProjectDeadline(days){
+  if(!Number.isInteger(days)) return '';
+  const urgency = days < 0 ? 'overdue' : days <= 7 ? 'soon' : 'normal';
+  const duration = projectDeadlineDays.format(Math.abs(days));
+  const label = days < 0 ? 'Просрочка ' + duration : days === 0 ? 'Срок сдачи сегодня' : 'До сдачи ' + duration;
+  const value = days < 0 ? '−' + Math.abs(days) : String(days);
+  return `<span class="project-deadline" data-urgency="${urgency}" role="img" aria-label="${label}">${value}</span>`;
+}
 function fmtDate(d){
   if(!d) return '';
   const [y,m,day] = d.split('-');

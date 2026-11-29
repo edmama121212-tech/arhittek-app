@@ -224,6 +224,11 @@
     display:inline-block; font-size:10px; font-weight:600; padding:3px 9px; border-radius:20px;
     margin-top:6px; margin-right:4px; letter-spacing:0.3px;
   }
+  .project-deadline{display:inline-block; flex:none; white-space:nowrap; font-size:13px; font-weight:700; font-variant-numeric:tabular-nums;}
+  .project-deadline[data-urgency="overdue"]{color:var(--red);}
+  .project-deadline[data-urgency="soon"]{color:#866400;}
+  .project-deadline[data-urgency="normal"]{color:var(--green);}
+  html[data-studio-theme="dark"] .project-deadline[data-urgency="soon"]{color:#f2c950;}
   .proj-right{text-align:right; flex-shrink:0;}
   .proj-sum{font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:14px; color:var(--blue);}
   .proj-rest{font-size:11px; color:var(--text-dim); margin-top:2px;}
