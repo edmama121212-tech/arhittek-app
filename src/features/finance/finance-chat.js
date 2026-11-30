@@ -1,0 +1,306 @@
+(()=>{
+'use strict';
+const $=id=>document.getElementById(id);
+const types={
+  company_income:'Поступление компании',company_expense:'Общий расход',
+  project_receipt:'Оплата от клиента',project_expense:'Расход по проекту',
+  site_receipt:'Поступление на объект',site_expense:'Расход объекта',site_fee:'Гонорар компании со стройки',
+  project_fee:'Гонорар сотруднику за проект',salary:'Выплата зарплаты'
+};
+const company=kind=>kind==='company_income'||kind==='company_expense';
+const payroll=kind=>kind==='project_fee'||kind==='salary';
+const projects=()=>getFinancialProjects().filter(p=>!p.deleted_at).map(p=>({...p,construction:isConstructionProject(p)}));
+const snapshot=()=>state.financialJournal?.workspace;
+const storageKey=()=> 'arhittek_finance_chat_pending_'+session.employeeId;
+const recognizer=()=>window.SpeechRecognition||window.webkitSpeechRecognition;
+let dialog,recognition,pending,duplicate,previewRevision,busy=false;
+
+function options(element,rows,placeholder,value=''){
+  element.replaceChildren(...(placeholder?[new Option(placeholder,'')]:[]),...rows.map(([id,label])=>new Option(label,id)));
+  if(rows.some(row=>String(row[0])===String(value)))element.value=value;
+}
+function setStatus(message,error=false){
+  $('fc-message').textContent=message;
+  $('fc-message').classList.toggle('fc-error',error);
+}
+function showField(name,visible){
+  const field=$('fc-'+name+'-field');
+  field.hidden=!visible;
+  field.querySelector('input,select').disabled=!visible||!!pending;
+}
+function teamFor(project){
+  if(!project)return [];
+  const terms=project.completed_at?completedPayrollContext(project).project:project;
+  const extra=project.completed_at&&project.fee_base==='m2'?(state.ledger||[]).filter(row=>
+    row.project_id===project.id&&!row.deleted_at&&row.type==='role_payout').map(row=>row.payee_employee_id):[];
+  return [...new Set([terms.employee_id,terms.co_employee_id,...extra].filter(Boolean))].map(id=>
+    findEmployee(id)||state.salaryHistory?.employees.find(employee=>employee.id===id)).filter(Boolean);
+}
+function mount(){
+  if(dialog)return;
+  dialog=document.createElement('dialog');
+  dialog.id='financeChatDialog';
+  dialog.setAttribute('aria-labelledby','fc-title');
+  dialog.innerHTML=
+    '<div class="fc-heading"><h2 id="fc-title">Финансовый чат</h2><button class="sheet-close" id="fc-close" type="button" aria-label="Закрыть чат" autofocus>✕</button></div>'+
+    '<form id="fc-composer"><label for="fc-text">Что получили или оплатили?</label>'+
+      '<textarea id="fc-text" maxlength="500" rows="2" placeholder="Получил 10 000 ₽ за субаренду"></textarea>'+
+      '<div class="fc-actions"><button class="btn btn-secondary" type="button" id="fc-mic">Микрофон</button>'+
+      '<button class="btn btn-primary" type="submit" id="fc-analyze">Разобрать</button></div></form>'+
+    '<p id="fc-message" class="fc-message" role="status" aria-live="polite"></p>'+
+    '<form id="fc-preview" class="fc-preview" hidden novalidate>'+
+      '<h3>Запись в журнал</h3><div id="fc-destination" class="fc-destination" aria-live="polite"></div>'+
+      '<label>Вид операции<select id="fc-kind"></select></label>'+
+      '<div class="fc-row"><label>Сумма, ₽<input id="fc-amount" type="number" inputmode="decimal" min="0.01" step="0.01"></label>'+
+      '<label>Дата оплаты<input id="fc-date" type="date"></label></div>'+
+      '<label id="fc-project-field">Проект или объект<select id="fc-project"></select></label>'+
+      '<label id="fc-employee-field">Получатель<select id="fc-employee"></select></label>'+
+      '<label id="fc-payroll-month-field">За какой месяц зарплата<input id="fc-payroll-month" type="month"></label>'+
+      '<label id="fc-income-category-field">Категория<select id="fc-income-category"><option value="other">Прочий доход</option><option value="rent">Аренда помещений</option></select></label>'+
+      '<label id="fc-payment-kind-field">Оплата клиента<select id="fc-payment-kind"><option value="advance">Аванс или частичная оплата</option><option value="final_payment">Окончательная оплата</option></select></label>'+
+      '<label id="fc-wallet-field">Счёт<select id="fc-wallet"></select></label>'+
+      '<label id="fc-balance-treatment-field">Учёт в остатке<select id="fc-balance-treatment"><option value="">Выберите вариант</option>'+
+      '<option value="debit">Вычесть из остатка</option><option value="included">Уже учтено при сверке</option></select></label>'+
+      '<label>Назначение<input id="fc-purpose" type="text" maxlength="180"></label>'+
+      '<div id="fc-duplicate" class="fc-duplicate" hidden><p id="fc-duplicate-details"></p>'+
+      '<label><input id="fc-repeat" role="switch" type="checkbox">Это отдельная оплата</label></div>'+
+      '<button class="btn btn-primary" id="fc-save" type="submit">Подтвердить и записать</button>'+
+    '</form><button class="btn btn-secondary" id="fc-recover" type="button" hidden>Проверить запись</button>';
+  document.body.appendChild(dialog);
+  options($('fc-kind'),Object.entries(types),'Выберите вид операции');
+  $('fc-close').onclick=()=>dialog.close();
+  dialog.addEventListener('close',stopRecognition);
+  $('fc-composer').onsubmit=event=>{event.preventDefault();analyze();};
+  $('fc-mic').onclick=listen;
+  $('fc-preview').onsubmit=event=>{event.preventDefault();confirm();};
+  $('fc-preview').onchange=event=>{
+    if(event.target.id!=='fc-repeat')clearDuplicate();
+    if(['fc-kind','fc-project'].includes(event.target.id))renderFields();
+    if(event.target.id==='fc-date')$('fc-balance-treatment').value='';
+    updatePreview();
+  };
+  $('fc-preview').oninput=event=>{
+    if(['fc-amount','fc-purpose'].includes(event.target.id)){clearDuplicate();updatePreview();}
+  };
+  $('fc-text').oninput=()=>{if(!pending){$('fc-preview').hidden=true;clearDuplicate();}};
+  $('fc-recover').onclick=()=>submitPending(true);
+}
+function syncAccess(){
+  const button=$('financeChatBtn');
+  if(button)button.hidden=!isOwner();
+  if(!isOwner()&&dialog)clear();
+}
+function clear(){
+  stopRecognition();
+  dialog?.close();dialog?.remove();
+  dialog=null;pending=null;duplicate=null;previewRevision=null;busy=false;
+  const button=$('financeChatBtn');if(button)button.hidden=true;
+}
+function stopRecognition(){
+  if(!recognition)return;
+  const current=recognition;recognition=null;
+  current.abort();
+  if($('fc-mic'))$('fc-mic').textContent='Микрофон';
+}
+function open(){
+  if(!isOwner())return;
+  mount();
+  if(!dialog.open)dialog.showModal();
+  if(!pending){
+    try{pending=JSON.parse(sessionStorage.getItem(storageKey())||'null');}catch{pending=null;}
+  }
+  if(pending)setStatus('Проверьте результат последней отправки.');
+  updatePreview();
+}
+function listen(){
+  if(!isOwner()||pending)return;
+  if(recognition){recognition.stop();return;}
+  const Speech=recognizer();
+  if(!Speech){$('fc-text').focus();setStatus('Для диктовки нажмите микрофон на клавиатуре.');return;}
+  let spoken='';
+  try{
+    const current=new Speech();
+    recognition=current;current.lang='ru-RU';current.continuous=false;current.interimResults=true;
+    current.onresult=event=>{
+      if(recognition!==current||!dialog?.open||!isOwner())return;
+      spoken=Array.from(event.results,result=>result[0].transcript).join(' ').trim();
+      $('fc-text').value=spoken.slice(0,500);$('fc-preview').hidden=true;
+    };
+    current.onerror=()=>{
+      if(recognition!==current)return;
+      recognition=null;$('fc-mic').textContent='Микрофон';$('fc-text').focus();
+      setStatus('Диктовка в браузере недоступна. Можно ввести текст или нажать микрофон на клавиатуре.');
+    };
+    current.onend=()=>{
+      if(recognition!==current)return;
+      recognition=null;$('fc-mic').textContent='Микрофон';
+      if(spoken&&dialog?.open&&isOwner())analyze();
+      else if(dialog?.open)setStatus('Продиктуйте ещё раз или введите текст.');
+    };
+    current.start();$('fc-mic').textContent='Остановить';setStatus('Слушаю…');
+  }catch{
+    recognition=null;$('fc-text').focus();setStatus('Используйте микрофон на клавиатуре или введите текст.');
+  }
+}
+function analyze(){
+  if(!isOwner()||pending)return;
+  const text=$('fc-text').value.trim(),workspace=snapshot();
+  if(!text){setStatus('Скажите или напишите, какую оплату записать.');return;}
+  if(!workspace?.active||!state.financialDataReady||state.financialDataError){
+    setStatus('Дождитесь загрузки финансов и попробуйте ещё раз.',true);return;
+  }
+  stopRecognition();
+  const suggestion=financeChatParser.interpret(text,{today:workspace.as_of,projects:projects(),employees:state.employees});
+  previewRevision=workspace.revision;
+  clearDuplicate();
+  if(suggestion.error){$('fc-preview').hidden=true;setStatus(suggestion.error,true);return;}
+  $('fc-kind').value=suggestion.kind;
+  $('fc-amount').value=suggestion.amount;
+  $('fc-date').max=workspace.as_of;
+  $('fc-date').min=workspace.start_date||'';
+  $('fc-date').value=suggestion.date;
+  $('fc-payroll-month').value=suggestion.date.slice(0,7);
+  $('fc-purpose').value=suggestion.purpose;
+  $('fc-income-category').value=suggestion.incomeCategory;
+  $('fc-payment-kind').value=suggestion.paymentKind;
+  $('fc-balance-treatment').value='';
+  const wallets=workspace.wallets.filter(w=>w.active);
+  options($('fc-wallet'),wallets.map(w=>[w.id,w.is_default?'Наличные':w.name]),wallets.length>1?'Выберите счёт':'');
+  $('fc-preview').hidden=false;
+  renderFields(suggestion.project,suggestion.employee);
+  setStatus(suggestion.ambiguousAmount?'Укажите одну точную сумму.':
+    !suggestion.kind?'Уточните вид операции.':
+    !$('fc-project-field').hidden&&!$('fc-project').value?'Уточните проект или объект.':
+    payroll(suggestion.kind)&&!$('fc-employee').value?'Уточните, кому выдали деньги.':'Проверьте сумму, дату и куда попадёт запись.');
+  updatePreview();
+}
+function renderFields(projectValue=$('fc-project').value,employeeValue=$('fc-employee').value){
+  const kind=$('fc-kind').value,needProject=kind&&!company(kind)&&kind!=='salary';
+  const list=needProject?projects().filter(p=>p.construction===kind.startsWith('site_')):[];
+  options($('fc-project'),list.map(p=>[p.id,p.name]),kind.startsWith('site_')?'Выберите объект':'Выберите проект',projectValue);
+  const project=list.find(p=>p.id===$('fc-project').value);
+  const people=kind==='project_fee'?teamFor(project):state.employees.filter(e=>!e.deleted_at);
+  options($('fc-employee'),people.map(e=>[e.id,e.name]),'Выберите сотрудника',employeeValue);
+  showField('project',!!needProject);showField('employee',payroll(kind));
+  showField('payroll-month',kind==='salary');showField('income-category',kind==='company_income');
+  showField('payment-kind',kind==='project_receipt');
+}
+function clearDuplicate(){
+  duplicate=null;$('fc-duplicate').hidden=true;$('fc-repeat').checked=false;
+}
+function proposal(){
+  const value=name=> $('fc-'+name).value;
+  const kind=value('kind'),check=snapshot()?.last_balance_check;
+  const useCheck=payroll(kind)&&value('date')&&check?.date&&value('date')<=check.date;
+  const payload={kind,amount:Number(value('amount')),date:value('date'),purpose:value('purpose').trim()};
+  if(kind&&!company(kind)&&kind!=='salary')payload.project_id=value('project');
+  if(payroll(kind))payload.employee_id=value('employee');
+  if(kind!=='site_fee')payload.wallet_id=value('wallet');
+  if(kind==='company_income')payload.income_category=value('income-category');
+  if(kind==='project_receipt')payload.payment_kind=value('payment-kind');
+  if(kind==='salary')payload.payroll_month=value('payroll-month');
+  if(useCheck){
+    payload.balance_treatment=value('balance-treatment');
+    if(payload.balance_treatment==='included')payload.balance_check=check.id;
+  }
+  if(duplicate&&$('fc-repeat').checked)payload.repeat_source=duplicate.id;
+  return payload;
+}
+function updatePreview(){
+  if(!dialog)return;
+  $('fc-recover').hidden=!pending;
+  $('fc-recover').disabled=busy;
+  for(const id of ['fc-text','fc-mic','fc-analyze'])$(id).disabled=!!pending;
+  if($('fc-preview').hidden)return;
+  const workspace=snapshot(),treatment=$('fc-balance-treatment'),check=workspace?.last_balance_check;
+  const checkId=payroll($('fc-kind').value)&&$('fc-date').value&&$('fc-date').value<=check?.date?check.id:'';
+  if((treatment.dataset.check||'')!==checkId){treatment.value='';treatment.dataset.check=checkId;}
+  const p=proposal();
+  const project=projects().find(x=>x.id===p.project_id),employee=findEmployee(p.employee_id)||state.salaryHistory?.employees.find(e=>e.id===p.employee_id);
+  const hasCheck=Object.hasOwn(p,'balance_treatment');
+  showField('wallet',p.kind!=='site_fee'&&workspace?.wallets.filter(w=>w.active).length>1);
+  showField('balance-treatment',hasCheck);
+  let destination=types[p.kind]||'Выберите направление платежа';
+  if(company(p.kind))destination='Компания · '+(p.kind==='company_income'?(p.income_category==='rent'?'Аренда помещений':'Прочий доход'):'Общий расход');
+  if(project)destination=(project.construction?'Стройка':'Проектный отдел')+' → '+project.name+' · '+types[p.kind];
+  if(payroll(p.kind)&&employee){
+    const advance=project&&!project.completed_at&&projectEmployeeRole(employee.id)!=='manager';
+    destination='Табель → '+employee.name+(project?' → '+project.name+(advance?' · Аванс гонорара':' · Выплата гонорара'):' · Зарплата');
+  }
+  $('fc-destination').textContent=destination+(p.amount>0?' · '+fmtMoney(p.amount):'');
+  const invalid=!p.kind||!Number.isFinite(p.amount)||p.amount<=0||p.amount>1e12||
+    Math.abs(p.amount*100-Math.round(p.amount*100))>0.001||!p.date||p.date>workspace?.as_of||
+    p.purpose.length<3||Object.values(p).includes('')||(duplicate&&!p.repeat_source);
+  $('fc-save').disabled=!!(invalid||busy||pending||!state.financialDataReady||state.financialDataError);
+  if(pending)for(const el of $('fc-preview').elements)el.disabled=true;
+  else for(const el of $('fc-preview').elements){
+    const hidden=el.closest('[hidden]');
+    if(el.id!=='fc-save')el.disabled=!!hidden;
+  }
+}
+function remember(value){
+  pending=value;
+  try{if(value)sessionStorage.setItem(storageKey(),JSON.stringify(value));else sessionStorage.removeItem(storageKey());}catch{}
+}
+function confirm(){
+  if(!isOwner()||pending||busy||$('fc-preview').hidden)return;
+  updatePreview();
+  if($('fc-save').disabled)return;
+  const revision=snapshot().revision;
+  if(revision!==previewRevision){
+    previewRevision=revision;
+    renderFields();updatePreview();
+    setStatus('Данные обновились. Проверьте сумму и получателя ещё раз.');
+    return;
+  }
+  remember({id:crypto.randomUUID(),revision,payload:proposal()});
+  submitPending(false);
+}
+async function submitPending(retry){
+  if(!isOwner()||!pending||busy)return;
+  const request=pending,token=session.token;
+  const current=()=>isOwner()&&session.token===token&&dialog&&pending===request;
+  busy=true;updatePreview();
+  try{
+    let response;
+    if(retry){
+      const read=await sb.rpc('get_finance_request',{p_operation:request.id});
+      if(read.error)throw read.error;
+      if(!current())return;
+      if(read.data?.confirmed)response={data:{status:'saved'}};
+    }
+    response??=await sb.rpc('confirm_finance_chat_operation',{
+      p_proposal:request.payload,p_operation:request.id,p_revision:request.revision
+    });
+    if(!current())return;
+    if(response.error)throw response.error;
+    if(response.data?.status==='duplicate'){
+      remember(null);
+      duplicate=response.data.existing;
+      if($('fc-preview').hidden){
+        setStatus('В журнале уже есть такая операция. Проверьте историю платежей.',true);return;
+      }
+      $('fc-duplicate').hidden=false;
+      $('fc-duplicate-details').textContent='Запись на эту сумму за указанную дату уже есть. Подтвердите, только если это другая оплата.';
+      setStatus('Найдена похожая запись.',true);return;
+    }
+    if(response.data?.status!=='saved')throw new Error('Unconfirmed finance response');
+    remember(null);$('fc-preview').hidden=true;$('fc-text').value='';
+    clearDuplicate();
+    setStatus('Записано в журнал · '+fmtMoney(request.payload.amount)+' · '+fmtDate(request.payload.date));
+    await loadAll();
+  }catch(error){
+    if(!current())return;
+    if(['22023','23514','42501','40001'].includes(error.code)){
+      remember(null);
+      setStatus(error.code==='42501'?'Чат доступен только владельцу.':error.message,true);
+      if(error.code==='40001'){await loadAll();previewRevision=snapshot()?.revision;renderFields();}
+    }else setStatus('Ответ от журнала пока не получен. Нажмите «Проверить запись».',true);
+  }finally{
+    if(session?.token===token){busy=false;updatePreview();}
+  }
+}
+$('financeChatBtn')?.addEventListener('click',open);
+window.ARHITTEKFinanceChat={clear,syncAccess};
+syncAccess();
+})();

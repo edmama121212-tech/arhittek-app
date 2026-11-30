@@ -17,6 +17,7 @@ async function role(n,header=true){await db.exec('reset role;set role anon');awa
 async function denied(fn,codes=['42501','22023','23514','40001']){let e;try{await fn()}catch(x){e=x}assert.ok(e,'must reject');assert.ok(codes.includes(e.code),e.code+': '+e.message);checks++}
 const snapshot=async()=>(await db.query('select public.get_financial_journal() j')).rows[0].j;
 const cmd=(c,p,id,rev)=>db.query('select public.confirm_financial_operation($1,$2,$3,$4) j',[c,p,U(id),rev]);
+const chat=async(p,id,rev)=>(await db.query('select public.confirm_finance_chat_operation($1,$2,$3) j',[p,id,rev])).rows[0].j;
 const eq=(a,b)=>{assert.deepEqual(a,b);checks++};
 
 await db.exec(fs.readFileSync('supabase/migrations/20261030192422_finance_workspace.sql','utf8'));
@@ -31,7 +32,11 @@ await db.exec(fs.readFileSync('supabase/migrations/20261129145701_separate_depar
 await db.exec(fs.readFileSync('supabase/migrations/20261129145702_calendar_month_finance.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261129145704_monthly_revenue_receipt_lines.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261101144040_project_completion_accrual.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261107145128_employee_salary_history.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261129210000_project_payroll_history.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261129211000_payroll_balance_timing.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261130210000_owner_finance_chat.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261130210500_finance_month_archive.sql','utf8'));
 await role(1);
 let j=await snapshot();const activatePayload={reason:'Isolated verified cash',confirmed:true,fingerprint:j.fingerprint,cash:100000,amortization:0,projects:[]};
 const path=require('path'),{chromium,webkit}=require('playwright'),root=path.resolve(__dirname,'..');
@@ -51,13 +56,14 @@ try{
  else if(name==='confirm_finance_workspace')data=(await db.query('select public.confirm_finance_workspace($1,$2,$3,$4) j',[args.p_command,args.p_payload,args.p_operation,args.p_revision])).rows[0].j;
  else if(name==='get_financial_journal_history')data=(await db.query('select public.get_financial_journal_history($1) j',[args.p_before])).rows[0].j;
  else if(name==='get_finance_request')data=(await db.query('select public.get_finance_request($1) j',[args.p_operation])).rows[0].j;
+ else if(name==='confirm_finance_chat_operation')data=await chat(args.p_proposal,args.p_operation,args.p_revision);
  else throw new Error('Unexpected isolated RPC '+name);
  return {data,error:null};}catch(e){return {data:null,error:{message:e.message,code:e.code}}}});
  await page.goto('https://app.test/');await page.waitForFunction(()=>state.financialDataReady);
  await page.evaluate(async()=>{
    const old=sb.rpc.bind(sb);
    sb.rpc=async(n,a)=>{
-     if(!['get_financial_journal','confirm_financial_operation','confirm_finance_workspace','get_financial_journal_history','get_finance_request'].includes(n))return old(n,a);
+     if(!['get_financial_journal','confirm_financial_operation','confirm_finance_workspace','get_financial_journal_history','get_finance_request','confirm_finance_chat_operation'].includes(n))return old(n,a);
      const result=await __financeRPC({name:n,args:a});
      // Keep background reads consistent with the legacy snapshot under test.
      if(n==='get_financial_journal'&&window.__fixtureJournalActive&&!result.error)return {...result,data:state.financialJournal};
@@ -485,6 +491,9 @@ try{
    eq(await actuals('2020-11-06'),month(12.25,'2020-11-06'));
    eq(await actuals('2020-11-30'),month(12.25,'2020-11-06'));
    eq(await actuals('2020-12-01'),month(0));
+   const archive=(await snapshot()).workspace.construction_history;
+   eq(archive['2020-10'],month(5,'2020-10-31'));
+   eq(archive['2020-11'],month(12.25,'2020-11-06'));
    await role(2);
    await denied(()=>actuals('2020-11-06'),['42501']);
  }finally{await db.exec('rollback');}
@@ -597,6 +606,87 @@ try{
  await role(2);
  await denied(()=>pay(4010,{check:balanceCheck.id}),['42501']);
  await role(1);
+ const walletId=bothReversed.workspace.wallets.find(w=>w.is_default).id;
+ const rent={kind:'company_income',amount:10.01,purpose:'Субаренда',date:receiptDay,income_category:'rent',wallet_id:walletId};
+ const booked=await chat(rent,U(4020),bothReversed.revision);
+ eq(booked.status,'saved');
+ eq(await chat(rent,U(4020),bothReversed.revision),booked);
+ eq((await db.query('select category from public.company_income where id=$1',[U(4020)])).rows[0].category,'Аренда помещений');
+ const afterRent=await snapshot();
+ eq(Math.round((afterRent.workspace.company_cash-bothReversed.workspace.company_cash)*100),1001);
+ eq(afterRent.workspace.object_cash,bothReversed.workspace.object_cash);
+ eq((await chat(rent,U(4021),afterRent.revision)).existing.id,U(4020));
+ await denied(()=>chat({...rent,amount:50},U(4020),afterRent.revision));
+ await denied(()=>chat({...rent,purpose:'Новые данные'},U(4022),bothReversed.revision),['40001']);
+ const proposal={kind:'project_fee',amount:6.42,purpose:'Гонорар за проект',date:receiptDay,wallet_id:walletId,
+   project_id:payrollProject,employee_id:U(2),balance_treatment:'debit'};
+ await denied(()=>chat({...proposal,employee_id:U(1)},U(4023),afterRent.revision));
+ await denied(()=>chat({...proposal,project_id:buildId},U(4024),afterRent.revision));
+ await denied(()=>chat({...proposal,balance_treatment:''},U(4025),afterRent.revision));
+ const feeSaved=await chat({...proposal,balance_treatment:'included',balance_check:balanceCheck.id},U(4026),afterRent.revision);
+ eq(feeSaved.status,'saved');
+ const feeRow=(await db.query('select * from public.ledger_entries where id=$1',[U(4026)])).rows[0];
+ eq([feeRow.project_id,feeRow.payee_employee_id,feeRow.type,feeRow.payroll_advance],[payrollProject,U(2),'fee_payment',true]);
+ eq((await snapshot()).workspace.company_cash,afterRent.workspace.company_cash);
+ const objectPay={kind:'site_expense',amount:7.32,purpose:'Материалы объекта',date:receiptDay,wallet_id:walletId,project_id:buildId};
+ eq((await chat(objectPay,U(4027),feeSaved.revision)).status,'saved');
+ const afterObject=await snapshot();
+ eq(afterObject.workspace.company_cash,afterRent.workspace.company_cash);
+ eq(Math.round((afterRent.workspace.object_cash-afterObject.workspace.object_cash)*100),732);
+ await role(2);
+ await denied(()=>chat(rent,U(4028),afterObject.revision),['42501']);
+ await role(1);
+
+ // A transcribed payment previews both IDs and commits only after confirmation.
+ await page.evaluate(async({projectId,employeeId})=>{
+  __db.employees.push({id:employeeId,name:'Тимур',role:'Архитектор',active:true});
+  __db.projects.push({id:projectId,name:'Проект №41852 Лира',category_id:'arch',status_id:'active',employee_id:employeeId,price:100000});
+  window.SpeechRecognition=class{start(){setTimeout(()=>{
+   this.onresult({results:[[{transcript:'Выплатил Тимуру гонорар за проект 41852 12 рублей'}]]});this.onend();
+  },0);}abort(){}};
+  await loadAll();
+ },{projectId:payrollProject,employeeId:U(2)});
+ await page.getByRole('button',{name:'Финансовый чат'}).click();
+ const chatbox=page.getByRole('dialog',{name:'Финансовый чат'});
+ await chatbox.getByRole('button',{name:'Микрофон'}).click();
+ await chatbox.locator('#fc-preview').waitFor();
+ eq(await chatbox.locator('#fc-kind').inputValue(),'project_fee');
+ eq(await chatbox.locator('#fc-project').inputValue(),payrollProject);
+ eq(await chatbox.locator('#fc-employee').inputValue(),U(2));
+ eq(await chatbox.locator('#fc-amount').inputValue(),'12');
+ eq((await snapshot()).revision,afterObject.revision);
+ await chatbox.locator('#fc-balance-treatment').selectOption('debit');
+ if(await chatbox.locator('#fc-wallet').isVisible())await chatbox.locator('#fc-wallet').selectOption(walletId);
+ await chatbox.getByRole('button',{name:'Подтвердить и записать'}).evaluate(b=>{b.click();b.click();});
+ await chatbox.getByText('Записано в журнал',{exact:false}).waitFor();
+ await page.waitForFunction(()=>!loadAllInFlight);
+ eq(Math.round((afterObject.workspace.company_cash-(await snapshot()).workspace.company_cash)*100),1200);
+ await chatbox.getByRole('button',{name:'Закрыть чат'}).click();
+
+ // The December dashboard keeps November and earlier periods collapsed until opened.
+ await page.evaluate(()=>{
+   window.__fixtureJournalActive=true;
+   const j=state.financialJournal;
+   const archive={'2026-10':{revenue:100,fee_lines:[{project_id:'build-archive',date:'2026-10-26',amount:100}]}};
+   state.companyIncome=[{id:'prev-rent',category:'Аренда помещений',income_date:'2026-11-30',amount:10000}];
+   state.companyExpenses=[{id:'prev-gas',expense_date:'2026-11-30',amount:20000,description:'Газ'}];
+   state.ledger=[];
+   state.financialJournal={...j,workspace:{...j.workspace,as_of:'2026-12-01',construction_month:{revenue:0,fee_lines:[]},construction_history:archive}};
+   ARHITTEKFinanceWorkspace.render();
+ });
+ const previousMonth=workspace.locator('[data-archive-month="2026-11"]'),october=workspace.locator('[data-archive-month="2026-10"]');
+ eq(await previousMonth.evaluate(details=>details.open),false);
+ eq(await october.evaluate(details=>details.open),false);
+ const balanceAfter=await homeCash.textContent();
+ await previousMonth.locator(':scope > summary').click();
+ eq(await displayedMinor(previousMonth.locator('[data-archive-metric="revenue"] strong')),1000000);
+ eq(await displayedMinor(previousMonth.locator('[data-archive-metric="net"] strong')),-1000000);
+ eq(await homeCash.textContent(),balanceAfter);
+ await october.locator(':scope > summary').click();
+ eq(await displayedMinor(october.locator('[data-archive-metric="revenue"] strong')),10000);
+ await page.evaluate(()=>revokeVerifiedAccess());
+ eq(await page.getByRole('button',{name:'Финансовый чат'}).count(),0);
+ eq(await page.locator('#financeChatDialog').count(),0);
  eq(errors,[]);console.log(JSON.stringify({passed:checks,failed:[]}));
 }finally{await browser.close();await db.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

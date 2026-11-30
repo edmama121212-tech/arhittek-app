@@ -110,7 +110,8 @@
     "premium.css": [
       "src/app/premium.css",
       "src/features/settings/studio.css",
-      "src/app/styles/switches.css"
+      "src/app/styles/switches.css",
+      "src/features/finance/finance-chat.css"
     ],
     "sw.js": [
       "src/app/sw.js"
@@ -129,6 +130,10 @@
     ],
     "finance-workspace.js": [
       "src/features/finance/finance-workspace.js"
+    ],
+    "finance-chat.js": [
+      "src/features/finance/finance-chat-parser.js",
+      "src/features/finance/finance-chat.js"
     ],
     "financial-journal.js": [
       "src/features/finance/financial-journal.js"
