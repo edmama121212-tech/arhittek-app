@@ -161,16 +161,17 @@ function normalizeHistoryText(value){
 }
 const homeMoney = new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',minimumFractionDigits:0,maximumFractionDigits:2});
 const reportDate = new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
-function incomeByDirection(actuals){
+function incomeByDirection(actuals,heading='fw-income-heading'){
  if(!actuals)return '';
+ const level=heading==='fw-income-heading'?'h2':'h3';
  const section=(name,entries)=>entries.length?'<tbody aria-label="'+esc(name)+'"><tr class="fw-income-group"><th scope="rowgroup" colspan="2">'+esc(name)+'</th></tr>'+
   entries.map(r=>'<tr data-direction-row><th scope="row">'+esc(r.name)+'</th><td>'+homeMoney.format(r.amount)+'</td></tr>').join('')+'</tbody>':'';
  const rows=actuals.directions;
  const design=rows.filter(r=>r.key.startsWith('category:'));
  const fees=rows.filter(r=>r.key==='construction').map(r=>({...r,name:'Полученный гонорар'}));
  const general=rows.filter(r=>(r.key==='rent'||r.key==='other')&&r.amount!==0);
- return '<section class="fw-direction-income"><h2 id="fw-income-heading">Доходы по направлениям</h2>'+
-  '<table aria-labelledby="fw-income-heading"><thead><tr><th scope="col">Направление</th><th scope="col">Доход за месяц</th></tr></thead>'+
+ return '<section class="fw-direction-income"><'+level+' id="'+heading+'">Доходы по направлениям</'+level+'>'+
+  '<table aria-labelledby="'+heading+'"><thead><tr><th scope="col">Направление</th><th scope="col">Доход за месяц</th></tr></thead>'+
   section('Проектирование',design)+section('Строительство',fees)+section('Другие доходы компании',general)+'</table></section>';
 }
 function breakdown(key,lines,open){
@@ -190,6 +191,40 @@ function restoreBreakdown(root,key,saved){
  if(!panel)return;
  panel.open=saved?.open===true;
  if(panel.open&&Number.isFinite(saved.scrollTop))panel.querySelector('ul').scrollTop=saved.scrollTop;
+}
+function pastMonths(workspace){
+ if(!workspace?.construction_history)return [];
+ const current=workspace.as_of.slice(0,7);
+ const [year,month]=current.split('-').map(Number);
+ const previous=new Date(Date.UTC(year,month-1,0)).toISOString().slice(0,7);
+ const activity=ARHITTEKCash.cashEvents(state).map(event=>String(event.date).slice(0,7));
+ return [...new Set([previous,...activity,...Object.keys(workspace.construction_history)])]
+  .filter(key=>/^\d{4}-(0[1-9]|1[0-2])$/.test(key)&&key<current).sort().reverse();
+}
+function financeArchive(workspace){
+ const months=pastMonths(workspace);
+ if(!months.length)return '';
+ return '<section class="fw-month-archive" aria-labelledby="fw-archive-heading"><h2 id="fw-archive-heading">Прошлые месяцы</h2>'+
+  months.map(month=>'<details class="fw-archive-month" data-archive-month="'+month+'"><summary>'+
+    esc(payrollMonthLabel.format(new Date(month+'-01T12:00:00Z')))+'</summary><div data-archive-report></div></details>').join('')+'</section>';
+}
+function fillArchiveMonth(details,workspace,saved){
+ if(!details.open)return;
+ const month=details.dataset.archiveMonth,[year,number]=month.split('-').map(Number);
+ const asOf=new Date(Date.UTC(year,number,0)).toISOString().slice(0,10);
+ const totals=monthActuals(state,{as_of:asOf,
+  construction_month:workspace.construction_history[month]||{revenue:0,fee_lines:[]}},getFinancialProjects());
+ const body=details.querySelector('[data-archive-report]');
+ const card=(metric,title,list='')=>'<article data-archive-metric="'+metric+'"><span>'+title+'</span><strong>'+
+  homeMoney.format(totals[metric])+'</strong>'+list+'</article>';
+ const html='<div class="studio-money-grid fw-overview-grid">'+
+  card('revenue','Выручка',breakdown('receipts',totals.revenueLines,false))+
+  card('expense','Расход',breakdown('expenses',totals.expenseLines,false))+
+  card('net','Доход')+'</div>'+incomeByDirection(totals,'fw-income-'+month);
+ if(body.archiveMarkup===html)return;
+ const receipts=saved?.receipts||breakdownState(body,'receipts'),expenses=saved?.expenses||breakdownState(body,'expenses');
+ body.innerHTML=html;body.archiveMarkup=html;
+ restoreBreakdown(body,'receipts',receipts);restoreBreakdown(body,'expenses',expenses);
 }
 function companyCash(workspace){
  if(!workspace)return null;
@@ -234,16 +269,28 @@ function financeHome(root, retainHeadingFocus){
   card('net','Доход','Выручка за вычетом расходов')+'</div>'+
   incomeByDirection(totals)+
   (status?'<p class="fw-home-status" role="status">'+esc(status)+(retry?' '+btn('Обновить','refresh'):'')+'</p>':'')+
-  (pending()?'<div class="fw-warning">Проверьте результат последней операции. '+btn('Проверить','retry')+'</div>':'');
- if(root.financeMarkup===html)return;
+  (pending()?'<div class="fw-warning">Проверьте результат последней операции. '+btn('Проверить','retry')+'</div>':'')+
+  (verified?financeArchive(workspace):'');
+ const archiveToggles=()=>Array.from(root.querySelectorAll('[data-archive-month]'));
+ if(root.financeMarkup===html){archiveToggles().forEach(details=>fillArchiveMonth(details,workspace));return;}
  const active=document.activeElement;
+ const focusedArchive=active?.closest('[data-archive-month]')?.dataset.archiveMonth;
+ const archiveStates=new Map(archiveToggles().filter(details=>details.open).map(details=>[details.dataset.archiveMonth,{
+  receipts:breakdownState(details,'receipts'),expenses:breakdownState(details,'expenses')
+ }]));
  const expenseButtonFocused=root.contains(active)&&active?.dataset.fw==='record-company-expense';
- const focused=active?.closest('.fw-breakdown');
+ const focused=focusedArchive?null:active?.closest('.fw-breakdown');
  const focusSelector=focused?(focused.classList.contains('fw-company-receipts')?'.fw-company-receipts':'.fw-company-expenses')+' '+active.localName:null;
  root.innerHTML=html;root.financeMarkup=html;
  bind(root,retainHeadingFocus);
  restoreBreakdown(root,'receipts',receipts);
  restoreBreakdown(root,'expenses',expenses);
+ for(const details of archiveToggles()){
+  const saved=archiveStates.get(details.dataset.archiveMonth);
+  if(saved){details.open=true;fillArchiveMonth(details,workspace,saved);}
+  details.addEventListener('toggle',()=>{const current=snapshot();if(current?.construction_history)fillArchiveMonth(details,current);});
+  if(details.dataset.archiveMonth===focusedArchive)details.querySelector('summary')?.focus({preventScroll:true});
+ }
  if(focusSelector)root.querySelector(focusSelector)?.focus({preventScroll:true});
  else if(expenseButtonFocused)root.querySelector('[data-fw="record-company-expense"]')?.focus({preventScroll:true});
 }
@@ -795,6 +842,14 @@ style.textContent += `
 #financeWorkspace .fw-overview-grid small,.fw-home-status{color:var(--text-dim);font-size:.85rem;line-height:1.45}
 #financeWorkspace .fw-overview-grid [data-fw="record-company-expense"]{min-height:44px;width:auto;max-width:100%;margin:4px 0 0;padding:8px 14px;white-space:normal}
 #financeWorkspace .fw-overview-grid article:first-child{border-color:var(--blue);background:var(--blue-soft);color:var(--text)}
+#financeWorkspace .fw-month-archive{margin-top:22px}
+#financeWorkspace .fw-month-archive h2{margin-bottom:9px;font-size:1.05rem}
+#financeWorkspace .fw-archive-month{margin-bottom:8px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+#financeWorkspace .fw-archive-month>summary{cursor:pointer;padding:12px 15px;font-weight:650;text-transform:capitalize}
+#financeWorkspace .fw-archive-month[open]>summary{border-bottom:1px solid var(--line)}
+#financeWorkspace .fw-archive-month [data-archive-report]{padding:12px}
+#financeWorkspace .fw-archive-month .fw-overview-grid article{min-height:0;padding:14px}
+#financeWorkspace .fw-archive-month h3{margin:0 0 8px;font-size:1rem}
 @media(max-width:600px){
  #financeWorkspace .fw-overview-title{grid-template-columns:1fr auto;grid-template-areas:"heading period" "balance balance";gap:14px 8px}
  #financeWorkspace .fw-company-balance{justify-items:center}

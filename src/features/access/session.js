@@ -26,6 +26,7 @@ function clearPrivateState(){
   if(typeof catalogPreparedPdf!=='undefined')catalogPreparedPdf=null;
   const catalogPdfButton=document.getElementById('cardViewerPdfBtn');if(catalogPdfButton)catalogPdfButton.style.display='none';
   window.ARHITTEKBriefMedia?.clear();
+  window.ARHITTEKFinanceChat?.clear();
   for(const key of ['projects','financialProjects','financialStatusHistory','ledger','photos','history','cashCounts','invoices','tzForms','tzReferences','kpForms','kpCatalog','timesheetPayments','companyExpenses','companyIncome','projectStages','projectMembers'])state[key]=[];
   state.employees=(state.employees||[]).map(e=>({id:e.id,name:e.name,active:e.active}));
   if(typeof resetContractCustomer==='function')resetContractCustomer();
@@ -77,6 +78,7 @@ async function verifyCurrentEmployeeAccess(){
 function applyAccessVisibility(){
   const mode=isOwner()?'owner':canUseDocuments()?'lead':hasVerifiedAccess()?'staff':'locked';
   document.documentElement.dataset.access=mode;
+  window.ARHITTEKFinanceChat?.syncAccess();
   for(const nav of document.querySelectorAll('.nav-btn[data-view]'))nav.style.display=canAccessView(nav.dataset.view)?'':'none';
   for(const id of ['openKpBtn','openContractsBtn']){const el=document.getElementById(id);if(el)el.style.display=canUseDocuments()?'':'none';}
   for(const id of ['openCompanyBtn','openPriceListBtn','exportXlsxBtn','openTimesheetBtn','settingsBtn','more-admin-sections','openFamilyTreeBtn','cardViewerPdfBtn']){
