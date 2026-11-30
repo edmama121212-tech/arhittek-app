@@ -37,6 +37,7 @@ await db.exec(fs.readFileSync('supabase/migrations/20261129210000_project_payrol
 await db.exec(fs.readFileSync('supabase/migrations/20261129211000_payroll_balance_timing.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261130210000_owner_finance_chat.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261130210500_finance_month_archive.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261130213000_payment_dates.sql','utf8'));
 await role(1);
 let j=await snapshot();const activatePayload={reason:'Isolated verified cash',confirmed:true,fingerprint:j.fingerprint,cash:100000,amortization:0,projects:[]};
 const path=require('path'),{chromium,webkit}=require('playwright'),root=path.resolve(__dirname,'..');
@@ -662,6 +663,52 @@ try{
  await page.waitForFunction(()=>!loadAllInFlight);
  eq(Math.round((afterObject.workspace.company_cash-(await snapshot()).workspace.company_cash)*100),1200);
  await chatbox.getByRole('button',{name:'Закрыть чат'}).click();
+
+ // Edit a payment from its own history card. Moving it to the previous
+ // month preserves the original debit, account and company balance.
+ const [year,month]=receiptDay.split('-').map(Number);
+ const earlier=new Date(Date.UTC(year,month-1,0)).toISOString().slice(0,10);
+ await db.exec('reset role');
+ await db.query("update arhittek_finance.settings set activated_at=$1::date::timestamp at time zone 'Europe/Moscow' where singleton",[earlier]);
+ await role(1);
+ const beforeDate=await snapshot(),tracked=beforeDate.operations.find(o=>o.reason.includes('Подписка на программу'));
+ await denied(()=>db.query('update public.company_expenses set expense_date=$1 where id=$2',[earlier,tracked.source_id]));
+ await page.evaluate(async()=>{await loadAll();ARHITTEKFinanceWorkspace.openTools('history');});
+ const trackedCard=workspace.locator('[data-fw-operation]').filter({has:page.getByRole('heading',{name:'Подписка на программу',exact:true})});
+ const actions=trackedCard.locator('.fw-operation-actions button');
+ eq(await actions.allTextContents(),['Отменить с причиной','Редактировать']);
+ await trackedCard.getByRole('button',{name:'Редактировать',exact:true}).click();
+ eq(await modal.getByRole('heading').innerText(),'Изменить дату оплаты');
+ eq(await modal.getByLabel('Фактическая дата оплаты').inputValue(),receiptDay);
+ await modal.getByLabel('Фактическая дата оплаты').fill(earlier);
+ await modal.getByRole('button',{name:'Сохранить дату'}).evaluate(b=>{b.click();b.click();});
+ await modal.waitFor({state:'detached'});
+ const afterDate=await snapshot();
+ eq(afterDate.revision,beforeDate.revision+1);
+ eq(afterDate.workspace.balances,beforeDate.workspace.balances);
+ eq(afterDate.workspace.wallets,beforeDate.workspace.wallets);
+ eq((await db.query('select expense_date::text d from public.company_expenses where id=$1',[tracked.source_id])).rows[0].d,earlier);
+ eq((await trackedCard.locator('p').first().innerText()).includes(await page.evaluate(d=>fmtDate(d),earlier)),true);
+ const correctedDate=afterDate.operations.find(o=>o.kind==='payment_date_correction');
+ eq([correctedDate.cash_delta,correctedDate.date_details.source_operation],[0,tracked.id]);
+ await denied(()=>cmd('reverse',{operation:correctedDate.id,reason:'Проверка отмены'},5010,afterDate.revision),['22023']);
+ const dateCommand=async(operation,from,to,request,revision)=>(await db.query('select public.confirm_finance_workspace($1,$2,$3,$4) j',
+   ['correct_payment_date',{operation,previous_date:from,date:to,reason:'Проверка даты оплаты'},U(request),revision])).rows[0].j;
+ const rentOperation=afterDate.operations.find(o=>o.source_id===U(4020));
+ await role(2);
+ await denied(()=>dateCommand(rentOperation.id,receiptDay,earlier,5011,afterDate.revision),['42501']);
+ await role(1);
+ const movedIncome=await dateCommand(rentOperation.id,receiptDay,earlier,5012,afterDate.revision);
+ eq((await dateCommand(rentOperation.id,receiptDay,earlier,5012,afterDate.revision)).revision,movedIncome.revision);
+ eq((await db.query('select income_date::text d from public.company_income where id=$1',[U(4020)])).rows[0].d,earlier);
+ const movedLedger=await dateCommand(afterDate.operations.find(o=>o.source_id===U(4026)).id,receiptDay,earlier,5013,movedIncome.revision);
+ eq((await db.query('select entry_date::text d from public.ledger_entries where id=$1',[U(4026)])).rows[0].d,earlier);
+ const siteFee=movedLedger.operations.find(o=>o.kind==='transfer'&&o.reason==='Оплата по этапу подтверждена заказчиком');
+ const movedFee=await dateCommand(siteFee.id,receiptDay,earlier,5014,movedLedger.revision);
+ eq(movedFee.workspace.construction_history[earlier.slice(0,7)].fee_lines.some(line=>line.date===earlier&&line.amount===12.55),true);
+ eq(movedFee.workspace.balances,beforeDate.workspace.balances);
+ eq(movedFee.workspace.wallets,beforeDate.workspace.wallets);
+ await page.evaluate(async()=>{await loadAll();document.getElementById('nav-finance').click();});
 
  // The December dashboard keeps November and earlier periods collapsed until opened.
  await page.evaluate(()=>{

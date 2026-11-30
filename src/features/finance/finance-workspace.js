@@ -159,6 +159,32 @@ function normalizeHistoryText(value){
  return value.trim().toLocaleLowerCase('ru').replace(/\s+/g,' ')
   .replace(/(\d) (?=\d)/g,'$1').replace(/№ /g,'№').replace(/−/g,'-');
 }
+function historyPayment(operation,operations){
+ if(!operation||operation.is_reversed||operation.reverses||operations.some(o=>o.reverses===operation.id))return null;
+ const {source_table:table,source_id:id,kind}=operation;
+ if(['payment','receipt','salary_paid_before_check'].includes(kind)){
+  const [rows,field]={
+   company_expenses:[state.companyExpenses,'expense_date'],
+   company_income:[state.companyIncome,'income_date'],
+   ledger_entries:[state.ledger,'entry_date']
+  }[table]||[];
+  const row=rows?.find(r=>r.id===id&&!r.deleted_at);
+  if(row?.[field]&&!row.received_before_start&&(kind==='salary_paid_before_check'||number(row.amount)===Math.abs(number(operation.cash_delta)))){
+   return {date:String(row[field]).slice(0,10),amount:row.amount};
+  }
+ }
+ if(kind==='transfer'){
+  const received=number(operation.changes?.reserve);
+  const fee=received>0&&Object.entries(operation.changes||{}).some(([key,value])=>
+   key.startsWith('project:')&&value===-received&&calendarSite(key.slice(8)));
+  if(fee){
+   const current=operations.find(o=>o.kind==='payment_date_correction'&&o.date_details?.source_operation===operation.id);
+   const date=current?.date_details.date||operation.date_details?.date||ARHITTEKCash.day(new Date(operation.created_at));
+   return {date,amount:received};
+  }
+ }
+ return null;
+}
 const homeMoney = new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',minimumFractionDigits:0,maximumFractionDigits:2});
 const reportDate = new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
 function incomeByDirection(actuals,heading='fw-income-heading'){
@@ -372,12 +398,19 @@ function render(){
    const originalDelta=number(o.cash_delta),closed=o.source_table==='ledger_entries'&&o.kind==='receipt'?closedReceipts.get(o.source_id):null;
    const corrected=closed&&number(closed.amount)!==originalDelta;
    const delta=corrected?number(closed.amount):originalDelta,reserve=o.balances_after?.reserve;
+   const dateEdit=o.kind==='payment_date_correction';
    const movement=delta<0?'Расход':delta>0?'Поступление':'Движение денег';
    const payroll=o.source_table==='ledger_entries'?payrollBySource.get(o.source_id):null;
-   const canReverse=!closed&&!o.request?.duplicate_debit&&!['activate','obligation','obligation_release','receipt_correction','historical_receipt'].includes(o.kind)&&!o.reverses&&!o.is_reversed&&!reversed.has(o.id);
-   html+='<article class="fw-card" data-fw-operation data-fw-delta="'+esc(delta)+'" data-fw-reason="'+esc(o.reason)+'"><h3>'+esc(payroll?.payroll_advance?'Аванс за проект':historyTitle(o.reason))+'</h3><p>'+esc(new Date(o.created_at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}))+' · №'+o.revision+'</p>'+
-    (payroll?.paid_in_balance_check?row('Учтено при сверке остатка',payroll.amount):row(movement,Math.abs(delta)))+(corrected?'<details><summary>Исправление до сверки</summary>'+row('Изначально было записано',originalDelta)+'</details>':'')+availableRows(reserve)+
-    (canReverse?journalBtn('Отменить с причиной','reverse',o.id):'')+'</article>';
+   const payment=historyPayment(o,ops);
+   const dateLabel=payment?'Дата оплаты '+fmtDate(payment.date):new Date(o.created_at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'});
+   const canReverse=!closed&&!dateEdit&&!o.request?.duplicate_debit&&!['activate','obligation','obligation_release','receipt_correction','historical_receipt'].includes(o.kind)&&!o.reverses&&!o.is_reversed&&!reversed.has(o.id);
+   const edit=s.active&&payment?btn('Редактировать','correct-payment-date',o.id,locked):'';
+   const cancel=canReverse?journalBtn('Отменить с причиной','reverse',o.id):'';
+   html+='<article class="fw-card" data-fw-operation data-fw-delta="'+esc(delta)+'" data-fw-reason="'+esc(o.reason)+'"><h3>'+esc(payroll?.payroll_advance?'Аванс за проект':historyTitle(o.reason))+'</h3><p>'+esc(dateLabel)+' · №'+o.revision+'</p>'+
+    (dateEdit?row('Дата оплаты '+fmtDate(o.date_details?.previous_date)+' → '+fmtDate(o.date_details?.date),o.date_details?.amount):
+      payroll?.paid_in_balance_check?row('Учтено при сверке остатка',payroll.amount):row(movement,Math.abs(delta)))+
+    (corrected?'<details><summary>Исправление до сверки</summary>'+row('Изначально было записано',originalDelta)+'</details>':'')+availableRows(reserve)+
+    (edit?'<div class="fw-operation-actions">'+cancel+edit+'</div>':cancel)+'</article>';
   }
   html+=btn('Более ранние операции','history','',locked)+receiptCorrections+btn('Корректировать резерв','reserve-adjust','',locked);
   if(s.links?.length)html+='<details class="fw-card" data-fw-section="payment-links"><summary>Связи ранее внесённых оплат</summary>'+(s.links||[]).map(l=>'<div class="fw-row"><span>'+esc(l.reason)+' · '+money(l.amount)+'</span>'+btn('Отменить связь','unlink',l.id,locked)+'</div>').join('')+'</details>';
@@ -605,6 +638,23 @@ function correctReceipt(id){
  mode.value=e.received_before_start?'before':'date';date.max=snapshot().as_of;
  const sync=()=>{date.disabled=mode.value==='before';};mode.onchange=sync;sync();
 }
+function correctPaymentDate(id){
+ if(!ready())throw new Error('Обновите историю операций');
+ const journal=state.financialJournal,ops=[...journal.operations,...(journal.history||[])];
+ const operation=ops.find(row=>row.id===id),payment=historyPayment(operation,ops);
+ if(!payment)throw new Error('Оплата больше не найдена');
+ const latest=snapshot();
+ form('Изменить дату оплаты',row(historyTitle(operation.reason),payment.amount)+
+  input('Фактическая дата оплаты','date',payment.date,'date')+
+  '<input type="hidden" name="reason" value="Исправлена фактическая дата оплаты">'+
+  '<p>По дате оплаты операция попадёт в нужный месяц.</p>',
+  fields=>({command:'correct_payment_date',payload:{operation:id,date:fields.date,previous_date:payment.date,reason:fields.reason}}),
+  {reasonFromLabel:true,submit:'Сохранить дату'});
+ const date=modal.querySelector('[name="date"]');
+ date.required=true;
+ date.max=latest.as_of;
+ if(latest.start_date)date.min=latest.start_date;
+}
 async function paySiteFeePlan(projectId,key){
  const item=snapshot()?.items?.find(row=>row.key===key&&row.project_id===projectId&&row.direction==='release');
  if(!item||!calendarSite(projectId)||!canAccessConstructionProject(projectId))throw new Error('План гонорара изменился. Обновите карточку объекта.');
@@ -620,6 +670,7 @@ async function act(action,id){
   return;
  }
  if(action==='correct-receipt'){correctReceipt(id);return;}
+ if(action==='correct-payment-date'){correctPaymentDate(id);return;}
  if(action==='refresh'){await loadAll();lastRead=Date.now();render();return;}if(['overview','calendar','forecast'].includes(action)){tab=action;render();return;}
  if(action==='retry'){const p=pending();if(p)await send(p.command,p.payload,p);return;}
  if(!ready())throw new Error('Сначала обновите данные');const s=snapshot();
@@ -841,6 +892,8 @@ style.textContent += `
 #financeWorkspace .fw-overview-grid strong{font-variant-numeric:tabular-nums;font-size:clamp(1.45rem,3vw,2.45rem);letter-spacing:-.03em;line-height:1.15;overflow-wrap:anywhere}
 #financeWorkspace .fw-overview-grid small,.fw-home-status{color:var(--text-dim);font-size:.85rem;line-height:1.45}
 #financeWorkspace .fw-overview-grid [data-fw="record-company-expense"]{min-height:44px;width:auto;max-width:100%;margin:4px 0 0;padding:8px 14px;white-space:normal}
+#financeWorkspace .fw-operation-actions{display:flex;flex-wrap:wrap;gap:8px}
+#financeWorkspace .fw-operation-actions [data-fw="correct-payment-date"]{margin-left:auto}
 #financeWorkspace .fw-overview-grid article:first-child{border-color:var(--blue);background:var(--blue-soft);color:var(--text)}
 #financeWorkspace .fw-month-archive{margin-top:22px}
 #financeWorkspace .fw-month-archive h2{margin-bottom:9px;font-size:1.05rem}
