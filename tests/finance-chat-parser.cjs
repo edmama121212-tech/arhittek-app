@@ -23,6 +23,8 @@ check('Получил остаток за проект 41852 52 000',{kind:'proj
 check('Получил от клиента 12 500 рублей',{kind:'project_receipt',amount:12500,project:''});
 check('Потратил 20000 на материалы по объекту Орион квартира 47 ремонт',{kind:'site_expense',amount:20000,project:'site'});
 check('Получил гонорар со стройки 5 000 по объекту Орион квартира 47 ремонт',{kind:'site_fee',amount:5000,project:'site'});
+check('Получил отдельно гонорар 5 000 по объекту Орион квартира 47 ремонт',{kind:'site_fee',feeSource:'direct'});
+check('Получил гонорар из бюджета объекта Орион квартира 47 ремонт 5 000',{kind:'site_fee',feeSource:'budget'});
 check('Оплатил 2290,30 ₽ за интернет',{kind:'company_expense',amount:2290.3,purpose:'Интернет'});
 check('Заплатил 5 000 и 6 000 рублей за материалы',{kind:'company_expense',amount:'',ambiguousAmount:true});
 check('Выплатил Семира гонорар за проект 96327 12 тысяч',{kind:'project_fee',amount:12000,project:'denis',employee:''});

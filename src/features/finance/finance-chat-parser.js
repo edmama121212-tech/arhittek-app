@@ -144,6 +144,7 @@ const financeChatParser=(()=>{
       purposeText.charAt(0).toUpperCase()+purposeText.slice(1);
     return {kind,amount:explicitAmount?.value??'',date:date.value,purpose,project:project.match?.record.id||'',
       employee:employee.match?.record.id||'',incomeCategory:rent?'rent':'other',
+      feeSource:kind==='site_fee'?(wordPattern('отдельно').test(text)?'direct':/из (бюджета|аванса)/u.test(text)?'budget':''):'',
       projectOptions:project.suggestions,employeeOptions:employee.suggestions,
       paymentKind:wordPattern('остаток|доплат\\p{L}*|финальн\\p{L}*').test(text)?'final_payment':'advance',
       error,ambiguousAmount:amounts.length>1};

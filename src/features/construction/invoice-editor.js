@@ -232,7 +232,8 @@ async function exportConstrPdf(projectId){
   const summaryRows = [
     ['Приход от заказчика:', `${fmt(received)} руб.`],
     ['Выплачено из денег объекта:', `${fmt(constrFin.cashOutgoing)} руб.`],
-    ['Деньги объекта по журналу:', `${fmt(balance)} руб.`],
+    ...(constrFin.feeFromBudget>0?[['Гонорар из бюджета объекта:', `${fmt(constrFin.feeFromBudget)} руб.`]]:[]),
+    ['Остаток бюджета объекта:', `${fmt(balance)} руб.`],
     ...(constrFin.isOverspent?[['Перерасход по журналу:', `${fmt(constrFin.cashOverspend)} руб.`]]:[]),
     ['Заказчик оплатил напрямую:', `${fmt(constrFin.directPaid)} руб.`],
     ['Стоимость документов и начислений:', `${fmt(expenses)} руб.`],

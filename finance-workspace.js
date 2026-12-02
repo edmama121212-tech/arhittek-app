@@ -46,6 +46,7 @@ function monthActuals(s,workspace,projects){
  const minor=value=>Math.round(Number(value||0)*100);
  const asOf=workspace.as_of,from=firstOfMonth(asOf);
  const construction=constructionIds(s,projects);
+ const directFeeIds=new Set(workspace.construction_direct_fee_ids||[]);
  const projectCategories=new Map(projects.map(p=>[p.id,p.category_id]));
  const directions=new Map();
  const register=(key,label)=>{
@@ -77,7 +78,8 @@ function monthActuals(s,workspace,projects){
  const typeLabels={salary_payment:'Зарплата',fee_payment:'Гонорар исполнителя',project_expense:'Расход проекта',payment:'Оплата'};
  for(const event of ARHITTEKCash.cashEvents(s)){
   const r=event.row,date=String(event.date).slice(0,10);
-  if(r.received_before_start||date<from||date>asOf||construction.has(r.project_id)||ARHITTEKCash.isAdjustment(r)||ARHITTEKCash.isImportedExpense(r))continue;
+  if(r.received_before_start||date<from||date>asOf||construction.has(r.project_id)||
+     event.kind==='income'&&directFeeIds.has(r.id)||ARHITTEKCash.isAdjustment(r)||ARHITTEKCash.isImportedExpense(r))continue;
   const refund=r.type==='client_refund'||r.purpose==='client_refund';
   if(!refund&&(r.type==='withdrawal'||r.purpose==='cash_handover'||r.category==='Вывод средств'))continue;
   const cents=minor(event.amount);
@@ -239,6 +241,7 @@ function fillArchiveMonth(details,workspace,saved){
  const month=details.dataset.archiveMonth,[year,number]=month.split('-').map(Number);
  const asOf=new Date(Date.UTC(year,number,0)).toISOString().slice(0,10);
  const totals=monthActuals(state,{as_of:asOf,
+  construction_direct_fee_ids:workspace.construction_direct_fee_ids,
   construction_month:workspace.construction_history[month]||{revenue:0,fee_lines:[]}},getFinancialProjects());
  const body=details.querySelector('[data-archive-report]');
  const card=(metric,title,list='')=>'<article data-archive-metric="'+metric+'"><span>'+title+'</span><strong>'+
