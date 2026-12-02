@@ -4060,6 +4060,7 @@ function renderConstrSummary(){
       <td>
         ${fmtMoney(fin.budgetSpent)}
         ${fin.invoiceTotal>0?`<div class="note">Накладные ${fmtMoney(fin.invoiceTotal)}</div>`:''}
+        ${fin.workTotal>0?`<div class="note">Работы ${fmtMoney(fin.workTotal)}</div>`:''}
       </td>
       <td style="font-weight:700;">${fmtMoney(fin.cashRemaining)}${overspendNote(fin.cashOverspend)}</td>
     </tr>
@@ -8162,7 +8163,7 @@ function getConstructionFinancials(p, ledgerOverride=null){
   const feeFromBudget=hasJournalBalance?Number(journal.workspace.construction_fees_from_budget?.[p.id]||0):0;
   const budgetSpent=budgetActivity?Number(budgetActivity[p.id]?.spent||0):
     sumConstructionMoney([cashOutgoing,feeFromBudget],amount=>amount);
-  const invoiceTotal=sumConstructionMoney([matTotal,workTotal,otherTotal],amount=>amount);
+  const invoiceTotal=sumConstructionMoney([matTotal,otherTotal],amount=>amount);
   let balance=Math.round((received-cashOutgoing)*100)/100;
   if(hasJournalBalance){
     balance=Number(siteBalances[p.id]||0);
@@ -8194,18 +8195,21 @@ function getConstructionFinancials(p, ledgerOverride=null){
     isCalculatedDeficit:calculatedAdvanceBalance!==null&&calculatedAdvanceBalance<0};
 }
 
-function constructionSummaryRows(fin){
+function constructionSummaryRows(fin,{includeDocumentTotals=true}={}){
   return [
     ['Поступления в бюджет',fin.budgetReceived],
     ['Потрачено из бюджета',fin.budgetSpent],
-    ['Сумма накладных',fin.invoiceTotal],
+    ...(includeDocumentTotals?[
+      ['Сумма накладных',fin.invoiceTotal],
+      ['Сумма работ',fin.workTotal],
+    ]:[]),
     ['Полученный гонорар',fin.companyMarkupRecordedPaid],
     ['Остаток бюджета объекта',fin.cashRemaining],
   ];
 }
 
-function constructionSummaryHtml(fin){
-  return constructionSummaryRows(fin).map(([label,amount])=>
+function constructionSummaryHtml(fin,options){
+  return constructionSummaryRows(fin,options).map(([label,amount])=>
     '<div class="fee-row"><div class="fl">'+label+'</div><div class="fv">'+fmtMoney(amount)+'</div></div>'
   ).join('');
 }
@@ -8294,7 +8298,7 @@ function renderConstruction(){
     return `<div data-key-activate tabindex="0" role="button" class="obj-card" onclick="openObjectView('${p.id}')">
       <div class="obj-head"><div><div class="obj-title">${escapeHtml(p.name)}</div><div class="obj-sub">${escapeHtml(p.address||'')}</div></div><div style="display:flex; align-items:center; gap:6px;">${st ? `<span class="status-chip" data-status="${escapeHtml(st.name)}">${escapeHtml(st.name)}</span>` : ''}<div class="obj-chevron">›</div></div></div>
       <div class="studio-object-costs" style="margin-top:12px;">
-        ${constructionSummaryHtml(fin)}
+        ${constructionSummaryHtml(fin,{includeDocumentTotals:false})}
       </div>
     </div>`;
   }).join('');
@@ -9531,6 +9535,7 @@ function buildExportRows(){
       'Перерасход по объекту': site?site.cashOverspend:'',
       'Расходы': site?site.budgetSpent:getProjectExpenses(p),
       'Сумма накладных': site?site.invoiceTotal:'',
+      'Сумма работ': site?site.workTotal:'',
       'Прибыль': f.profit,
       '% гонорара': f.feePercent,
       'Гонорар начислен': f.feeAmount,

@@ -35,6 +35,7 @@ function renderConstrSummary(){
       <td>
         ${fmtMoney(fin.budgetSpent)}
         ${fin.invoiceTotal>0?`<div class="note">Накладные ${fmtMoney(fin.invoiceTotal)}</div>`:''}
+        ${fin.workTotal>0?`<div class="note">Работы ${fmtMoney(fin.workTotal)}</div>`:''}
       </td>
       <td style="font-weight:700;">${fmtMoney(fin.cashRemaining)}${overspendNote(fin.cashOverspend)}</td>
     </tr>

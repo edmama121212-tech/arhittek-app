@@ -29,6 +29,7 @@ function buildExportRows(){
       'Перерасход по объекту': site?site.cashOverspend:'',
       'Расходы': site?site.budgetSpent:getProjectExpenses(p),
       'Сумма накладных': site?site.invoiceTotal:'',
+      'Сумма работ': site?site.workTotal:'',
       'Прибыль': f.profit,
       '% гонорара': f.feePercent,
       'Гонорар начислен': f.feeAmount,

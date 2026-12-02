@@ -60,10 +60,10 @@ assert.deepEqual(cells(html,'tfoot'),[[
 ]]);
 
 const paid = render([{project:{id:'c',name:'Расчётный объект'},financials:{
-  budgetReceived:12000.25, companyMarkupRecordedPaid:625.55, balance:7000.15, budgetSpent:5000.10, invoiceTotal:3700.25,
+  budgetReceived:12000.25, companyMarkupRecordedPaid:625.55, balance:7000.15, budgetSpent:5000.10, invoiceTotal:3700.25, workTotal:1850.75,
 }}]);
 assert.deepEqual(cells(paid,'tbody'),[[
-  'Расчётный объект В процессе','625,55 ₽','12 000,25 ₽','5 000,1 ₽ Накладные 3 700,25 ₽','7 000,15 ₽'
+  'Расчётный объект В процессе','625,55 ₽','12 000,25 ₽','5 000,1 ₽ Накладные 3 700,25 ₽ Работы 1 850,75 ₽','7 000,15 ₽'
 ]]);
 assert.deepEqual(cells(paid,'tfoot'),[[
   'Итого','625,55 ₽','','','7 000,15 ₽'
