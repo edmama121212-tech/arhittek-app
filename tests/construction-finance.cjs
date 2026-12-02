@@ -520,14 +520,19 @@ check('Existing card: missing percentage stays unknown while explicit zero stays
  for(const fee_percent of [null,undefined,'',-1,101]){const f=app.getConstructionFinancials(object({fee_percent}));assert.equal(f.companyMarkupAmount,null);assert.equal(f.totalWithMarkup,null);assert.equal(f.balance,0);}
  const zero=app.getConstructionFinancials(object({fee_percent:0}));assert.equal(zero.companyMarkupAmount,0);assert.equal(zero.totalWithMarkup,100000);
 });
-check('Construction summary uses receipts, recorded costs and fees actually received',()=>{
- const app=cardFixture({invoices:[invoice('document',100000)],ledger:[operation('receipt','advance',115000)]});
+check('Construction summary uses verified cash and received fees independently of documented costs',()=>{
+ const app=cardFixture({
+  invoices:[invoice('document',100000)],
+  ledger:[operation('receipt','advance',115000)],
+  financialJournal:{active:true,workspace:{construction_cash_by_project:{object:18000.56},construction_fees_received:{object:9000}}},
+ });
  const p=object({fee_paid:7000}),before=JSON.stringify(app.state);
  const rows=app.constructionSummaryRows(app.getConstructionFinancials(p));
  assert.deepEqual(JSON.parse(JSON.stringify(rows)),[
   ['Поступления от заказчика',115000],
   ['Расходы по накладным и работам',100000],
-  ['Полученный гонорар',7000],
+  ['Полученный гонорар',9000],
+  ['Остаток бюджета объекта',18000.56],
  ]);assert.equal(JSON.stringify(app.state),before);
 });
 console.log(`Construction finance: ${checks}/${checks} checks passed.`);
