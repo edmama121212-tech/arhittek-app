@@ -40,7 +40,11 @@
     if(file&&!validInvoiceDocument(file)){showToast(invoiceDocumentMessage);return;}
     const key=keyFor(projectId);
     let draft=readPending(key);
-    if(draft&&!payload.number&&!payload.description&&!value('amount'))payload={...draft.payload};
+    let budgetExpense=actor.isAdmin&&!payload.paid_by_client&&(document.getElementById('inv-budget-expense-'+suffix)?.checked??true);
+    if(draft&&!payload.number&&!payload.description&&!value('amount')){
+      payload={...draft.payload};
+      budgetExpense=actor.isAdmin&&draft.budgetExpense===true;
+    }
     if(!payload.description&&!payload.number){showToast('Введите описание или номер накладной');return;}
     if(!Number.isFinite(payload.amount)||payload.amount<=0){showToast('Укажите положительную сумму');return;}
     if(!Number.isSafeInteger(Math.round(payload.amount*100))||payload.amount!==Math.round(payload.amount*100)/100){showToast('Введите сумму с точностью до копейки');return;}
@@ -58,7 +62,7 @@
         const retainPrevious=!file && draft?.fileName && attachment?.dataset.discardAttachment!=='1';
         if(retainPrevious && !draft.payload.photo_url)throw new Error('Повторно выберите документ '+draft.fileName+' или уберите его из накладной');
         const sameFile=retainPrevious || (file && draft?.fileName===file.name && draft.fileSize===file.size && draft.fileModified===file.lastModified);
-        draft={version:1,id:draft?.id||crypto.randomUUID(),payload:{...payload,photo_url:sameFile?draft?.payload.photo_url||'':''},
+        draft={version:1,id:draft?.id||crypto.randomUUID(),budgetExpense,payload:{...payload,photo_url:sameFile?draft?.payload.photo_url||'':''},
           fileName:retainPrevious?draft.fileName:file?.name||'',fileSize:retainPrevious?draft.fileSize:file?.size||0,fileModified:retainPrevious?draft.fileModified:file?.lastModified||0};
         remember(key,draft);
         if(file&&!draft.payload.photo_url){
@@ -67,7 +71,14 @@
         }
         if(!canAccessConstructionProject(projectId,actor))throw new Error('Сеанс или доступ к объекту изменился');
         let result;
-        try { result=await sb.from('invoices').insert({id:draft.id,...draft.payload}).select('id,'+fields.join(',')).single(); } catch (error) { result={error}; }
+        try {
+          result=draft.budgetExpense?
+            await sb.rpc('save_paid_construction_invoice',{p_id:draft.id,p_invoice:draft.payload}):
+            await sb.from('invoices').insert({id:draft.id,...draft.payload}).select('id,'+fields.join(',')).single();
+        } catch (error) { result={error}; }
+        if(draft.budgetExpense&&/^(22|23|40|42)/.test(result.error?.code||'')){
+          throw new Error(result.error.message||'Проверьте сумму и остаток бюджета объекта.');
+        }
         row=!result.error&&result.data?.id===draft.id?result.data:await existing(draft);
         if(!row)throw new Error('Сохранение пока не подтверждено. Повтор сохранит тот же номер накладной.');
         if(!matches(row,draft.payload))throw new Error('Сервер сохранил первоначальную версию. Проверьте её в истории перед изменением.');
@@ -90,7 +101,8 @@
           const paid=document.getElementById('invSheet-paid-client');if(paid)paid.checked=payload.paid_by_client;
         }
       }
-      showToast(restoredOriginal?'Ранее сохранена первоначальная накладная на '+fmtMoney(row.amount)+'. Ваши изменения открыты для редактирования и ещё не сохранены.':'Накладная сохранена');
+      showToast(restoredOriginal?'Ранее сохранена первоначальная накладная на '+fmtMoney(row.amount)+'. Ваши изменения открыты для редактирования и ещё не сохранены.':
+        draft.budgetExpense?'Накладная сохранена. Из бюджета списано '+fmtMoney(row.amount):'Накладная сохранена');
     }catch(error){
       console.error(error);
       showToast(persisted?'Накладная сохранена. Не удалось обновить объект — обновите страницу':error.message||'Ошибка сохранения');
@@ -107,6 +119,8 @@
       if(input&&!input.dataset.invoiceDraftRestored){input.value=draft.payload[key]??'';input.dataset.invoiceDraftRestored='1';}
     }
     const paid=document.getElementById('inv-paid-client-'+suffix);if(paid)paid.checked=!!draft.payload.paid_by_client;
+    const expense=document.getElementById('inv-budget-expense-'+suffix);if(expense)expense.checked=draft.budgetExpense===true;
+    document.getElementById('inv-budget-expense-wrap-'+suffix)?.toggleAttribute('hidden',!!draft.payload.paid_by_client);
     const attachment=document.getElementById('inv-photo-'+suffix);
     const status=document.getElementById('inv-photo-status-'+suffix);
     if(draft.fileName && status && attachment && !attachment.files.length && attachment.dataset.discardAttachment!=='1' && !status.childNodes.length){

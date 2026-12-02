@@ -67,6 +67,7 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
  await check('Two invoice submits create one invoice',async()=>{
   __db.projects=[{id:'invoice-project',name:'Build',category_id:'build',status_id:'active'}];await loadAll();openObjectView('invoice-project');switchObjTab('add');
   document.getElementById('inv-num-obj').value='1';document.getElementById('inv-desc-obj').value='Material';document.getElementById('inv-amount-obj').value='5000';document.getElementById('inv-date-obj').value='2026-10-10';
+  document.getElementById('inv-budget-expense-obj').checked=false;
   await Promise.all([addInvoice('invoice-project'),addInvoice('invoice-project')]);return __db.invoices.length;
  },1);
  await check('Invoice cannot be reduced below its recorded company payment',async()=>{

@@ -17,23 +17,25 @@ function renderConstrSummary(){
   const rows = projects.map(p => {
     const fin = getConstructionFinancials(p);
     const st = findStatus(p.status_id);
-    const invoicesTotal = sumConstructionMoney([fin.matTotal,fin.workTotal,fin.otherTotal], amount=>amount);
-    return {p,fin,invoicesTotal,st};
+    return {p,fin,st};
   });
 
   const totFees = sumConstructionMoney(rows,row=>row.fin.companyMarkupRecordedPaid);
   const totLeft = sumConstructionMoney(rows,row=>row.fin.cashRemaining);
   const overspendNote = amount => amount > 0 ? '<div style="color:var(--red);font-size:11px">Перерасход '+fmtMoney(amount)+'</div>' : '';
 
-  const rowsHtml = rows.map(({p,fin,invoicesTotal,st}) => `
+  const rowsHtml = rows.map(({p,fin,st}) => `
     <tr data-key-activate tabindex="0" onclick="openObjectView('${p.id}')" style="cursor:pointer;" class="constr-sum-row">
       <td>
         <div class="entity-name" title="${escapeHtml(p.name)}" style="font-weight:600; font-size:13px; color:var(--text);">${escapeHtml(p.name)}</div>
         ${st ? `<div style="font-size:10px; color:var(--text-dim); margin-top:2px;">${escapeHtml(st.name)}</div>` : ''}
       </td>
       <td style="color:var(--green);">${fmtMoney(fin.companyMarkupRecordedPaid)}</td>
-      <td style="color:var(--green);">${fmtMoney(fin.received)}</td>
-      <td>${fmtMoney(invoicesTotal)}</td>
+      <td style="color:var(--green);">${fmtMoney(fin.budgetReceived)}</td>
+      <td>
+        ${fmtMoney(fin.budgetSpent)}
+        ${fin.invoiceTotal>0?`<div class="note">Накладные ${fmtMoney(fin.invoiceTotal)}</div>`:''}
+      </td>
       <td style="font-weight:700;">${fmtMoney(fin.cashRemaining)}${overspendNote(fin.cashOverspend)}</td>
     </tr>
   `).join('');
@@ -41,7 +43,7 @@ function renderConstrSummary(){
   el.innerHTML = `
     <div style="overflow-x:auto; -webkit-overflow-scrolling:touch;">
     <table class="constr-sum-table">
-      <thead><tr><th>Объект</th><th>Полученный гонорар компании</th><th>Поступления на объект</th><th>Сумма накладных</th><th>Остаток бюджета объекта</th></tr></thead>
+      <thead><tr><th>Объект</th><th>Полученный гонорар компании</th><th>Поступления на объект</th><th>Потрачено из бюджета</th><th>Остаток бюджета объекта</th></tr></thead>
       <tbody>${rowsHtml}</tbody>
       <tfoot>
         <tr>

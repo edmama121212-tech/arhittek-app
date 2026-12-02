@@ -31,6 +31,19 @@ function openInvoiceSheet(invId){
   restoreInvoiceAttachment();
 
   const overlay = document.getElementById('invoiceSheetOverlay');
+  overlay.dataset.dirty='0';
+  const paymentButton=document.getElementById('invSheet-payment');
+  paymentButton.hidden=!session?.isAdmin||!!inv.paid_by_client;
+  const payment=window.ARHITTEKCash?.invoicePaymentState(state,inv);
+  paymentButton.textContent=payment?.remaining===0?'История оплаты':'Записать расход из бюджета';
+  paymentButton.onclick=()=>{
+    if(!session?.isAdmin||!canAccessConstructionProject(inv.project_id))return;
+    if(overlay.dataset.dirty==='1'){
+      showToast('Сохраните изменения накладной перед записью оплаты');return;
+    }
+    closeInvoiceSheet();
+    window.openInvoicePayment(inv.id);
+  };
   overlay.querySelector('button[onclick="closeInvoiceSheet()"]').classList.add('sheet-close');
   overlay.querySelector('button[onclick="saveInvoiceSheet()"]').disabled=invoiceSheetSavesInFlight.has(invId);
   overlay.style.display = 'flex';

@@ -67,7 +67,7 @@ async function app(seed={}){
   }
   await loadAll();__writes.length=0;window.__object=()=>state.projects.find(p=>p.id==='repair');
   window.__cash=()=>getConstructionFinancials(__object());
-  window.__invoiceForm=(description,amount,type='Материал')=>{openObjectView('repair');switchObjTab('add');document.getElementById('inv-num-obj').value='AUDIT-'+description;document.getElementById('inv-desc-obj').value=description;document.getElementById('inv-amount-obj').value=String(amount);document.getElementById('inv-date-obj').value='2026-10-19';document.getElementById('inv-type-obj').value=type;};
+  window.__invoiceForm=(description,amount,type='Материал')=>{openObjectView('repair');switchObjTab('add');document.getElementById('inv-num-obj').value='AUDIT-'+description;document.getElementById('inv-desc-obj').value=description;document.getElementById('inv-amount-obj').value=String(amount);document.getElementById('inv-date-obj').value='2026-10-19';document.getElementById('inv-type-obj').value=type;const flag=document.getElementById('inv-budget-expense-obj');if(flag)flag.checked=false;};
   window.__payBill=async(id,amount)=>{openInvoicePayment(id);document.getElementById('cashInvoiceAmount').value=String(amount);document.getElementById('cashInvoiceDate').value='2026-10-19';await document.getElementById('cashInvoiceSave').onclick();};
   window.__receive=async(amount)=>{openPaymentSheet('repair');document.getElementById('payment-amount').value=String(amount);document.getElementById('payment-date').value='2026-10-19';await savePayment();};
  })()`);
