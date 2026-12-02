@@ -74,7 +74,7 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
   const row=buildExportRows()['Проекты'][0];
   return [unpaid.cashRemaining,unpaid.cashOverspend,unpaid.advanceShortfall,paid.cashRemaining,paid.cashOverspend,paid.unpaidInvoices,
     labels,row['Остаток'],row['Перерасход по объекту']];
- },[1000,0,0.08,0,0.08,0,['Поступления от заказчика','Расходы по накладным и работам','Полученный гонорар'],0,0.08]);
+ },[1000,0,0.08,0,0.08,0,['Поступления от заказчика','Расходы по накладным и работам','Полученный гонорар','Остаток бюджета объекта','Остаток гонорара'],0,0.08]);
  await fresh();
  await check('A one-kopeck mismatch is caught and arithmetic noise is ignored',()=>{
   const p=state.projects[0];state.ledger=[];state.invoices=[{project_id:p.id,item_type:'Материал',amount:0.1},{project_id:p.id,item_type:'Работа',amount:0.2}];
@@ -119,13 +119,22 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
   openObjectView('build-a');const p=state.projects[0],fin=getConstructionFinancials(p);
   return[getProjectFee(p).feeAmount,fin.companyMarkupAmount,fin.totalWithMarkup,fin.directCosts,__writes.length];
  },[0,6000,46000,40000,0]);
- await check('The construction PDF and both cards show the same three summary figures',()=>{
-  const Original=window.jspdf.jsPDF;window.__pdfText=[];window.jspdf.jsPDF=function(...args){const doc=new Original(...args),text=doc.text;doc.text=function(value,...rest){__pdfText.push(String(value));return text.call(this,value,...rest);};doc.save=()=>{};return doc;};try{exportConstrPdf('build-a');}finally{window.jspdf.jsPDF=Original;}
+ await check('The construction PDF and both cards use the verified object budget',async()=>{
+  state.financialJournal={active:true,workspace:{construction_cash_by_project:{'build-a':3210.54},construction_fees_received:{'build-a':827},construction_fee_agreements:{'build-a':1200}}};
+  openObjectView('build-a');
+  const Original=window.jspdf.jsPDF;window.__pdfText=[];window.jspdf.jsPDF=function(...args){const doc=new Original(...args),text=doc.text;doc.text=function(value,...rest){__pdfText.push(String(value));return text.call(this,value,...rest);};doc.save=()=>{};return doc;};try{await exportConstrPdf('build-a');}finally{window.jspdf.jsPDF=Original;}
   renderConstruction();
   const labels=selector=>Array.from(document.querySelectorAll(selector),node=>node.textContent);
   const detail=labels('#objSummary .fee-row .fl'),list=labels('#constructionList .obj-card:first-child .fee-row .fl');
-  return [detail,list,detail.every(text=>__pdfText.includes(text)),__pdfText.some(text=>text.includes('по журналу')||text.includes('Остаток бюджета'))];
- },[['Поступления от заказчика','Расходы по накладным и работам','Полученный гонорар'],['Поступления от заказчика','Расходы по накладным и работам','Полученный гонорар'],true,false]);
+  const expectedBalance=fmtMoney(3210.54);
+  return [
+    detail,list,list.every(text=>__pdfText.includes(text)),__pdfText.some(text=>text.includes('по журналу')),
+    labels('#objSummary .fee-row .fv').at(-2)===expectedBalance,
+    labels('#objSummary .fee-row .fv').at(-1)===fmtMoney(373)+'Изменить сумму',
+    labels('#constructionList .obj-card:first-child .fee-row .fv').at(-1)===expectedBalance,
+    __pdfText[__pdfText.indexOf('Остаток бюджета объекта')+1]===fmt(3210.54)+' руб.',
+  ];
+ },[['Поступления от заказчика','Расходы по накладным и работам','Полученный гонорар','Остаток бюджета объекта','Остаток гонорара'],['Поступления от заказчика','Расходы по накладным и работам','Полученный гонорар','Остаток бюджета объекта'],true,false,true,true,true,true]);
  await fresh();
  await check('Invoice photos appear in the object gallery without duplicating shared URLs',()=>{
   state.invoices=[{id:'image-bill',project_id:'build-a',item_type:'Материал',description:'Фото накладной',amount:5000,invoice_date:'2026-10-10',photo_url:'https://example.invalid/invoice.jpg'}];state.photos=[{id:'same-image',project_id:'build-a',photo_url:'https://example.invalid/invoice.jpg'},{id:'site-image',project_id:'build-a',photo_url:'https://example.invalid/site.jpg'},{id:'foreign-image',project_id:'build-b',photo_url:'https://example.invalid/foreign.jpg'}];openObjectView('build-a');switchObjTab('photos');return[document.querySelectorAll('#objTabContent .photo-thumb').length,document.querySelectorAll('#objTabContent [data-photo-invoice="image-bill"]').length];

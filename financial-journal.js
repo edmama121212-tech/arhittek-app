@@ -35,7 +35,7 @@ function sheet(title,html,save,retry=null){
   if(actor.employee!==session?.employeeId||actor.token!==session?.token||!owner())return;
   if(!valid(j))throw new Error('Сервер не подтвердил полный остаток');state.financialJournal=j;
   if(retry)sessionStorage.removeItem(retry.key);
-  modal.remove();modal=null;await loadAll();showToast('Финансовая операция подтверждена');
+  modal.remove();modal=null;await loadAll();showToast(proposal.successMessage||'Финансовая операция подтверждена');
  }catch(e){
   if(retry&&/^(22|23|40|42)/.test(String(e.code||''))){sessionStorage.removeItem(retry.key);lockedPayload=null;}
   if(actor.employee===session?.employeeId&&actor.token===session?.token&&$('journalFormError'))$('journalFormError').textContent=e.message;
@@ -85,6 +85,27 @@ function accountName(k){if(k==='reserve')return 'Свободный резерв
 function siteFeeKey(id){return 'arhittek_site_fee_'+session.employeeId+'_'+id;}
 function pendingSiteFee(id){
  try{return JSON.parse(sessionStorage.getItem(siteFeeKey(id))||'null');}catch(_){return null;}
+}
+function editSiteFeeAgreement(id){
+ const snap=state.financialJournal,agreements=snap?.workspace?.construction_fee_agreements;
+ const project=state.projects.find(p=>p.id===id);
+ if(!ready()||!agreements||!project||!isConstructionProject(project)||!canAccessConstructionProject(id)){
+  showToast('Обновите данные объекта перед сохранением гонорара');return;
+ }
+ const amountId='journalAgreedSiteFee';
+ sheet('Согласованный гонорар','<p>'+esc(project.name)+'</p>'+
+  row('Получено компанией',snap.workspace.construction_fees_received?.[id]||0)+
+  field('Весь гонорар за услуги по объекту, ₽',amountId,agreements[id]??'')+
+  '<p class="note">Укажите полную сумму с учётом уже полученных платежей. Чтобы убрать сумму, оставьте поле пустым.</p>',()=>{
+   const input=$(amountId);
+   if(input.validity.badInput)throw new Error('Проверьте сумму гонорара.');
+   const amount=input.value===''?null:positive(amountId);
+   if(amount!==null&&amount>1e12)throw new Error('Проверьте сумму гонорара.');
+   return {command:'set_site_fee_agreement',revision:snap.revision,payload:{project_id:id,amount},successMessage:'Согласованный гонорар сохранён'};
+ });
+ $(amountId).max='1000000000000';
+ $(amountId).focus();
+ $('journalConfirm').textContent='Сохранить сумму';
 }
 function receiveSiteFee(id){
  const project=(state.projects||[]).find(p=>p.id===id),snap=state.financialJournal;
@@ -279,5 +300,5 @@ document.addEventListener('click',async e=>{const button=e.target.closest('[data
  if(action==='adjust-reserve')await adjustReserve();else if(action==='history')await olderHistory();else if(action==='activate')await activate();else if(action==='close')await closeProject(id);else if(action==='transfer')transfer();else if(action==='reconcile')reconcile();else if(action==='reverse')reverse(id);else if(action==='income')openCompanyIncomeSheet(null);
  }catch(error){showToast(error.message);}finally{button.disabled=false;}});
 function clear(){modal?.remove();modal=null;$('journalSalaryField')?.remove();}
-window.ARHITTEKJournal={activate,adjustReserve,clear,active,valid,budget,renderFinance,pendingSiteFee,receiveSiteFee,reverseProjectPayment,salaryField,salaryDescription,payrollBalanceMarkup,renderPayrollBalanceChoice,payrollBalancePayment,safeFetch};
+window.ARHITTEKJournal={activate,adjustReserve,clear,active,valid,budget,renderFinance,pendingSiteFee,editSiteFeeAgreement,receiveSiteFee,reverseProjectPayment,salaryField,salaryDescription,payrollBalanceMarkup,renderPayrollBalanceChoice,payrollBalancePayment,safeFetch};
 })();

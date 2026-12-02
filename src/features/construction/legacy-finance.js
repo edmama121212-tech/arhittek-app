@@ -87,6 +87,8 @@ function getConstructionFinancials(p, ledgerOverride=null){
   const undatedCashRows=ledger.filter(e=>e.project_id===p.id&&!e.entry_date&&(CONSTRUCTION_INCOME_TYPES.includes(e.type)||outgoingTypes.includes(e.type))).length;
   const pct = received > 0 ? Math.max(0,Math.min(100,Math.round(cashOutgoing/received*100))) : cashOutgoing>0?100:0;
   const markup=constructionCompanyMarkup(p,directCosts);
+  const agreedFee=journal?.workspace?.construction_fee_agreements?.[p.id]??null;
+  const remainingFee=agreedFee===null?null:Math.max(0,Math.round(agreedFee*100)-Math.round(markup.companyMarkupRecordedPaid*100))/100;
   // A document-based advance calculation is separate from cash history. A
   // direct client purchase funds the same document without entering our cash.
   const costFromAdvance=markup.companyMarkupBase===null?null:Math.round((markup.companyMarkupBase-directPaid)*100)/100;
@@ -94,7 +96,7 @@ function getConstructionFinancials(p, ledgerOverride=null){
   const countedAgainstAdvance=markup.companyMarkupAmount===null||costFromAdvance===null?null:costFromAdvance+markup.companyMarkupAmount;
   const documentaryPct=countedAgainstAdvance===null?null:received>0?Math.max(0,Math.min(100,Math.round(countedAgainstAdvance/received*100))):countedAgainstAdvance>0?100:0;
   return {received, directPaid, matTotal, workTotal, otherTotal, manualTotal, rolePayouts,
-    directCosts, expenses: totalCosts, cashOutgoing, unpaidInvoices, undatedCashRows,
+    directCosts, expenses: totalCosts, cashOutgoing, unpaidInvoices, undatedCashRows, remainingFee,
     balance, hasJournalBalance, cashRemaining:Math.max(0,balance), cashOverspend:Math.max(0,-balance), pct, isOverspent: balance < 0,...markup,costFromAdvance,calculatedAdvanceBalance,documentaryPct,
     advanceRemaining:calculatedAdvanceBalance===null?null:Math.max(0,calculatedAdvanceBalance),
     advanceShortfall:calculatedAdvanceBalance===null?null:Math.max(0,-calculatedAdvanceBalance),
@@ -106,6 +108,7 @@ function constructionSummaryRows(fin){
     ['Поступления от заказчика',fin.received],
     ['Расходы по накладным и работам',fin.directCosts],
     ['Полученный гонорар',fin.companyMarkupRecordedPaid],
+    ['Остаток бюджета объекта',fin.cashRemaining],
   ];
 }
 

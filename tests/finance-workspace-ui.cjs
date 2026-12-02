@@ -40,6 +40,7 @@ await db.exec(fs.readFileSync('supabase/migrations/20261130210500_finance_month_
 await db.exec(fs.readFileSync('supabase/migrations/20261130213000_payment_dates.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261202090000_construction_fee_sources.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261202100000_verified_construction_fee_sources.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261202102036_construction_fee_agreements.sql','utf8'));
 await role(1);
 let j=await snapshot();const activatePayload={reason:'Isolated verified cash',confirmed:true,fingerprint:j.fingerprint,cash:100000,amortization:0,projects:[]};
 const path=require('path'),{chromium,webkit}=require('playwright'),root=path.resolve(__dirname,'..');
@@ -721,7 +722,27 @@ try{
  eq(directFee.workspace.construction_direct_fee_ids.includes(U(5100)),true);
  eq((await cmd('receive_site_fee_direct',directPayload,5100,movedFee.revision)).rows[0].j.revision,directFee.revision);
  await denied(()=>chat({kind:'site_fee',project_id:buildId,date:receiptDay,amount:1,purpose:'Не выбран источник гонорара'},U(5101),directFee.revision));
+ const agreement={project_id:buildId,amount:200};
+ await role(2);
+ await denied(()=>cmd('set_site_fee_agreement',agreement,5110,directFee.revision),['42501']);
+ await role(1);
+ await denied(()=>db.query('select * from arhittek_finance.construction_fee_agreements'),['42501']);
+ await denied(()=>cmd('set_site_fee_agreement',{...agreement,project_id:U(10)},5111,directFee.revision),['22023']);
  await page.evaluate(async id=>{await loadAll();openObjectView(id);},buildId);
+ const agreementButton=page.locator('#objSummary [data-edit-site-fee-agreement]');
+ eq(await agreementButton.innerText(),'Указать сумму');
+ await agreementButton.click();
+ await feeDialog.getByLabel('Весь гонорар за услуги по объекту, ₽').fill(String(agreement.amount));
+ await feeDialog.getByRole('button',{name:'Сохранить сумму'}).click();
+ await feeDialog.waitFor({state:'detached'});
+ await page.waitForFunction(()=>!loadAllInFlight);
+ const withAgreement=await snapshot(),remaining=async()=>page.evaluate(id=>getConstructionFinancials(state.projects.find(p=>p.id===id)).remainingFee,buildId);
+ eq(withAgreement.workspace.construction_fee_agreements[buildId],200);
+ eq(withAgreement.workspace.balances,directFee.workspace.balances);
+ eq(withAgreement.workspace.construction_month,directFee.workspace.construction_month);
+ await denied(()=>cmd('set_site_fee_agreement',{...agreement,amount:100},5112,directFee.revision),['40001']);
+ eq(await agreementButton.innerText(),'Изменить сумму');
+ const beforeInstallment=await remaining();
  await feeButton.click();
  await feeDialog.getByLabel('Как получен гонорар').selectOption('direct');
  await feeDialog.getByLabel('Куда поступили деньги').selectOption(walletId);
@@ -735,6 +756,12 @@ try{
  eq(directFromCard.workspace.construction_cash_by_project,directFee.workspace.construction_cash_by_project);
  eq(Math.round((directFromCard.workspace.company_cash-directFee.workspace.company_cash)*100),1111);
  eq(Math.round((directFromCard.workspace.construction_month.revenue-directFee.workspace.construction_month.revenue)*100),1111);
+ eq(Math.round((beforeInstallment-await remaining())*100),1111);
+ const cleared={...agreement,amount:null};
+ const clearedFee=(await cmd('set_site_fee_agreement',cleared,5113,directFromCard.revision)).rows[0].j;
+ eq(clearedFee.workspace.construction_fee_agreements,{});
+ eq(clearedFee.workspace.balances,directFromCard.workspace.balances);
+ eq((await cmd('set_site_fee_agreement',cleared,5113,directFromCard.revision)).rows[0].j.revision,clearedFee.revision);
  await page.evaluate(async()=>{await loadAll();document.getElementById('nav-finance').click();});
 
  // The December dashboard keeps November and earlier periods collapsed until opened.

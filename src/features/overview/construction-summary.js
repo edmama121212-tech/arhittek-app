@@ -17,51 +17,42 @@ function renderConstrSummary(){
   const rows = projects.map(p => {
     const fin = getConstructionFinancials(p);
     const st = findStatus(p.status_id);
-    const invoicesTotal = Math.round((fin.matTotal + fin.workTotal + fin.otherTotal)*100)/100;
-    return {p, ...fin, invoicesTotal, st};
+    const invoicesTotal = sumConstructionMoney([fin.matTotal,fin.workTotal,fin.otherTotal], amount=>amount);
+    return {p,fin,invoicesTotal,st};
   });
 
-  const totExpenses = rows.reduce((s,r)=>s+r.cashOutgoing,0);
-  const totReceived = rows.reduce((s,r)=>s+r.received,0);
-  const totLeft = rows.reduce((s,r)=>s+r.cashRemaining,0);
-  const totOverspend = rows.reduce((s,r)=>s+r.cashOverspend,0);
-  const totInvoices = rows.reduce((s,r)=>s+r.invoicesTotal,0);
-  const totUnpaid = rows.reduce((s,r)=>s+r.unpaidInvoices,0);
-  const money = value => (Number(value)||0).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽';
+  const totFees = sumConstructionMoney(rows,row=>row.fin.companyMarkupRecordedPaid);
+  const totLeft = sumConstructionMoney(rows,row=>row.fin.cashRemaining);
+  const overspendNote = amount => amount > 0 ? '<div style="color:var(--red);font-size:11px">Перерасход '+fmtMoney(amount)+'</div>' : '';
 
-  const overspendNote = amount => amount > 0 ? '<div style="color:var(--red);font-size:11px">Перерасход: '+money(amount)+'</div>' : '';
-
-  const rowsHtml = rows.map(({p, received, cashOutgoing, directPaid, cashRemaining, cashOverspend, isOverspent, invoicesTotal, unpaidInvoices, st}) => `
+  const rowsHtml = rows.map(({p,fin,invoicesTotal,st}) => `
     <tr data-key-activate tabindex="0" onclick="openObjectView('${p.id}')" style="cursor:pointer;" class="constr-sum-row">
       <td>
         <div class="entity-name" title="${escapeHtml(p.name)}" style="font-weight:600; font-size:13px; color:var(--text);">${escapeHtml(p.name)}</div>
         ${st ? `<div style="font-size:10px; color:var(--text-dim); margin-top:2px;">${escapeHtml(st.name)}</div>` : ''}
       </td>
-      <td style="color:${isOverspent ? 'var(--red)' : 'var(--text)'}; font-weight:${isOverspent ? '700' : '400'};" title="По денежному журналу объекта; прямые оплаты заказчика сюда не входят">${money(cashRemaining)}${directPaid > 0 ? ' 🤝' : ''}${overspendNote(cashOverspend)}</td>
-      <td style="color:var(--red);">${money(cashOutgoing)}</td>
-      <td style="color:var(--green);">${money(received)}</td>
-      <td style="color:var(--text);" title="Стоимость накладных; наличие документа не подтверждает оплату">${money(invoicesTotal)}</td>
-      <td style="color:${unpaidInvoices>0?'var(--gold)':'var(--text-dim)'};" title="Остаток накладных без подтверждённой оплаты">${money(unpaidInvoices)}</td>
+      <td style="color:var(--green);">${fmtMoney(fin.companyMarkupRecordedPaid)}</td>
+      <td style="color:var(--green);">${fmtMoney(fin.received)}</td>
+      <td>${fmtMoney(invoicesTotal)}</td>
+      <td style="font-weight:700;">${fmtMoney(fin.cashRemaining)}${overspendNote(fin.cashOverspend)}</td>
     </tr>
   `).join('');
 
   el.innerHTML = `
     <div style="overflow-x:auto; -webkit-overflow-scrolling:touch;">
     <table class="constr-sum-table">
-      <thead><tr><th>Объект</th><th>Деньги по журналу</th><th>Выплачено</th><th>Получено</th><th>Накладные</th><th>Не оплачено</th></tr></thead>
+      <thead><tr><th>Объект</th><th>Полученный гонорар компании</th><th>Поступления на объект</th><th>Сумма накладных</th><th>Остаток бюджета объекта</th></tr></thead>
       <tbody>${rowsHtml}</tbody>
       <tfoot>
         <tr>
           <td style="font-weight:700; color:var(--text);">Итого</td>
-          <td style="font-weight:700; color:var(--gold);">${money(totLeft)}${overspendNote(totOverspend)}</td>
-          <td style="font-weight:700; color:var(--red);">${money(totExpenses)}</td>
-          <td style="font-weight:700; color:var(--green);">${money(totReceived)}</td>
-          <td style="color:var(--text); font-weight:700;">${money(totInvoices)}</td>
-          <td style="color:var(--gold); font-weight:700;">${money(totUnpaid)}</td>
+          <td style="font-weight:700; color:var(--green);">${fmtMoney(totFees)}</td>
+          <td></td>
+          <td></td>
+          <td style="font-weight:700;">${fmtMoney(totLeft)}</td>
         </tr>
       </tfoot>
     </table></div>
-    <div class="note" style="padding:10px 14px;">Накладные — стоимость документов, а не подтверждённая выплата. «Не оплачено» — остаток накладных без оплаты. Если выплаты превышают поступления по объекту, разница показана как перерасход.</div>
   `;
 }
 
