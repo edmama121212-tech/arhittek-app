@@ -94,7 +94,7 @@ function editSiteFeeAgreement(id){
  }
  const amountId='journalAgreedSiteFee';
  sheet('Согласованный гонорар','<p>'+esc(project.name)+'</p>'+
-  row('Получено компанией',snap.workspace.construction_fees_received?.[id]||0)+
+  row('Получено компанией',getConstructionFinancials(project).companyMarkupRecordedPaid)+
   field('Весь гонорар за услуги по объекту, ₽',amountId,agreements[id]??'')+
   '<p class="note">Укажите полную сумму с учётом уже полученных платежей. Чтобы убрать сумму, оставьте поле пустым.</p>',()=>{
    const input=$(amountId);
