@@ -39,6 +39,7 @@ await db.exec(fs.readFileSync('supabase/migrations/20261130210000_owner_finance_
 await db.exec(fs.readFileSync('supabase/migrations/20261130210500_finance_month_archive.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261130213000_payment_dates.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261202090000_construction_fee_sources.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261202100000_verified_construction_fee_sources.sql','utf8'));
 await role(1);
 let j=await snapshot();const activatePayload={reason:'Isolated verified cash',confirmed:true,fingerprint:j.fingerprint,cash:100000,amortization:0,projects:[]};
 const path=require('path'),{chromium,webkit}=require('playwright'),root=path.resolve(__dirname,'..');
@@ -720,6 +721,20 @@ try{
  eq(directFee.workspace.construction_direct_fee_ids.includes(U(5100)),true);
  eq((await cmd('receive_site_fee_direct',directPayload,5100,movedFee.revision)).rows[0].j.revision,directFee.revision);
  await denied(()=>chat({kind:'site_fee',project_id:buildId,date:receiptDay,amount:1,purpose:'Не выбран источник гонорара'},U(5101),directFee.revision));
+ await page.evaluate(async id=>{await loadAll();openObjectView(id);},buildId);
+ await feeButton.click();
+ await feeDialog.getByLabel('Как получен гонорар').selectOption('direct');
+ await feeDialog.getByLabel('Куда поступили деньги').selectOption(walletId);
+ eq(await feeAmount.getAttribute('max'),null);
+ await feeAmount.fill('11.11');
+ await feeDialog.getByLabel('Основание выплаты').fill('Отдельная оплата услуг');
+ await feeDialog.locator('#journalConfirm').click();
+ await feeDialog.waitFor({state:'detached'});
+ await page.waitForFunction(()=>!loadAllInFlight);
+ const directFromCard=await snapshot();
+ eq(directFromCard.workspace.construction_cash_by_project,directFee.workspace.construction_cash_by_project);
+ eq(Math.round((directFromCard.workspace.company_cash-directFee.workspace.company_cash)*100),1111);
+ eq(Math.round((directFromCard.workspace.construction_month.revenue-directFee.workspace.construction_month.revenue)*100),1111);
  await page.evaluate(async()=>{await loadAll();document.getElementById('nav-finance').click();});
 
  // The December dashboard keeps November and earlier periods collapsed until opened.

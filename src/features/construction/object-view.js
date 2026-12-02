@@ -49,35 +49,10 @@ function renderObjectSummary(p){
 
   if(state.financialDataReady===false||state.financialDataError){el.innerHTML='<div class="note">Финансовые данные не подтверждены. Обновите приложение.</div>';return;}
   const fin=getConstructionFinancials(p);
-  const {received, directPaid, matTotal, workTotal, otherTotal, manualTotal, cashOutgoing, feeFromBudget, unpaidInvoices, rolePayouts, undatedCashRows, cashRemaining, cashOverspend, isOverspent} = fin;
 
-  const noBudgetWarning = received === 0 && cashOutgoing > 0
-    ? `<div style="background:rgba(232,163,61,0.12); border:1px solid rgba(232,163,61,0.3); border-radius:10px; padding:10px 12px; margin-bottom:10px; font-size:12px; color:var(--gold);">⚠ Приход от заказчика не зарегистрирован — добавьте поступление для корректного расчёта остатка.</div>`
-    : '';
-  const overspentWarning = isOverspent
-    ? `<div style="background:rgba(224,82,82,0.12); border:1px solid rgba(224,82,82,0.3); border-radius:10px; padding:10px 12px; margin-bottom:10px; font-size:12px; color:var(--red);">Перерасход по объекту — ${fmtMoney(cashOverspend)}. Проверьте финансирование объекта.</div>`
-    : '';
-
-  document.getElementById('objSummary').innerHTML = `
-    ${noBudgetWarning}${overspentWarning}
-    ${undatedCashRows?'<div class="note" style="color:var(--red)">Есть денежные записи без даты: '+undatedCashRows+'. Историю нужно уточнить.</div>':''}
-    <div class="fee-card">
-      <div class="fee-row total"><div class="fl">Остаток бюджета объекта</div><div class="fv" style="color:${isOverspent?'var(--red)':'var(--green)'}">${fmtMoney(cashRemaining)}</div></div>
-      <div class="fee-row"><div class="fl">Поступило от заказчика на объект</div><div class="fv" style="color:var(--green)">${fmtMoney(received)}</div></div>
-      <div class="fee-row"><div class="fl">Выплачено из денег объекта</div><div class="fv" style="color:var(--red)">${fmtMoney(cashOutgoing)}</div></div>
-      ${feeFromBudget>0?'<div class="fee-row"><div class="fl">Гонорар из бюджета объекта</div><div class="fv">'+fmtMoney(feeFromBudget)+'</div></div>':''}
-    </div>
-    ${receivedConstructionFeeHtml(p)}
-    <div class="fee-card">
-      ${directPaid > 0 ? `<div class="fee-row"><div class="fl">Заказчик оплатил поставщикам напрямую</div><div class="fv">${fmtMoney(directPaid)}</div></div>` : ''}
-      <div class="fee-row"><div class="fl">Накладные на материалы</div><div class="fv">${fmtMoney(matTotal)}</div></div>
-      <div class="fee-row"><div class="fl">Накладные на работы</div><div class="fv">${fmtMoney(workTotal)}</div></div>
-      ${otherTotal>0?`<div class="fee-row"><div class="fl">Прочие накладные</div><div class="fv">${fmtMoney(otherTotal)}</div></div>`:''}
-      ${manualTotal>0?`<div class="fee-row"><div class="fl">Расходы без накладной</div><div class="fv">${fmtMoney(manualTotal)}</div></div>`:''}
-      <div class="fee-row"><div class="fl">К оплате по накладным</div><div class="fv">${fmtMoney(unpaidInvoices)}</div></div>
-      ${rolePayouts>0?`<div class="fee-row"><div class="fl">Начисления за объёмы работ</div><div class="fv">${fmtMoney(rolePayouts)}</div></div>`:''}
-    </div>
-    ${constructionCompanyFeePlanHtml(p,fin)}
+  el.innerHTML = `
+    <div class="fee-card">${constructionSummaryHtml(fin)}</div>
+    ${constructionFeeActionsHtml(p)}
     <div id="objIncomeHistoryBlock"></div>
   `;
   const feeButton=el.querySelector('[data-record-site-fee]');
@@ -88,32 +63,14 @@ function renderObjectSummary(p){
   renderObjectIncomeHistory(p.id);
 }
 
-function receivedConstructionFeeHtml(project){
+function constructionFeeActionsHtml(project){
   const journal=state.financialJournal,fees=journal?.active&&journal.workspace?.construction_fees_received;
   const confirmed=fees&&typeof fees==='object',held=Number(journal?.balances?.['project:'+project.id]||0);
   const pending=window.ARHITTEKJournal?.pendingSiteFee?.(project.id);
   const disabled=!confirmed||(!pending&&held<=0&&!journal.workspace.construction_fee_sources)||!!state.financialDataError;
   const plans=(journal?.workspace?.items||[]).filter(item=>item.project_id===project.id&&item.direction==='release'&&Number(item.remaining)>0);
   const planned=plans.map(item=>'<button type="button" class="btn btn-secondary" data-site-fee-plan="'+escapeHtml(item.key)+'" '+(disabled||pending||held<=0?'disabled':'')+'>Подтвердить по плану «'+escapeHtml(item.label)+'» · '+fmtMoney(item.remaining)+'</button>').join('');
-  return '<section class="card"><h3>Гонорар компании</h3>'+
-    '<div class="fee-row"><div class="fl">Получено компанией</div><div class="fv">'+(confirmed?fmtMoney(fees[project.id]||0):'—')+'</div></div>'+
-    planned+'<button type="button" class="btn btn-primary" data-record-site-fee '+(disabled?'disabled':'')+'>'+(pending?'Проверить запись гонорара':plans.length?'Записать гонорар вне плана':'Записать полученный гонорар')+'</button></section>';
-}
-
-function constructionCompanyFeePlanHtml(p,fin=null){
-  const f=fin||getConstructionFinancials(p),rate=f.companyMarkupRate;
-  if(rate===0)return f.isCalculatedDeficit?
-    '<p class="note">Не хватает аванса по расчёту '+constructionMoney(f.advanceShortfall)+'</p>':'';
-  const rateText=rate===null?'Ставка не указана':constructionAmount(rate)+'% сверх расходов';
-  const legacyNote=rate!==null&&rate!==studioPrefs.objectMarkup?'<p class="note">Сохранена ставка этого объекта '+constructionAmount(rate)+'%. Для новых объектов применяется '+constructionAmount(studioPrefs.objectMarkup)+'%.</p>':'';
-  return '<div class="card construction-company-fee-plan"><strong>Открытая наценка ARHITTEK</strong>'+
-    '<p class="note">'+rateText+'. Расчёт по документам объекта; аванс сам по себе наценку не создаёт.</p>'+
-    '<div class="fee-row"><div class="fl">Расходы по документам</div><div class="fv">'+constructionMoney(f.companyMarkupBase)+'</div></div>'+
-    '<div class="fee-row"><div class="fl">Расчётная наценка компании</div><div class="fv">'+constructionMoney(f.companyMarkupAmount)+'</div></div>'+
-    '<div class="fee-row total"><div class="fl">Расходы с наценкой</div><div class="fv">'+constructionMoney(f.totalWithMarkup)+'</div></div>'+
-    '<div class="fee-row"><div class="fl">Расчётный остаток аванса после расходов и наценки</div><div class="fv" style="color:var(--text)">'+constructionMoney(f.advanceRemaining)+'</div></div>'+
-    (f.isCalculatedDeficit?'<div class="fee-row"><div class="fl">Не хватает аванса по расчёту</div><div class="fv" style="color:var(--red)">'+constructionMoney(f.advanceShortfall)+'</div></div>':'')+
-    '<p class="note">Прямые оплаты заказчика учтены в расходах и наценке, но не вычитаются повторно из переданного нам аванса. Оплата накладных подтверждается отдельно. Гонорар записывается отдельно при получении денег.</p>'+legacyNote+'</div>';
+  return planned+'<button type="button" class="btn btn-primary" data-record-site-fee '+(disabled?'disabled':'')+'>'+(pending?'Проверить запись гонорара':plans.length?'Записать гонорар вне плана':'Записать полученный гонорар')+'</button>';
 }
 
 // История поступлений от заказчика по объекту стройки — когда и сколько пришло
@@ -124,8 +81,6 @@ function renderObjectIncomeHistory(projectId){
   const entries = (state.ledger||[])
     .filter(l=>l.project_id===projectId && !l.deleted_at && incomeTypes.includes(l.type)&&(!l.entry_date||l.entry_date<=financeToday()))
     .sort((a,b)=> new Date(b.entry_date) - new Date(a.entry_date) || new Date(b.created_at) - new Date(a.created_at));
-
-  const received = entries.reduce((s,e)=>s+Number(e.amount||0),0);
 
   const addBtn = `<button class="btn btn-secondary" style="width:auto;padding:6px 14px;font-size:12px;" onclick="openPaymentSheet('${projectId}')">Записать платёж</button>`;
 
@@ -144,16 +99,8 @@ function renderObjectIncomeHistory(projectId){
       }).join('')
     : '<div class="empty-state">Поступлений пока нет</div>';
 
-  container.innerHTML = `
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-top:14px;">
-      <div class="section-label" style="margin:0;flex:1;">
-        <span class="lbl-text">История поступлений${entries.length ? ' · получено '+fmtMoney(received) : ''}</span>
-        <span class="section-label-line"></span>
-      </div>
-    </div>
-    <div style="margin-bottom:10px;">${addBtn}</div>
-    ${rows}
-  `;
+  container.innerHTML = '<div style="margin:10px 0">'+addBtn+'</div>'+
+    (entries.length?'<details><summary>История поступлений</summary>'+rows+'</details>':'');
 }
 
 // Строка накладной (с категорией) для плоского списка материалов/работ

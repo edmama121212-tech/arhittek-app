@@ -220,42 +220,14 @@ async function exportConstrPdf(projectId){
   doc.setFont('Roboto','bold'); doc.setFontSize(14);
   doc.text(p.name, margin, y); y += 7;
 
-  // Summary block — расходы всегда пересчитываются из накладных (см. getProjectExpenses),
-  // чтобы отчёт клиенту совпадал с тем, что видно на экране «Стройка».
-  const price = Number(p.price)||0;
-  const constrFin = getConstructionFinancials(p);
-  const expenses = constrFin.expenses;
-  const balance = constrFin.cashRemaining;
-  const received = constrFin.received;
-
   doc.setFont('Roboto','normal'); doc.setFontSize(9);
-  const summaryRows = [
-    ['Приход от заказчика:', `${fmt(received)} руб.`],
-    ['Выплачено из денег объекта:', `${fmt(constrFin.cashOutgoing)} руб.`],
-    ...(constrFin.feeFromBudget>0?[['Гонорар из бюджета объекта:', `${fmt(constrFin.feeFromBudget)} руб.`]]:[]),
-    ['Остаток бюджета объекта:', `${fmt(balance)} руб.`],
-    ...(constrFin.isOverspent?[['Перерасход по журналу:', `${fmt(constrFin.cashOverspend)} руб.`]]:[]),
-    ['Заказчик оплатил напрямую:', `${fmt(constrFin.directPaid)} руб.`],
-    ['Стоимость документов и начислений:', `${fmt(expenses)} руб.`],
-    ['Оплата накладных не подтверждена:', `${fmt(constrFin.unpaidInvoices)} руб.`],
-    ['Расходы по документам:', `${constructionAmount(constrFin.companyMarkupBase)} руб.`],
-    ['Расчётная наценка ARHITTEK'+(constrFin.companyMarkupRate===null?'':` ${constructionAmount(constrFin.companyMarkupRate)}%`)+':', constrFin.companyMarkupAmount===null?'Ставка не указана':`${constructionAmount(constrFin.companyMarkupAmount)} руб.`],
-    ['Расходы с наценкой:', constrFin.totalWithMarkup===null?'Не определены':`${constructionAmount(constrFin.totalWithMarkup)} руб.`],
-    [(constrFin.hasJournalBalance?'Гонорар, полученный компанией за время учёта:':'Гонорар компании, записанный ранее:'), `${constructionAmount(constrFin.companyMarkupRecordedPaid)} руб.`],
-    ['Расчётный остаток аванса:', constrFin.advanceRemaining===null?'Не определён':`${constructionAmount(constrFin.advanceRemaining)} руб.`],
-    ...(constrFin.isCalculatedDeficit?[['Не хватает аванса по расчёту:', `${constructionAmount(constrFin.advanceShortfall)} руб.`]]:[]),
-  ];
-  summaryRows.forEach(([lbl,val])=>{
+  constructionSummaryRows(getConstructionFinancials(p)).forEach(([label,amount])=>{
     doc.setFont('Roboto','bold');
-    doc.text(lbl, margin, y);
+    doc.text(label, margin, y);
     doc.setFont('Roboto','normal');
-    doc.text(val, pageWidth-margin, y, {align:'right'});
+    doc.text(fmt(amount)+' руб.', pageWidth-margin, y, {align:'right'});
     y += 5.5;
   });
-
-  doc.setFont('Roboto','normal');doc.setFontSize(8);doc.setTextColor(100);
-  const calculationNote=doc.splitTextToSize('Наценка рассчитана сверх расходов по документам. Аванс сам по себе не создаёт наценку. Оплата накладных и фактическое наличие денег подтверждаются отдельно.',contentWidth);
-  doc.text(calculationNote,margin,y);y+=calculationNote.length*4+2;doc.setTextColor(0);
 
   y += 4;
   doc.setDrawColor(200); doc.line(margin, y, pageWidth-margin, y); y += 6;

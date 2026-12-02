@@ -108,8 +108,7 @@ function receiveSiteFee(id){
    '<div id="journalSiteFeeWalletField" hidden><label class="field">Куда поступили деньги<select id="journalSiteFeeWallet">'+
     (accounts.length===1?'':'<option value="">Выберите счёт</option>')+accounts.map(wallet=>
     '<option value="'+esc(wallet.id)+'">'+esc(wallet.is_default?'Наличные':wallet.name)+'</option>').join('')+
-    '</select></label></div><div id="journalSiteFeeBudget" hidden>'+row('Остаток бюджета объекта',available)+'</div>':
-   row('Остаток бюджета объекта',available);
+    '</select></label></div>':'';
  sheet('Записать полученный гонорар','<p>'+esc(project.name)+'</p>'+source+
   field('Сумма, полученная компанией, ₽','journalSiteFeeAmount','','number')+
   field('Дата получения','journalSiteFeeDate',today,'date')+
@@ -135,7 +134,6 @@ function receiveSiteFee(id){
   $('journalSiteFeeSource').onchange=event=>{
    const mode=event.target.value;
    $('journalSiteFeeWalletField').hidden=mode!=='direct';
-   $('journalSiteFeeBudget').hidden=mode!=='budget';
    if(mode==='budget')amount.max=String(available);else amount.removeAttribute('max');
    $('journalFormError').textContent='';
   };
