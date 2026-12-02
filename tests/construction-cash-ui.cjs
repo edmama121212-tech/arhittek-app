@@ -74,7 +74,7 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
   const row=buildExportRows()['Проекты'][0];
   return [unpaid.cashRemaining,unpaid.cashOverspend,unpaid.advanceShortfall,paid.cashRemaining,paid.cashOverspend,paid.unpaidInvoices,
     labels,row['Остаток'],row['Перерасход по объекту']];
- },[1000,0,0.08,0,0.08,0,['Поступления от заказчика','Расходы по накладным и работам','Полученный гонорар','Остаток бюджета объекта','Остаток гонорара'],0,0.08]);
+ },[1000,0,0.08,0,0.08,0,['Поступления в бюджет','Потрачено из бюджета','Сумма накладных','Полученный гонорар','Остаток бюджета объекта','Остаток гонорара'],0,0.08]);
  await fresh();
  await check('A one-kopeck mismatch is caught and arithmetic noise is ignored',()=>{
   const p=state.projects[0];state.ledger=[];state.invoices=[{project_id:p.id,item_type:'Материал',amount:0.1},{project_id:p.id,item_type:'Работа',amount:0.2}];
@@ -134,7 +134,7 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
     labels('#constructionList .obj-card:first-child .fee-row .fv').at(-1)===expectedBalance,
     __pdfText[__pdfText.indexOf('Остаток бюджета объекта')+1]===fmt(3210.54)+' руб.',
   ];
- },[['Поступления от заказчика','Расходы по накладным и работам','Полученный гонорар','Остаток бюджета объекта','Остаток гонорара'],['Поступления от заказчика','Расходы по накладным и работам','Полученный гонорар','Остаток бюджета объекта'],true,false,true,true,true,true]);
+ },[['Поступления в бюджет','Потрачено из бюджета','Сумма накладных','Полученный гонорар','Остаток бюджета объекта','Остаток гонорара'],['Поступления в бюджет','Потрачено из бюджета','Сумма накладных','Полученный гонорар','Остаток бюджета объекта'],true,false,true,true,true,true]);
  await fresh();
  await check('Invoice photos appear in the object gallery without duplicating shared URLs',()=>{
   state.invoices=[{id:'image-bill',project_id:'build-a',item_type:'Материал',description:'Фото накладной',amount:5000,invoice_date:'2026-10-10',photo_url:'https://example.invalid/invoice.jpg'}];state.photos=[{id:'same-image',project_id:'build-a',photo_url:'https://example.invalid/invoice.jpg'},{id:'site-image',project_id:'build-a',photo_url:'https://example.invalid/site.jpg'},{id:'foreign-image',project_id:'build-b',photo_url:'https://example.invalid/foreign.jpg'}];openObjectView('build-a');switchObjTab('photos');return[document.querySelectorAll('#objTabContent .photo-thumb').length,document.querySelectorAll('#objTabContent [data-photo-invoice="image-bill"]').length];
@@ -198,6 +198,7 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
    document.getElementById('inv-amount-obj').value=String(amount);
    document.getElementById('inv-date-obj').value='2026-10-11';
    document.getElementById('inv-paid-client-obj').checked=direct;
+   document.getElementById('inv-budget-expense-obj').checked=false;
    await addInvoice('build-a');
    const invoice=state.invoices.find(row=>row.number===(direct?'ПР-1':'ОЖ-1'));
    docs.push([invoice.amount,invoice.paid_by_client]);

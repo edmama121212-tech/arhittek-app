@@ -41,6 +41,9 @@ await db.exec(fs.readFileSync('supabase/migrations/20261130213000_payment_dates.
 await db.exec(fs.readFileSync('supabase/migrations/20261202090000_construction_fee_sources.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261202100000_verified_construction_fee_sources.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261202102036_construction_fee_agreements.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261202110510_construction_budget_payments.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261202111300_invoice_payment_integrity.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261202111325_paid_construction_invoices.sql','utf8'));
 await role(1);
 let j=await snapshot();const activatePayload={reason:'Isolated verified cash',confirmed:true,fingerprint:j.fingerprint,cash:100000,amortization:0,projects:[]};
 const path=require('path'),{chromium,webkit}=require('playwright'),root=path.resolve(__dirname,'..');
@@ -61,14 +64,23 @@ try{
  else if(name==='get_financial_journal_history')data=(await db.query('select public.get_financial_journal_history($1) j',[args.p_before])).rows[0].j;
  else if(name==='get_finance_request')data=(await db.query('select public.get_finance_request($1) j',[args.p_operation])).rows[0].j;
  else if(name==='confirm_finance_chat_operation')data=await chat(args.p_proposal,args.p_operation,args.p_revision);
+ else if(name==='save_paid_construction_invoice')data=(await db.query('select public.save_paid_construction_invoice($1,$2) j',[args.p_id,args.p_invoice])).rows[0].j;
  else throw new Error('Unexpected isolated RPC '+name);
  return {data,error:null};}catch(e){return {data:null,error:{message:e.message,code:e.code}}}});
  await page.goto('https://app.test/');await page.waitForFunction(()=>state.financialDataReady);
  await page.evaluate(async()=>{
    const old=sb.rpc.bind(sb);
    sb.rpc=async(n,a)=>{
-     if(!['get_financial_journal','confirm_financial_operation','confirm_finance_workspace','get_financial_journal_history','get_finance_request','confirm_finance_chat_operation'].includes(n))return old(n,a);
+     if(!['get_financial_journal','confirm_financial_operation','confirm_finance_workspace','get_financial_journal_history','get_finance_request','confirm_finance_chat_operation','save_paid_construction_invoice'].includes(n))return old(n,a);
      const result=await __financeRPC({name:n,args:a});
+     if(n==='save_paid_construction_invoice'&&!result.error){
+       if(!__db.invoices.some(i=>i.id===result.data.id))__db.invoices.push(result.data);
+       __db.ledger_entries=await __receiptRows();
+       if(window.__loseInvoiceResponse){
+         window.__loseInvoiceResponse=false;
+         return {data:null,error:{message:'Simulated lost invoice response'}};
+       }
+     }
      // Keep background reads consistent with the legacy snapshot under test.
      if(n==='get_financial_journal'&&window.__fixtureJournalActive&&!result.error)return {...result,data:state.financialJournal};
      if(window.__loseOnce&&n==='confirm_finance_workspace'&&!result.error){
@@ -763,6 +775,56 @@ try{
  eq(clearedFee.workspace.construction_fee_agreements,{});
  eq(clearedFee.workspace.balances,directFromCard.workspace.balances);
  eq((await cmd('set_site_fee_agreement',cleared,5113,directFromCard.revision)).rows[0].j.revision,clearedFee.revision);
+ const reconciledPaymentId=U(5120);
+ await db.exec('reset role');
+ await db.query("select arhittek_finance.post($1,'payment','Подтверждённый расход по сверке',-1.28,jsonb_build_object($2::text,-1.28))",
+   [reconciledPaymentId,'project:'+buildId]);
+ await role(1);
+ const reconciledPayment=await snapshot();
+ eq(Math.round((reconciledPayment.workspace.construction_budget_activity[buildId].spent-clearedFee.workspace.construction_budget_activity[buildId].spent)*100),128);
+ eq(Math.round((clearedFee.workspace.construction_cash_by_project[buildId]-reconciledPayment.workspace.construction_cash_by_project[buildId])*100),128);
+ eq(reconciledPayment.workspace.company_cash,clearedFee.workspace.company_cash);
+ await cmd('reverse',{operation:reconciledPaymentId,reason:'Отмена проверочной сверки'},5121,reconciledPayment.revision);
+ const revertedPayment=await snapshot();
+ eq(revertedPayment.workspace.construction_budget_activity,clearedFee.workspace.construction_budget_activity);
+ eq(revertedPayment.workspace.balances,clearedFee.workspace.balances);
+
+ // Both material and work documents post through the same save button.
+ const paidDocuments=await page.evaluate(async({projectId,date})=>{
+  await loadAll();openObjectView(projectId);
+  const saved=[];
+  for(const [index,type,amount] of [[0,'Материал',21.29],[1,'Работа',12.07]]){
+    switchObjTab('add');
+    const defaultExpense=document.getElementById('inv-budget-expense-obj').checked;
+    document.getElementById('inv-num-obj').value='Расход '+index;
+    document.getElementById('inv-type-obj').value=type;
+    document.getElementById('inv-amount-obj').value=String(amount);
+    document.getElementById('inv-date-obj').value=date;
+    window.__loseInvoiceResponse=index===0;
+    await Promise.all([addInvoice(projectId),addInvoice(projectId)]);
+    const invoice=state.invoices.find(i=>i.project_id===projectId&&i.number==='Расход '+index);
+    saved.push({defaultExpense,invoice});
+  }
+  return saved;
+ },{projectId:buildId,date:receiptDay});
+ eq(paidDocuments.map(x=>[x.defaultExpense,x.invoice?.item_type]),[[true,'Материал'],[true,'Работа']]);
+ const withDocuments=await snapshot(),activity=withDocuments.workspace.construction_budget_activity[buildId];
+ eq(Math.round((activity.spent-revertedPayment.workspace.construction_budget_activity[buildId].spent)*100),3336);
+ eq(Math.round((activity.received-activity.spent)*100),Math.round(withDocuments.workspace.construction_cash_by_project[buildId]*100));
+ eq(withDocuments.workspace.company_cash,revertedPayment.workspace.company_cash);
+ for(const {invoice} of paidDocuments){
+  const paid=(await db.query('select amount::float8 amount,description from public.ledger_entries where id=$1 and deleted_at is null',[invoice.id])).rows;
+  eq(paid.map(r=>r.amount),[invoice.amount]);
+  eq(paid[0].description.includes('[invoice-payment:'+invoice.id+']'),true);
+  await db.query('select public.save_paid_construction_invoice($1,$2)',[invoice.id,invoice]);
+ }
+ eq((await snapshot()).revision,withDocuments.revision);
+ const excess={...paidDocuments[0].invoice,number:'Расход выше остатка',amount:withDocuments.workspace.construction_cash_by_project[buildId]+1};
+ const savePaid=()=>db.query('select public.save_paid_construction_invoice($1,$2)',[U(5122),excess]);
+ await role(2);await denied(savePaid,['42501']);await role(1);
+ await denied(savePaid,['23514']);
+ eq((await db.query('select count(*)::int count from public.invoices where id=$1',[U(5122)])).rows[0].count,0);
+ eq((await snapshot()).revision,withDocuments.revision);
  await page.evaluate(async()=>{await loadAll();document.getElementById('nav-finance').click();});
 
  // The December dashboard keeps November and earlier periods collapsed until opened.

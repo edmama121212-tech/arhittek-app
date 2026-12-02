@@ -173,6 +173,7 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
  await fresh();
  await check('Invoice insertion failure preserves its input and creates no record',async()=>{
   openObjectView('workflow-build');switchObjTab('add');document.getElementById('inv-desc-obj').value='Unsaved invoice';document.getElementById('inv-amount-obj').value='9000';
+  document.getElementById('inv-budget-expense-obj').checked=false;
   const before=__db.invoices.length;__fail={table:'invoices',op:'insert'};await addInvoice('workflow-build');__fail=null;
   return [__db.invoices.length===before,document.getElementById('inv-desc-obj').value,document.getElementById('inv-amount-obj').value];
  },[true,'Unsaved invoice','9000']);

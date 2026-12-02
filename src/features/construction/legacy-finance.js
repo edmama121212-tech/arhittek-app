@@ -72,6 +72,12 @@ function getConstructionFinancials(p, ledgerOverride=null){
   const cashOutgoing=sumConstructionMoney(paidRows);
   const journal=state.financialJournal,siteBalances=journal?.active&&journal.workspace?.construction_cash_by_project;
   const hasJournalBalance=!!siteBalances&&typeof siteBalances==='object';
+  const budgetActivity=hasJournalBalance&&journal.workspace.construction_budget_activity;
+  const budgetReceived=budgetActivity?Number(budgetActivity[p.id]?.received||0):received;
+  const feeFromBudget=hasJournalBalance?Number(journal.workspace.construction_fees_from_budget?.[p.id]||0):0;
+  const budgetSpent=budgetActivity?Number(budgetActivity[p.id]?.spent||0):
+    sumConstructionMoney([cashOutgoing,feeFromBudget],amount=>amount);
+  const invoiceTotal=sumConstructionMoney([matTotal,workTotal,otherTotal],amount=>amount);
   let balance=Math.round((received-cashOutgoing)*100)/100;
   if(hasJournalBalance){
     balance=Number(siteBalances[p.id]||0);
@@ -96,7 +102,7 @@ function getConstructionFinancials(p, ledgerOverride=null){
   const countedAgainstAdvance=markup.companyMarkupAmount===null||costFromAdvance===null?null:costFromAdvance+markup.companyMarkupAmount;
   const documentaryPct=countedAgainstAdvance===null?null:received>0?Math.max(0,Math.min(100,Math.round(countedAgainstAdvance/received*100))):countedAgainstAdvance>0?100:0;
   return {received, directPaid, matTotal, workTotal, otherTotal, manualTotal, rolePayouts,
-    directCosts, expenses: totalCosts, cashOutgoing, unpaidInvoices, undatedCashRows, remainingFee,
+    directCosts, expenses: totalCosts, cashOutgoing, budgetReceived, budgetSpent, invoiceTotal, unpaidInvoices, undatedCashRows, remainingFee,
     balance, hasJournalBalance, cashRemaining:Math.max(0,balance), cashOverspend:Math.max(0,-balance), pct, isOverspent: balance < 0,...markup,costFromAdvance,calculatedAdvanceBalance,documentaryPct,
     advanceRemaining:calculatedAdvanceBalance===null?null:Math.max(0,calculatedAdvanceBalance),
     advanceShortfall:calculatedAdvanceBalance===null?null:Math.max(0,-calculatedAdvanceBalance),
@@ -105,8 +111,9 @@ function getConstructionFinancials(p, ledgerOverride=null){
 
 function constructionSummaryRows(fin){
   return [
-    ['Поступления от заказчика',fin.received],
-    ['Расходы по накладным и работам',fin.directCosts],
+    ['Поступления в бюджет',fin.budgetReceived],
+    ['Потрачено из бюджета',fin.budgetSpent],
+    ['Сумма накладных',fin.invoiceTotal],
     ['Полученный гонорар',fin.companyMarkupRecordedPaid],
     ['Остаток бюджета объекта',fin.cashRemaining],
   ];

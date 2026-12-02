@@ -116,6 +116,8 @@ function renderObjectIncomeHistory(projectId){
 // Строка накладной (с категорией) для плоского списка материалов/работ
 function makeInvoiceRow(inv){
   const typeCls = inv.item_type==='Работа'?'work':inv.item_type==='Доставка'?'del':'mat';
+  const payment=session?.isAdmin&&!inv.paid_by_client?window.ARHITTEKCash?.invoicePaymentState(state,inv):null;
+  const paymentLabel=payment?.paid>0?(payment.remaining===0?'Оплачено':'Оплачено частично'):'';
   return `<div data-key-activate tabindex="0" role="button" class="inv-row" onclick="openInvoiceSheet('${inv.id}')" style="cursor:pointer;" title="Открыть накладную">
       <div style="min-width:0;">
         <div class="inv-num">${escapeHtml(inv.number||inv.description||'—')}</div>
@@ -123,6 +125,7 @@ function makeInvoiceRow(inv){
         <span class="inv-type-badge inv-type-${typeCls}">${escapeHtml(inv.item_type)}</span>
         ${inv.category ? `<span class="inv-type-badge" style="background:rgba(22,35,58,0.08);color:var(--text-dim);">${escapeHtml(inv.category)}</span>` : ''}
         ${inv.paid_by_client ? `<span class="inv-type-badge" style="background:rgba(232,163,61,0.15);color:var(--gold);" title="Заказчик оплатил напрямую, минуя компанию">🤝 Оплачено заказчиком</span>` : ''}
+        ${paymentLabel?`<span class="inv-type-badge" style="color:var(--green);">${paymentLabel}</span>`:''}
       </div>
       <div class="inv-right">
         <div class="inv-amount ${typeCls}">${fmtMoney(inv.amount)}</div>
@@ -305,9 +308,15 @@ function renderObjTabContent(){
         <label for="inv-amount-obj">Сумма, ₽</label>
         <input type="number" id="inv-amount-obj" min="0.01" step="0.01" placeholder="0">
         <div style="display:flex;align-items:center;gap:8px;margin:6px 0;">
-          <input type="checkbox" role="switch" id="inv-paid-client-obj">
+          <input type="checkbox" role="switch" id="inv-paid-client-obj" onchange="document.getElementById('inv-budget-expense-wrap-obj')?.toggleAttribute('hidden',this.checked)">
           <label style="margin:0;" for="inv-paid-client-obj">🤝 Оплачено заказчиком напрямую (минуя компанию)</label>
         </div>
+        ${session?.isAdmin?`<div id="inv-budget-expense-wrap-obj">
+          <div style="display:flex;align-items:center;gap:8px;margin:6px 0;">
+            <input type="checkbox" role="switch" id="inv-budget-expense-obj" checked>
+            <label style="margin:0;" for="inv-budget-expense-obj">Учесть как расход из бюджета объекта</label>
+          </div>
+        </div>`:''}
         <label>Документы и фотографии (необязательно)</label>
         <label for="inv-photo-obj" class="photo-upload-label" style="display:block;text-align:center;padding:24px;margin-bottom:8px;border:1px dashed var(--blue);border-radius:8px;" ondragover="event.preventDefault();event.stopPropagation();this.style.background='rgba(40,88,161,.12)'" ondragleave="this.style.background=''" ondrop="this.style.background='';invoiceDocumentDrop(event,'inv-photo-obj')">Перетащите документ сюда или нажмите для выбора<br>PDF, JPG, JPEG, PNG · до 25 МБ</label>
         <div style="display:flex; gap:8px; margin-bottom:6px;">
