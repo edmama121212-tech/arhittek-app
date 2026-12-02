@@ -73,7 +73,7 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
   const detail=document.querySelector('#objSummary').textContent.replace(/\s+/g,' ');
   const row=buildExportRows()['Проекты'][0];
   return [unpaid.cashRemaining,unpaid.cashOverspend,unpaid.advanceShortfall,paid.cashRemaining,paid.cashOverspend,paid.unpaidInvoices,
-    detail.includes('Перерасход по журналу — 0,08 ₽'),detail.includes('Деньги объекта по журналу0 ₽'),detail.includes('Не хватает аванса по расчёту0,08 ₽'),row['Остаток'],row['Перерасход по объекту']];
+    detail.includes('Перерасход по объекту — 0,08 ₽'),detail.includes('Остаток бюджета объекта0 ₽'),detail.includes('Не хватает аванса по расчёту 0,08 ₽'),row['Остаток'],row['Перерасход по объекту']];
  },[1000,0,0.08,0,0.08,0,true,true,true,0,0.08]);
  await fresh();
  await check('A one-kopeck mismatch is caught and arithmetic noise is ignored',()=>{

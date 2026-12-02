@@ -57,6 +57,8 @@ function mount(){
       '<label id="fc-employee-field">Получатель<select id="fc-employee"></select></label>'+
       '<label id="fc-payroll-month-field">За какой месяц зарплата<input id="fc-payroll-month" type="month"></label>'+
       '<label id="fc-income-category-field">Категория<select id="fc-income-category"><option value="other">Прочий доход</option><option value="rent">Аренда помещений</option></select></label>'+
+      '<label id="fc-site-fee-source-field">Как получен гонорар<select id="fc-site-fee-source"><option value="">Выберите источник</option>'+
+      '<option value="direct">Заказчик оплатил отдельно</option><option value="budget">Получен из бюджета объекта</option></select></label>'+
       '<label id="fc-payment-kind-field">Оплата клиента<select id="fc-payment-kind"><option value="advance">Аванс или частичная оплата</option><option value="final_payment">Окончательная оплата</option></select></label>'+
       '<label id="fc-wallet-field">Счёт<select id="fc-wallet"></select></label>'+
       '<label id="fc-balance-treatment-field">Учёт в остатке<select id="fc-balance-treatment"><option value="">Выберите вариант</option>'+
@@ -162,6 +164,7 @@ function analyze(){
   $('fc-payroll-month').value=suggestion.date.slice(0,7);
   $('fc-purpose').value=suggestion.purpose;
   $('fc-income-category').value=suggestion.incomeCategory;
+  $('fc-site-fee-source').value=suggestion.feeSource;
   $('fc-payment-kind').value=suggestion.paymentKind;
   $('fc-balance-treatment').value='';
   const wallets=workspace.wallets.filter(w=>w.active);
@@ -193,9 +196,13 @@ function proposal(){
   const kind=value('kind'),check=snapshot()?.last_balance_check;
   const useCheck=payroll(kind)&&value('date')&&check?.date&&value('date')<=check.date;
   const payload={kind,amount:Number(value('amount')),date:value('date'),purpose:value('purpose').trim()};
+  if(kind==='site_fee'&&snapshot()?.construction_fee_sources){
+    payload.fee_source=value('site-fee-source');
+    if(payload.fee_source==='direct')payload.kind='site_fee_direct';
+  }
   if(kind&&!company(kind)&&kind!=='salary')payload.project_id=value('project');
   if(payroll(kind))payload.employee_id=value('employee');
-  if(kind!=='site_fee')payload.wallet_id=value('wallet');
+  if(payload.kind!=='site_fee')payload.wallet_id=value('wallet');
   if(kind==='company_income')payload.income_category=value('income-category');
   if(kind==='project_receipt')payload.payment_kind=value('payment-kind');
   if(kind==='salary')payload.payroll_month=value('payroll-month');
@@ -219,10 +226,12 @@ function updatePreview(){
   const project=projects().find(x=>x.id===p.project_id),employee=findEmployee(p.employee_id)||state.salaryHistory?.employees.find(e=>e.id===p.employee_id);
   const hasCheck=Object.hasOwn(p,'balance_treatment');
   showField('wallet',p.kind!=='site_fee'&&workspace?.wallets.filter(w=>w.active).length>1);
+  showField('site-fee-source',$('fc-kind').value==='site_fee'&&!!workspace?.construction_fee_sources);
   showField('balance-treatment',hasCheck);
   let destination=types[p.kind]||'Выберите направление платежа';
   if(company(p.kind))destination='Компания · '+(p.kind==='company_income'?(p.income_category==='rent'?'Аренда помещений':'Прочий доход'):'Общий расход');
-  if(project)destination=(project.construction?'Стройка':'Проектный отдел')+' → '+project.name+' · '+types[p.kind];
+  if(project)destination=(project.construction?'Стройка':'Проектный отдел')+' → '+project.name+' · '+
+    (p.kind==='site_fee_direct'?types.site_fee+' · отдельный платёж':types[p.kind]);
   if(payroll(p.kind)&&employee){
     const advance=project&&!project.completed_at&&projectEmployeeRole(employee.id)!=='manager';
     destination='Табель → '+employee.name+(project?' → '+project.name+(advance?' · Аванс гонорара':' · Выплата гонорара'):' · Зарплата');

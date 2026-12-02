@@ -98,20 +98,48 @@ function receiveSiteFee(id){
    '<p>'+esc(fmtDate(prior.date))+' · '+esc(prior.reason)+'</p>',()=>pending.proposal,retry);
   $('journalConfirm').textContent='Проверить запись';return;
  }
- if(available<=0){showToast('На объекте нет свободных денег для выплаты гонорара');return;}
+ const chooseSource=!!snap.workspace.construction_fee_sources;
+ if(available<=0&&!chooseSource){showToast('На объекте нет свободных денег для выплаты гонорара');return;}
  const today=snap.workspace.as_of,start=snap.activated_at?ARHITTEKCash.day(new Date(snap.activated_at)):snap.workspace.start_date;
- sheet('Записать полученный гонорар','<p>'+esc(project.name)+'</p>'+row('Доступно из денег объекта',available)+
+ const accounts=(snap.workspace.wallets||[]).filter(wallet=>wallet.active);
+ const source=chooseSource?
+  '<label class="field">Как получен гонорар<select id="journalSiteFeeSource"><option value="">Выберите источник</option>'+
+   '<option value="direct">Заказчик оплатил отдельно</option><option value="budget" '+(available<=0?'disabled':'')+'>Получен из бюджета объекта</option></select></label>'+
+   '<div id="journalSiteFeeWalletField" hidden><label class="field">Куда поступили деньги<select id="journalSiteFeeWallet">'+
+    (accounts.length===1?'':'<option value="">Выберите счёт</option>')+accounts.map(wallet=>
+    '<option value="'+esc(wallet.id)+'">'+esc(wallet.is_default?'Наличные':wallet.name)+'</option>').join('')+
+    '</select></label></div><div id="journalSiteFeeBudget" hidden>'+row('Остаток бюджета объекта',available)+'</div>':
+   row('Остаток бюджета объекта',available);
+ sheet('Записать полученный гонорар','<p>'+esc(project.name)+'</p>'+source+
   field('Сумма, полученная компанией, ₽','journalSiteFeeAmount','','number')+
   field('Дата получения','journalSiteFeeDate',today,'date')+
   field('Основание выплаты','journalReason','','text'),async()=>{
    const amount=positive('journalSiteFeeAmount'),date=$('journalSiteFeeDate').value,current=state.financialJournal;
    if(!date||date>today||start&&date<start)throw new Error('Укажите фактическую дату получения в действующем периоде учёта');
-   if(amount<=0||amount>available)throw new Error('Укажите сумму от 0,01 ₽ до '+money(available));
+   const mode=chooseSource?$('journalSiteFeeSource').value:'budget';
+   if(!mode)throw new Error('Выберите источник гонорара');
+   if(amount<=0)throw new Error('Укажите полученную сумму');
    if(!canAccessConstructionProject(id)||current?.revision!==snap.revision)throw new Error('Данные объекта изменились. Откройте форму заново.');
+   if(mode==='direct'){
+    const wallet=$('journalSiteFeeWallet').value;
+    if(!accounts.some(account=>account.id===wallet))throw new Error('Выберите счёт для поступления');
+    const purpose=reason();
+    return {command:'receive_site_fee_direct',revision:snap.revision,payload:{project_id:id,amount,date,wallet_id:wallet,purpose,reason:purpose}};
+   }
+   if(amount>available)throw new Error('Укажите сумму от 0,01 ₽ до '+money(available));
    return {command:'transfer',revision:snap.revision,payload:{from,to:'reserve',amount,date,reason:reason()}};
   },retry);
  const amount=$('journalSiteFeeAmount'),date=$('journalSiteFeeDate');
- amount.min='0.01';amount.step='0.01';amount.max=String(available);date.max=today;if(start)date.min=start;
+ amount.min='0.01';amount.step='0.01';date.max=today;if(start)date.min=start;
+ if(chooseSource){
+  $('journalSiteFeeSource').onchange=event=>{
+   const mode=event.target.value;
+   $('journalSiteFeeWalletField').hidden=mode!=='direct';
+   $('journalSiteFeeBudget').hidden=mode!=='budget';
+   if(mode==='budget')amount.max=String(available);else amount.removeAttribute('max');
+   $('journalFormError').textContent='';
+  };
+ }else amount.max=String(available);
  $('journalConfirm').textContent='Подтвердить получение';amount.focus();
 }
 function transfer(){
