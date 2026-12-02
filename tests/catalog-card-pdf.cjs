@@ -18,5 +18,14 @@ const pdfjs=await import('pdfjs-dist/legacy/build/pdf.mjs'),pdf=await pdfjs.getD
 for(const label of ['Семейный дом','Спальня','Цокольный этаж','3-й этаж','Комната 44','24 030','Состав проекта','Фасады','4 шт.','Визуализации','6 шт.'])assert(text.replace(/\s+/g,' ').includes(label),label);
 await page.evaluate(()=>{window.fetch=async()=>{throw Error('offline');};});await assert.rejects(()=>page.evaluate(()=>createCatalogCardPdf({floors:1,images:['https://broken.test/image.png']})),/PDF не сохранён/);
 await page.setViewportSize({width:320,height:700});await page.setContent(fs.readFileSync('src/features/catalog/viewer.html','utf8'));await page.evaluate(()=>{document.getElementById('cardViewerOverlay').style.display='flex';document.getElementById('cardViewerEditBtn').style.display='';document.getElementById('cardViewerPdfBtn').style.display='';document.getElementById('cardViewerCounter').textContent='53 / 53';});assert(await page.locator('#cardViewerPdfBtn').isVisible());assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=320),true,'Download button fits mobile header');
+await page.evaluate(()=>{
+  window.cardViewerList=[{id:'test',project_number:'0101',floors:1,images:[]}];window.cardViewerIndex=0;
+  window.showToast=()=>{};window.shareCalls=0;
+  Object.defineProperties(navigator,{canShare:{value:()=>true},share:{value:()=>{window.shareCalls++;}}});
+});
+const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#cardViewerPdfBtn').click()]);
+assert.equal(download.suggestedFilename(),'ARHITTEK-0101.pdf');
+assert.equal(fs.readFileSync(await download.path()).subarray(0,4).toString(),'%PDF');
+assert.equal(await page.evaluate(()=>window.shareCalls),0);
 console.log('Card PDF: Cyrillic, all floors, multi-page schedules, price parsing, immutable data and failed image handling passed');
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1)});

@@ -23,7 +23,6 @@ function clearPrivateState(){
   resetStudioPreferences();
   resetProjectNumberDraft();
   clearProjectNumbers();
-  if(typeof catalogPreparedPdf!=='undefined')catalogPreparedPdf=null;
   const catalogPdfButton=document.getElementById('cardViewerPdfBtn');if(catalogPdfButton)catalogPdfButton.style.display='none';
   window.ARHITTEKBriefMedia?.clear();
   window.ARHITTEKFinanceChat?.clear();
