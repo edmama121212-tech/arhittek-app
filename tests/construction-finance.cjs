@@ -520,9 +520,9 @@ check('Existing card: missing percentage stays unknown while explicit zero stays
  for(const fee_percent of [null,undefined,'',-1,101]){const f=app.getConstructionFinancials(object({fee_percent}));assert.equal(f.companyMarkupAmount,null);assert.equal(f.totalWithMarkup,null);assert.equal(f.balance,0);}
  const zero=app.getConstructionFinancials(object({fee_percent:0}));assert.equal(zero.companyMarkupAmount,0);assert.equal(zero.totalWithMarkup,100000);
 });
-check('Construction summary separates invoices, confirmed payments and company fees',()=>{
+check('Construction summary separates invoices, work, confirmed payments and company fees',()=>{
  const app=cardFixture({
-  invoices:[invoice('document',100000)],
+  invoices:[invoice('document',100000),invoice('work',1750.25,{item_type:'Работа'})],
   ledger:[operation('receipt','advance',115000),operation('paid','expense',80000)],
   financialJournal:{active:true,workspace:{
     construction_cash_by_project:{object:20999.44},construction_budget_activity:{object:{received:115000,spent:94000.56}},
@@ -535,6 +535,7 @@ check('Construction summary separates invoices, confirmed payments and company f
   ['Поступления в бюджет',115000],
   ['Потрачено из бюджета',94000.56],
   ['Сумма накладных',100000],
+  ['Сумма работ',1750.25],
   ['Полученный гонорар',9000],
   ['Остаток бюджета объекта',20999.44],
  ]);assert.equal(JSON.stringify(app.state),before);
