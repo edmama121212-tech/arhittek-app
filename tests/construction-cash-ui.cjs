@@ -62,7 +62,7 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
   state.ledger.push({id:'pay-a',project_id:'build-a',type:'project_expense',amount:10000,entry_date:'2026-10-11',description:'[invoice-payment:bill-a]'});const f=getConstructionFinancials(state.projects[0]);return[f.cashOutgoing,f.balance,f.unpaidInvoices,f.directCosts];
  },[10000,90000,30000,40000]);
  await fresh();
- await check('Paid invoices above the advance show the precise cash shortage separately',()=>{
+ await check('Paid invoices preserve the precise cash shortage in accounting',()=>{
   const project=state.projects[0];project.fee_percent=0;
   const items=[600.08,400].map((amount,i)=>({id:'sample-'+i,project_id:project.id,amount,item_type:'Материал',invoice_date:'2026-10-10'}));
   state.invoices=items;
@@ -70,11 +70,11 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
   const unpaid=getConstructionFinancials(project);
   state.ledger.push(...items.map(item=>({id:'pay-'+item.id,type:'project_expense',amount:item.amount,project_id:project.id,entry_date:'2026-10-10',description:'[invoice-payment:'+item.id+']'})));
   const paid=getConstructionFinancials(project);openObjectView(project.id);
-  const detail=document.querySelector('#objSummary').textContent.replace(/\s+/g,' ');
+  const labels=[...document.querySelectorAll('#objSummary .fee-row .fl')].map(e=>e.textContent);
   const row=buildExportRows()['Проекты'][0];
   return [unpaid.cashRemaining,unpaid.cashOverspend,unpaid.advanceShortfall,paid.cashRemaining,paid.cashOverspend,paid.unpaidInvoices,
-    detail.includes('Перерасход по объекту — 0,08 ₽'),detail.includes('Остаток бюджета объекта0 ₽'),detail.includes('Не хватает аванса по расчёту 0,08 ₽'),row['Остаток'],row['Перерасход по объекту']];
- },[1000,0,0.08,0,0.08,0,true,true,true,0,0.08]);
+    labels,row['Остаток'],row['Перерасход по объекту']];
+ },[1000,0,0.08,0,0.08,0,['Поступления от заказчика','Расходы по накладным и работам','Полученный гонорар'],0,0.08]);
  await fresh();
  await check('A one-kopeck mismatch is caught and arithmetic noise is ignored',()=>{
   const p=state.projects[0];state.ledger=[];state.invoices=[{project_id:p.id,item_type:'Материал',amount:0.1},{project_id:p.id,item_type:'Работа',amount:0.2}];
@@ -116,12 +116,16 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
  await fresh();
  await check('Company 15% uses documented costs, independently of employee accruals and planned budget',()=>{
   state.invoices=[{id:'cost-bill',project_id:'build-a',item_type:'Материал',amount:40000,invoice_date:'2026-10-10'}];state.ledger.push({id:'work-accrual',project_id:'build-a',type:'role_payout',amount:50000,payee_employee_id:'visual',entry_date:'2026-10-11'});
-  openObjectView('build-a');const p=state.projects[0],plan=document.querySelector('.construction-company-fee-plan').textContent.replace(/\s/g,'');
-  return[getProjectFee(p).feeAmount,document.getElementById('objSummary').textContent.replace(/\s/g,'').includes('6000'),plan.includes('40000'),plan.includes('46000'),plan.includes('150000'),plan.includes('подокументам'),__writes.length];
- },[0,true,true,true,false,true,0]);
- await check('The generated internal PDF separates cash, documentary costs and company markup',()=>{
-  const Original=window.jspdf.jsPDF;window.__pdfText=[];window.jspdf.jsPDF=function(...args){const doc=new Original(...args),text=doc.text;doc.text=function(value,...rest){__pdfText.push(String(value));return text.call(this,value,...rest);};doc.save=()=>{};return doc;};try{exportConstrPdf('build-a');}finally{window.jspdf.jsPDF=Original;}return[__pdfText.some(t=>t.includes('Выплачено из денег объекта')),__pdfText.some(t=>t.includes('Оплата накладных не подтверждена')),__pdfText.includes('6 000 руб.')||__pdfText.includes('6\u00a0000 руб.'),__pdfText.some(t=>t.includes('Расчётная наценка ARHITTEK 15%')),__pdfText.some(t=>t.includes('Вознаграждение исполнителей'))];
- },[true,true,true,true,false]);
+  openObjectView('build-a');const p=state.projects[0],fin=getConstructionFinancials(p);
+  return[getProjectFee(p).feeAmount,fin.companyMarkupAmount,fin.totalWithMarkup,fin.directCosts,__writes.length];
+ },[0,6000,46000,40000,0]);
+ await check('The construction PDF and both cards show the same three summary figures',()=>{
+  const Original=window.jspdf.jsPDF;window.__pdfText=[];window.jspdf.jsPDF=function(...args){const doc=new Original(...args),text=doc.text;doc.text=function(value,...rest){__pdfText.push(String(value));return text.call(this,value,...rest);};doc.save=()=>{};return doc;};try{exportConstrPdf('build-a');}finally{window.jspdf.jsPDF=Original;}
+  renderConstruction();
+  const labels=selector=>Array.from(document.querySelectorAll(selector),node=>node.textContent);
+  const detail=labels('#objSummary .fee-row .fl'),list=labels('#constructionList .obj-card:first-child .fee-row .fl');
+  return [detail,list,detail.every(text=>__pdfText.includes(text)),__pdfText.some(text=>text.includes('по журналу')||text.includes('Остаток бюджета'))];
+ },[['Поступления от заказчика','Расходы по накладным и работам','Полученный гонорар'],['Поступления от заказчика','Расходы по накладным и работам','Полученный гонорар'],true,false]);
  await fresh();
  await check('Invoice photos appear in the object gallery without duplicating shared URLs',()=>{
   state.invoices=[{id:'image-bill',project_id:'build-a',item_type:'Материал',description:'Фото накладной',amount:5000,invoice_date:'2026-10-10',photo_url:'https://example.invalid/invoice.jpg'}];state.photos=[{id:'same-image',project_id:'build-a',photo_url:'https://example.invalid/invoice.jpg'},{id:'site-image',project_id:'build-a',photo_url:'https://example.invalid/site.jpg'},{id:'foreign-image',project_id:'build-b',photo_url:'https://example.invalid/foreign.jpg'}];openObjectView('build-a');switchObjTab('photos');return[document.querySelectorAll('#objTabContent .photo-thumb').length,document.querySelectorAll('#objTabContent [data-photo-invoice="image-bill"]').length];
@@ -138,8 +142,8 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
    return[document.documentElement.scrollWidth<=width+1,buttons.every(r=>r.left>=0&&r.right<=width+1),getComputedStyle(document.getElementById('objSummary').querySelector('.fee-card')).opacity];
   },[true,true,'1']);
  }
- await check('Documentary company markup display does not change company cash, reserve or employee terms',()=>{
-  const before=[ARHITTEKCash.balance(state),ARHITTEKCash.available(state),JSON.stringify(state.projects[0]),JSON.stringify(state.ledger)],p=state.projects[0];constructionCompanyFeePlanHtml(p);constructionCompanyFeePlanHtml({...p,price:0});return JSON.stringify(before)===JSON.stringify([ARHITTEKCash.balance(state),ARHITTEKCash.available(state),JSON.stringify(p),JSON.stringify(state.ledger)]);
+ await check('Construction summaries do not change balances, employee terms or payments',()=>{
+  const before=[ARHITTEKCash.balance(state),ARHITTEKCash.available(state),JSON.stringify(state.projects[0]),JSON.stringify(state.ledger)],p=state.projects[0];renderObjectSummary(p);renderConstruction();return JSON.stringify(before)===JSON.stringify([ARHITTEKCash.balance(state),ARHITTEKCash.available(state),JSON.stringify(p),JSON.stringify(state.ledger)]);
  },true);
  await fundedSite();
  await check('Quick expense and withdrawal reject an extra kopeck even with company and other site money',async()=>{

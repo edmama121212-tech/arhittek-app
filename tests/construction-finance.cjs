@@ -471,7 +471,6 @@ function cardFixture(changes={}){
  vm.createContext(scope);
  vm.runInContext(fs.readFileSync(path.join(__dirname,'..','cash-finance.js'),'utf8'),scope);
  vm.runInContext(cardSource.slice(cardSource.indexOf('const CONSTRUCTION_INCOME_TYPES ='),cardSource.indexOf('let activeConstrStatusFilter =')),scope);
- vm.runInContext(cardSource.slice(cardSource.indexOf('function constructionCompanyFeePlanHtml('),cardSource.indexOf('// История поступлений от заказчика по объекту стройки')),scope);
  return scope;
 }
 const object=(changes={})=>({id:'object',name:'Ремонт',category_id:'build',price:1000000,employee_id:'worker',fee_percent:15,...changes});
@@ -521,8 +520,14 @@ check('Existing card: missing percentage stays unknown while explicit zero stays
  for(const fee_percent of [null,undefined,'',-1,101]){const f=app.getConstructionFinancials(object({fee_percent}));assert.equal(f.companyMarkupAmount,null);assert.equal(f.totalWithMarkup,null);assert.equal(f.balance,0);}
  const zero=app.getConstructionFinancials(object({fee_percent:0}));assert.equal(zero.companyMarkupAmount,0);assert.equal(zero.totalWithMarkup,100000);
 });
-check('Existing card: fee display uses documentary costs, labels cash separately and never changes state',()=>{
- const app=cardFixture({invoices:[invoice('document',100000)],ledger:[operation('receipt','advance',115000)]}),p=object(),snapshot=JSON.stringify(app.state),html=app.constructionCompanyFeePlanHtml(p);
- assert(html.includes('Открытая наценка ARHITTEK'));assert(html.includes('Расходы по документам'));assert(html.includes('15% сверх расходов'));assert(html.includes('Расчётный остаток аванса'));assert(!html.includes('бюджета'));assert.equal(JSON.stringify(app.state),snapshot);
+check('Construction summary uses receipts, recorded costs and fees actually received',()=>{
+ const app=cardFixture({invoices:[invoice('document',100000)],ledger:[operation('receipt','advance',115000)]});
+ const p=object({fee_paid:7000}),before=JSON.stringify(app.state);
+ const rows=app.constructionSummaryRows(app.getConstructionFinancials(p));
+ assert.deepEqual(JSON.parse(JSON.stringify(rows)),[
+  ['Поступления от заказчика',115000],
+  ['Расходы по накладным и работам',100000],
+  ['Полученный гонорар',7000],
+ ]);assert.equal(JSON.stringify(app.state),before);
 });
 console.log(`Construction finance: ${checks}/${checks} checks passed.`);
