@@ -64,6 +64,36 @@ const csv = rows => rows.map(row => row.map(value => '"' + String(value).replace
         const search = page.getByRole('searchbox',{name:'Поиск по номеру или названию'});
         const rows = page.locator('#cards-list .card');
         await rows.first().waitFor();
+        if (id === '01') {
+          await page.evaluate(() => {
+            const preview = document.createElement('canvas');
+            preview.width=240;
+            preview.height=160;
+            preview.getContext('2d').fillRect(0,0,240,160);
+            const project=cardsData.find(item=>item.id==='pine');
+            project.thumbnails=[preview.toDataURL()];
+            project.price='11306';
+            renderCardsList();
+          });
+          const sample=rows.filter({hasText:'№10126'});
+          await sample.scrollIntoViewIfNeeded();
+          for (const width of [320,390,1280]) {
+            await page.setViewportSize({width,height:844});
+            const layout=await sample.evaluate(row=>{
+              const photo=row.querySelector('.catalog-list-preview img'),price=row.querySelector('.catalog-list-price');
+              return {
+                width:photo.getBoundingClientRect().width,
+                whole:getComputedStyle(photo).objectFit==='contain',
+                priceOnLeft:price.getBoundingClientRect().right<=photo.getBoundingClientRect().left,
+                price:price.textContent.replace(/\s+/g,' '),
+                fits:document.documentElement.scrollWidth<=innerWidth,
+              };
+            });
+            assert.ok(layout.width>=100 && layout.whole && layout.priceOnLeft && layout.fits,JSON.stringify({width,...layout}));
+            assert.equal(layout.price,'11 306 ₽');
+          }
+          await page.setViewportSize({width:390,height:844});
+        }
         if (filter) await page.locator('#view-cards '+filter).click();
         const verify = async expected => {
           if (!expected.length) assert.ok(await page.getByText('Проекты не найдены',{exact:true}).isVisible());

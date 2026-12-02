@@ -278,30 +278,29 @@ function renderCardsList(){
   // Сохраняем текущий отфильтрованный список для листания в просмотрщике
   cardViewerList = filtered;
 
-  container.innerHTML = filtered.map(card => `
-    <div class="card" style="margin-bottom:10px;cursor:pointer;position:relative;"
-         onclick="viewCard('${card.id}')">
+  container.innerHTML = filtered.map(card => {
+    const title = catalogListTitle(card);
+    const preview = card.thumbnails?.[0] || card.images?.[0];
+    return `
+    <div class="card catalog-list-card" onclick="viewCard('${card.id}')">
       ${canEditCards() ? `<button class="icon-btn" title="Получить ссылку на этот проект" onclick="event.stopPropagation(); createShareLinkForProject('${card.id}',${htmlJsArg(card.title||'Проект')})" style="position:absolute;top:8px;right:8px;font-size:15px;background:var(--card-solid);border:1px solid var(--line-strong);border-radius:8px;width:30px;height:30px;display:flex;align-items:center;justify-content:center;z-index:2;">🔗</button>` : ''}
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-        <div style="flex:1;min-width:0;">
-          <div style="font-size:13px;font-weight:700;line-height:1.35;margin-bottom:3px;">${escapeHtml(catalogListTitle(card))}</div>
-          <div style="font-size:11px;color:var(--text-dim);">
-            ${card.floors} эт. · ${card.total_area||'—'} м² · ${card.footprint||''}
-          </div>
-          <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
-            <span style="font-size:10px;background:rgba(0,113,235,0.15);color:var(--blue);padding:2px 8px;border-radius:20px;font-weight:600;">${CatalogFloors.label(card)}</span>
-            ${card.beds ? `<span style="font-size:10px;background:rgba(22,35,58,0.08);color:var(--text-dim);padding:2px 8px;border-radius:20px;">${card.beds} спал.</span>` : ''}
-          </div>
+      <div class="catalog-list-info">
+        <div class="catalog-list-title">${escapeHtml(title)}</div>
+        <div style="font-size:11px;color:var(--text-dim);">
+          ${card.floors} эт. · ${card.total_area||'—'} м² · ${card.footprint||''}
         </div>
-        <div style="text-align:right;flex-shrink:0;">
-          ${(card.thumbnails?.[0] || card.images?.[0])
-            ? `<img src="${escapeHtml(card.thumbnails?.[0] || card.images[0])}" loading="lazy" style="width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid rgba(22,35,58,0.1);" onerror="this.parentNode.innerHTML='<div style=\'width:56px;height:56px;border-radius:8px;background:rgba(61,143,224,0.1);display:flex;align-items:center;justify-content:center;font-size:22px;border:1px dashed rgba(61,143,224,0.3);\'>🏠</div>'"/>`
-            : `<div style="width:56px;height:56px;border-radius:8px;background:rgba(61,143,224,0.08);display:flex;align-items:center;justify-content:center;font-size:22px;border:1px dashed rgba(61,143,224,0.25);" title="Фото не загружено">🏠</div>`}
-          <div style="font-family:'Space Grotesk',sans-serif;font-size:13px;font-weight:700;color:var(--blue);margin-top:4px;">${escapeHtml(CatalogFloors.priceText(card))}</div>
+        <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
+          <span style="font-size:10px;background:rgba(0,113,235,0.15);color:var(--blue);padding:2px 8px;border-radius:20px;font-weight:600;">${CatalogFloors.label(card)}</span>
+          ${card.beds ? `<span style="font-size:10px;background:rgba(22,35,58,0.08);color:var(--text-dim);padding:2px 8px;border-radius:20px;">${card.beds} спал.</span>` : ''}
         </div>
+        <div class="catalog-list-price">${escapeHtml(CatalogFloors.priceText(card))}</div>
       </div>
-    </div>
-  `).join('');
+      <div class="catalog-list-preview">
+        ${preview?`<img src="${escapeHtml(preview)}" alt="Фасад ${escapeHtml(title)}" loading="lazy" decoding="async" onerror="this.nextElementSibling.hidden=false;this.remove()">`:''}
+        <span ${preview?'hidden':''} role="img" aria-label="Фото не загружено">🏠</span>
+      </div>
+    </div>`;
+  }).join('');
 }
 
 // ── Открыть редактор карточки ──
