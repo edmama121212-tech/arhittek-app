@@ -1,13 +1,64 @@
-const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),{File}=require('node:buffer');
-const startup={};vm.createContext(startup);vm.runInContext("if(typeof catalogPreparedPdf!=='undefined')catalogPreparedPdf=null;\n"+fs.readFileSync('src/features/catalog/card-pdf-export.js','utf8'),startup);assert.equal(startup.catalogPreparedPdf,null,'Signed-out startup can clear private state before the export section initializes');
-function setup(){let created=0,downloads=0,revoked=0;const messages=[],calls=[],button={disabled:false,textContent:'↓ Скачать PDF'},ctx={isOwner:()=>true,File,Blob,console,cardViewerList:[{id:'a',project_number:'5524',updated_at:'1'}],cardViewerIndex:0,navigator:{canShare:({files})=>files.length===1&&files[0].type==='application/pdf',share:async p=>{calls.push(p);}},URL:{createObjectURL:()=>{downloads++;return 'blob:internal-only';},revokeObjectURL:()=>{revoked++;}},document:{body:{appendChild(){}},createElement:()=>({click(){},remove(){}})},setTimeout:cb=>cb(),showToast:m=>messages.push(m)};vm.createContext(ctx);vm.runInContext(fs.readFileSync(require.resolve('../src/features/catalog/card-pdf-export.js'),'utf8'),ctx);ctx.createCatalogCardPdf=async()=>{created++;return {doc:{output:()=>new Blob(['%PDF-1.7\nchecked'],{type:'application/pdf'})},missing:[]};};return {ctx,button,messages,calls,counts:()=>({created,downloads,revoked})};}
+const fs=require('node:fs');
+const vm=require('node:vm');
+const assert=require('node:assert/strict');
+const {File}=require('node:buffer');
+
+function setup(){
+  const files=[],downloads=[],messages=[],revoked=[];
+  let shares=0;
+  const button={disabled:false,textContent:'↓ Скачать PDF'};
+  const ctx={
+    isOwner:()=>true,File,Blob,console,cardViewerList:[{id:'a',project_number:'5524'}],cardViewerIndex:0,
+    navigator:{canShare:()=>true,share:()=>{shares++;}},
+    document:{
+      createElement:()=>({click(){downloads.push({name:this.download,url:this.href});},remove(){}}),
+      body:{appendChild(){}},
+    },
+    URL:{
+      createObjectURL:file=>{files.push(file);return 'blob:catalog';},
+      revokeObjectURL:url=>revoked.push(url),
+    },
+    setTimeout:fn=>fn(),
+    showToast:message=>messages.push(message),
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync('src/features/catalog/card-pdf-export.js','utf8'),ctx);
+  ctx.createCatalogCardPdf=async()=>({doc:{output:()=>new Blob(['%PDF'])},missing:[]});
+  return {ctx,button,files,downloads,messages,revoked,shares:()=>shares};
+}
+
 (async()=>{
- const a=setup();await a.ctx.downloadCurrentCardPdf(a.button);assert.equal(a.calls.length,1);const p=a.calls[0];assert.deepEqual(Object.keys(p),['files'],'No temporary URL, page title or caption accompanies the file');assert.equal(p.files[0].name,'ARHITTEK-5524.pdf');assert.equal(p.files[0].type,'application/pdf');assert((await p.files[0].text()).startsWith('%PDF'));assert.equal(a.counts().downloads,0,'File sharing does not open a blob preview');
- const b=setup();let attempt=0;b.ctx.navigator.share=async p=>{if(!attempt++){const e=Error('Gesture expired');e.name='NotAllowedError';throw e;}b.calls.push(p);};await b.ctx.downloadCurrentCardPdf(b.button);assert.equal(b.button.textContent,'Отправить PDF');assert.equal(b.counts().downloads,0);await b.ctx.downloadCurrentCardPdf(b.button);assert.equal(b.counts().created,1,'A fresh click shares the already prepared attachment without fetching again');assert.equal(b.calls.length,1);assert.equal(b.button.disabled,false);
- const c=setup();c.ctx.navigator.share=async()=>{const e=Error('Cancelled');e.name='AbortError';throw e;};await c.ctx.downloadCurrentCardPdf(c.button);assert.equal(c.counts().downloads,0,'Cancelling never falls back to a blob window');assert.equal(c.messages.length,0);assert.equal(c.button.disabled,false);
- const d=setup();d.ctx.navigator.canShare=()=>false;await d.ctx.downloadCurrentCardPdf(d.button);assert.equal(d.calls.length,0);assert.deepEqual(d.counts(),{created:1,downloads:1,revoked:1},'Browsers without file sharing download and release the object URL');
- const e=setup();e.ctx.navigator.share=async()=>{const error=Error();error.name='AbortError';throw error;};await e.ctx.downloadCurrentCardPdf(e.button);e.ctx.cardViewerList[0].project_number='11825';e.ctx.navigator.share=async p=>e.calls.push(p);await e.ctx.downloadCurrentCardPdf(e.button);assert.equal(e.counts().created,2);assert.equal(e.calls[0].files[0].name,'ARHITTEK-11825.pdf','Switching projects cannot send a stale PDF');
- const denied=setup();denied.ctx.isOwner=()=>false;await denied.ctx.downloadCurrentCardPdf(denied.button);assert.equal(denied.counts().created,0);assert.equal(denied.calls.length,0);await assert.rejects(()=>denied.ctx.deliverCatalogPdf(new File(['x'],'x.pdf')),/только владельцу/);
- const expired=setup();expired.ctx.createCatalogCardPdf=async()=>{expired.ctx.isOwner=()=>false;return {doc:{output:()=>new Blob(['pdf'])},missing:[]};};await expired.ctx.downloadCurrentCardPdf(expired.button);assert.equal(expired.calls.length,0,'Session expiry while preparing prevents delivery');
- console.log('Catalogue PDF sharing: file-only payload, MIME/filename, gesture retry, cancellation, download fallback and stale-card prevention passed');
-})().catch(e=>{console.error(e);process.exitCode=1;});
+  const ready=setup();
+  await ready.ctx.downloadCurrentCardPdf(ready.button);
+  assert.deepEqual(ready.downloads,[{name:'ARHITTEK-5524.pdf',url:'blob:catalog'}]);
+  assert.equal(ready.files[0].type,'application/pdf');
+  assert.deepEqual(ready.revoked,['blob:catalog']);
+  assert.equal(ready.shares(),0,'The download button uses browser downloads even on devices with native sharing');
+  assert.equal(ready.button.textContent,'↓ Скачать PDF');
+  assert.equal(ready.button.disabled,false);
+  ready.ctx.cardViewerList[0].project_number='11825';
+  await ready.ctx.downloadCurrentCardPdf(ready.button);
+  assert.equal(ready.downloads[1].name,'ARHITTEK-11825.pdf');
+
+  const denied=setup();
+  denied.ctx.isOwner=()=>false;
+  await denied.ctx.downloadCurrentCardPdf(denied.button);
+  assert.equal(denied.files.length,0);
+  assert.throws(()=>denied.ctx.deliverCatalogPdf(new File(['x'],'x.pdf')),/только владельцу/);
+
+  const expired=setup();
+  expired.ctx.createCatalogCardPdf=async()=>{
+    expired.ctx.isOwner=()=>false;
+    return {doc:{output:()=>new Blob(['pdf'])},missing:[]};
+  };
+  await expired.ctx.downloadCurrentCardPdf(expired.button);
+  assert.equal(expired.downloads.length,0,'Session expiry while preparing prevents delivery');
+
+  const broken=setup();
+  broken.ctx.createCatalogCardPdf=async()=>{throw Error('Ошибка экспорта');};
+  await broken.ctx.downloadCurrentCardPdf(broken.button);
+  assert.deepEqual(broken.messages,['Ошибка экспорта']);
+  assert.equal(broken.downloads.length,0);
+  assert.equal(broken.button.disabled,false);
+  console.log('Catalogue PDF download: filename, URL cleanup, access and failure handling passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});
