@@ -53,7 +53,8 @@ function renderObjectSummary(p){
   const editAgreement=editableAgreement?
     '<button type="button" class="btn btn-secondary" style="display:block;width:auto;margin-inline-start:auto;padding:6px 12px;font-size:12px;" data-edit-site-fee-agreement>'+
     (fin.remainingFee===null?'Указать сумму':'Изменить сумму')+'</button>':'';
-  const remainingFee=fin.remainingFee===null?(editAgreement?'':'—'):fmtMoney(fin.remainingFee);
+  const remainingFee=fin.remainingFee===null?
+    '<span style="display:block;white-space:normal;">Сумма не указана</span>':fmtMoney(fin.remainingFee);
 
   el.innerHTML = `
     <div class="fee-card">${constructionSummaryHtml(fin)}

@@ -731,6 +731,7 @@ try{
  await page.evaluate(async id=>{await loadAll();openObjectView(id);},buildId);
  const agreementButton=page.locator('#objSummary [data-edit-site-fee-agreement]');
  eq(await agreementButton.innerText(),'Указать сумму');
+ eq(await page.locator('#objSummary .fee-row').last().getByText('Сумма не указана',{exact:true}).isVisible(),true);
  await agreementButton.click();
  await feeDialog.getByLabel('Весь гонорар за услуги по объекту, ₽').fill(String(agreement.amount));
  await feeDialog.getByRole('button',{name:'Сохранить сумму'}).click();
