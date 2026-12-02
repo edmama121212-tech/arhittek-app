@@ -73,9 +73,17 @@ function getConstructionFinancials(p, ledgerOverride=null){
   const journal=state.financialJournal,siteBalances=journal?.active&&journal.workspace?.construction_cash_by_project;
   const hasJournalBalance=!!siteBalances&&typeof siteBalances==='object';
   const budgetActivity=hasJournalBalance&&journal.workspace.construction_budget_activity;
-  const budgetReceived=budgetActivity?Number(budgetActivity[p.id]?.received||0):received;
+  const movement=budgetActivity?.[p.id];
+  // Completed projects from before the journal keep their saved figures for
+  // display. Only the journal's live balance can fund a new payment.
+  const archivedBudget=hasJournalBalance&&!Number(siteBalances[p.id])&&!Number(movement?.received)&&!Number(movement?.spent)&&
+    Date.parse(p.completed_at||p.created_at)<Date.parse(journal.workspace.start_date||journal.activated_at)&&
+    !!state.statuses?.some(status=>status.id===p.status_id&&status.name==='Завершён');
+  const budgetReceived=archivedBudget?(received||Number(p.advance)||0):
+    budgetActivity?Number(movement?.received||0):received;
   const feeFromBudget=hasJournalBalance?Number(journal.workspace.construction_fees_from_budget?.[p.id]||0):0;
-  const budgetSpent=budgetActivity?Number(budgetActivity[p.id]?.spent||0):
+  const budgetSpent=archivedBudget?Math.round(Number(p.expenses??cashOutgoing)*100)/100:
+    budgetActivity?Number(movement?.spent||0):
     sumConstructionMoney([cashOutgoing,feeFromBudget],amount=>amount);
   const invoiceTotal=sumConstructionMoney([matTotal,otherTotal],amount=>amount);
   let balance=Math.round((received-cashOutgoing)*100)/100;
@@ -93,8 +101,13 @@ function getConstructionFinancials(p, ledgerOverride=null){
   const undatedCashRows=ledger.filter(e=>e.project_id===p.id&&!e.entry_date&&(CONSTRUCTION_INCOME_TYPES.includes(e.type)||outgoingTypes.includes(e.type))).length;
   const pct = received > 0 ? Math.max(0,Math.min(100,Math.round(cashOutgoing/received*100))) : cashOutgoing>0?100:0;
   const markup=constructionCompanyMarkup(p,directCosts);
+  const companyMarkupRecordedPaid=archivedBudget?sumConstructionMoney(
+    [Math.max(0,Number(p.fee_paid)||0),journal.workspace.construction_fees_received?.[p.id]],amount=>amount):
+    markup.companyMarkupRecordedPaid;
+  const cashRemaining=Math.max(0,balance);
+  const budgetRemaining=archivedBudget?Math.round(Number(p.balance||0)*100)/100:cashRemaining;
   const agreedFee=journal?.workspace?.construction_fee_agreements?.[p.id]??null;
-  const remainingFee=agreedFee===null?null:Math.max(0,Math.round(agreedFee*100)-Math.round(markup.companyMarkupRecordedPaid*100))/100;
+  const remainingFee=agreedFee===null?null:Math.max(0,Math.round(agreedFee*100)-Math.round(companyMarkupRecordedPaid*100))/100;
   // A document-based advance calculation is separate from cash history. A
   // direct client purchase funds the same document without entering our cash.
   const costFromAdvance=markup.companyMarkupBase===null?null:Math.round((markup.companyMarkupBase-directPaid)*100)/100;
@@ -102,8 +115,8 @@ function getConstructionFinancials(p, ledgerOverride=null){
   const countedAgainstAdvance=markup.companyMarkupAmount===null||costFromAdvance===null?null:costFromAdvance+markup.companyMarkupAmount;
   const documentaryPct=countedAgainstAdvance===null?null:received>0?Math.max(0,Math.min(100,Math.round(countedAgainstAdvance/received*100))):countedAgainstAdvance>0?100:0;
   return {received, directPaid, matTotal, workTotal, otherTotal, manualTotal, rolePayouts,
-    directCosts, expenses: totalCosts, cashOutgoing, budgetReceived, budgetSpent, invoiceTotal, unpaidInvoices, undatedCashRows, remainingFee,
-    balance, hasJournalBalance, cashRemaining:Math.max(0,balance), cashOverspend:Math.max(0,-balance), pct, isOverspent: balance < 0,...markup,costFromAdvance,calculatedAdvanceBalance,documentaryPct,
+    directCosts, expenses: totalCosts, cashOutgoing, budgetReceived, budgetSpent, budgetRemaining, archivedBudget, invoiceTotal, unpaidInvoices, undatedCashRows, remainingFee,
+    balance, hasJournalBalance, cashRemaining, cashOverspend:Math.max(0,-balance), pct, isOverspent: balance < 0,...markup,companyMarkupRecordedPaid,costFromAdvance,calculatedAdvanceBalance,documentaryPct,
     advanceRemaining:calculatedAdvanceBalance===null?null:Math.max(0,calculatedAdvanceBalance),
     advanceShortfall:calculatedAdvanceBalance===null?null:Math.max(0,-calculatedAdvanceBalance),
     isCalculatedDeficit:calculatedAdvanceBalance!==null&&calculatedAdvanceBalance<0};
@@ -118,7 +131,7 @@ function constructionSummaryRows(fin,{includeDocumentTotals=true}={}){
       ['Сумма работ',fin.workTotal],
     ]:[]),
     ['Полученный гонорар',fin.companyMarkupRecordedPaid],
-    ['Остаток бюджета объекта',fin.cashRemaining],
+    [fin.archivedBudget?'Остаток при закрытии':'Остаток бюджета объекта',fin.budgetRemaining],
   ];
 }
 

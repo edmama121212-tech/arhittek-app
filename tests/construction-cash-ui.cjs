@@ -141,6 +141,25 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
   ];
  },[['Поступления в бюджет','Потрачено из бюджета','Сумма накладных','Сумма работ','Полученный гонорар','Остаток бюджета объекта','Остаток гонорара'],['Поступления в бюджет','Потрачено из бюджета','Полученный гонорар','Остаток бюджета объекта'],true,false,true,true,true,true,true,[40000,1750.25]]);
  await fresh();
+ await check('Completed objects retain their archived figures in the list and detail',()=>{
+  const project=state.projects[0],status=state.statuses.find(item=>item.name==='Завершён');
+  Object.assign(project,{status_id:status.id,completed_at:'2026-10-30',expenses:91500,balance:8500,fee_paid:12300});
+  state.financialJournal={active:true,activated_at:'2026-11-14',balances:{},workspace:{
+    construction_cash_by_project:{},construction_budget_activity:{},construction_fees_received:{},
+  }};
+  activeConstrStatusFilter=status.id;
+  renderConstruction();
+  openObjectView(project.id);
+  const rows=selector=>Array.from(document.querySelectorAll(selector),node=>node.textContent.replace(/\s+/g,' '));
+  const result=[
+    rows('#constructionList .obj-card .fee-row .fv'),
+    rows('#objSummary .fee-row .fl').includes('Остаток при закрытии'),
+    ARHITTEKCash.constructionSpending(project.id).available,
+  ];
+  activeConstrStatusFilter='all';
+  return result;
+ },[['100 000 ₽','91 500 ₽','12 300 ₽','8 500 ₽'],true,0]);
+ await fresh();
  await check('Invoice photos appear in the object gallery without duplicating shared URLs',()=>{
   state.invoices=[{id:'image-bill',project_id:'build-a',item_type:'Материал',description:'Фото накладной',amount:5000,invoice_date:'2026-10-10',photo_url:'https://example.invalid/invoice.jpg'}];state.photos=[{id:'same-image',project_id:'build-a',photo_url:'https://example.invalid/invoice.jpg'},{id:'site-image',project_id:'build-a',photo_url:'https://example.invalid/site.jpg'},{id:'foreign-image',project_id:'build-b',photo_url:'https://example.invalid/foreign.jpg'}];openObjectView('build-a');switchObjTab('photos');return[document.querySelectorAll('#objTabContent .photo-thumb').length,document.querySelectorAll('#objTabContent [data-photo-invoice="image-bill"]').length];
  },[2,1]);

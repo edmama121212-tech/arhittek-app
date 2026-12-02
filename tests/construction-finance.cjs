@@ -540,4 +540,26 @@ check('Construction summary separates invoices, work, confirmed payments and com
   ['Остаток бюджета объекта',20999.44],
  ]);assert.equal(JSON.stringify(app.state),before);
 });
+check('Completed pre-journal objects show saved figures while recent objects use the live journal',()=>{
+ const app=cardFixture({
+  statuses:[{id:'closed',name:'Завершён'}],
+  ledger:[operation('receipt','advance',100000)],
+  financialJournal:{active:true,workspace:{
+    start_date:'2026-11-14',construction_cash_by_project:{},construction_budget_activity:{},
+    construction_fees_received:{object:1000},construction_fee_agreements:{object:10000},
+  }},
+ });
+ const p=object({status_id:'closed',completed_at:'2026-09-10',advance:199999,expenses:83500.34,balance:16499.66,fee_paid:7500});
+ const archive=app.getConstructionFinancials(p);
+ assert.deepEqual(JSON.parse(JSON.stringify(app.constructionSummaryRows(archive,{includeDocumentTotals:false}))),[
+  ['Поступления в бюджет',100000],['Потрачено из бюджета',83500.34],['Полученный гонорар',8500],['Остаток при закрытии',16499.66],
+ ]);
+ assert.equal(archive.cashRemaining,0);
+ assert.equal(archive.remainingFee,1500);
+ assert.equal(app.getConstructionFinancials({...p,completed_at:'2026-11-15'}).budgetReceived,0);
+ app.state.financialJournal.workspace.construction_cash_by_project.object=800;
+ app.state.financialJournal.workspace.construction_budget_activity.object={received:1000,spent:200};
+ const current=app.getConstructionFinancials(p);
+ assert.deepEqual([current.budgetReceived,current.budgetSpent,current.budgetRemaining,current.companyMarkupRecordedPaid],[1000,200,800,1000]);
+});
 console.log(`Construction finance: ${checks}/${checks} checks passed.`);
