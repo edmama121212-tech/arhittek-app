@@ -39,7 +39,7 @@ const cases = [
   { task:'Возврат по договору прошлого месяца', rows:[entry('advance',12000,{entry_date:'2026-10-31'}),entry('client_refund',8000)], expected:[-8000,0,-8000] },
   { task:'Оклад и гонорар в день поступления', rows:[income(50000),entry('salary_payment',35000),entry('fee_payment',1550.98)], expected:[50000,36550.98,13449.02] },
   { task:'Строительные деньги и оплата студии', rows:[entry('construction_budget',100000,{project_id:'build-qa'}),entry('expense',8000,{project_id:'build-qa'}),income(2300)], expected:[2300,0,2300] },
-  { task:'Сверка сейфа и обычный расход', rows:[income(10000,{category:'Корректировка резерва (+)'}),expense(2000,{description:'[cash:adjustment] пересчёт'}),expense(503)], expected:[0,503,-503] },
+  { task:'Сверка баланса компании и обычный расход', rows:[income(10000,{category:'Корректировка резерва (+)'}),expense(2000,{description:'[cash:adjustment] пересчёт'}),expense(503)], expected:[0,503,-503] },
   { task:'Вывод собственника отдельно от хозяйственных расходов', rows:[entry('withdrawal',19000),expense(800,{category:'Вывод средств'}),income(1000)], expected:[1000,0,1000] },
   { task:'Перенос старых расходов и сегодняшняя оплата проекта',rows:[entry('project_expense',10000,{description:'Ранее внесённые расходы'}),entry('project_expense',1300.35)],expected:[0,1300.35,-1300.35] },
   { task:'Сверка кассы 14 ноября и полученный 6 ноября аванс за ландшафтный проект', start:'2026-11-14',
@@ -69,7 +69,7 @@ function seed({rows,start,mode='reconciled',active=true,day,construction,labels}
   window.__journal = {version:1,active,revision:2,balances,operations:[],fingerprint:'monthly-qa',
     workspace:{version:2,active,revision:2,as_of:day,opening_mode:mode,start_date:start,
       cash,reserve:cash,balances,company_expense_labels:labels||{},construction_month:construction||{revenue:0,expense:0,fee_lines:[]},items:[],forecast:Array(91).fill({}),wallets:[
-        {id:'safe',name:'Сейф',is_default:true,balance:cash,active:true}
+        {id:'primary-account',name:'Основной счёт',is_default:true,balance:cash,active:true}
       ]}};
 }
 

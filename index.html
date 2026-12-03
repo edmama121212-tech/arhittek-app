@@ -460,6 +460,11 @@
   .constr-sum-table th:first-child,.constr-sum-table td:first-child{font-family:'Inter',sans-serif;}
   .constr-sum-table .entity-name{display:block; width:max-content; max-width:none; overflow:visible; text-overflow:clip; white-space:nowrap;}
   .constr-sum-table th:first-child,.constr-sum-table td:first-child{min-width:max-content;}
+  .constr-budget-summary{table-layout:fixed;}
+  .constr-budget-summary th:first-child{width:44%;}
+  .constr-sum-table.constr-budget-summary th,.constr-sum-table.constr-budget-summary td{min-width:0; white-space:normal; overflow-wrap:anywhere;}
+  .constr-budget-summary th:nth-child(n+2),.constr-budget-summary td:nth-child(n+2){text-align:right;}
+  .constr-sum-table.constr-budget-summary .entity-name{width:auto; white-space:normal;}
 
   /* Object summary in detail view */
   .obj-summary-grid{display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-bottom:10px;}
@@ -4055,48 +4060,33 @@ function renderConstrSummary(){
     return;
   }
 
-  const rows = projects.map(p => {
-    const fin = getConstructionFinancials(p);
-    const st = findStatus(p.status_id);
-    return {p,fin,st};
-  });
+  const rows = projects.map(p => ({p,fin:getConstructionFinancials(p)}));
 
   const totFees = sumConstructionMoney(rows,row=>row.fin.companyMarkupRecordedPaid);
-  const totLeft = sumConstructionMoney(rows,row=>row.fin.cashRemaining);
-  const overspendNote = amount => amount > 0 ? '<div style="color:var(--red);font-size:11px">Перерасход '+fmtMoney(amount)+'</div>' : '';
+  const totLeft = sumConstructionMoney(rows,row=>row.fin.budgetRemaining);
 
-  const rowsHtml = rows.map(({p,fin,st}) => `
+  const rowsHtml = rows.map(({p,fin}) => `
     <tr data-key-activate tabindex="0" onclick="openObjectView('${p.id}')" style="cursor:pointer;" class="constr-sum-row">
       <td>
         <div class="entity-name" title="${escapeHtml(p.name)}" style="font-weight:600; font-size:13px; color:var(--text);">${escapeHtml(p.name)}</div>
-        ${st ? `<div style="font-size:10px; color:var(--text-dim); margin-top:2px;">${escapeHtml(st.name)}</div>` : ''}
       </td>
+      <td style="font-weight:700;">${fmtMoney(fin.budgetRemaining)}</td>
       <td style="color:var(--green);">${fmtMoney(fin.companyMarkupRecordedPaid)}</td>
-      <td style="color:var(--green);">${fmtMoney(fin.budgetReceived)}</td>
-      <td>
-        ${fmtMoney(fin.budgetSpent)}
-        ${fin.invoiceTotal>0?`<div class="note">Накладные ${fmtMoney(fin.invoiceTotal)}</div>`:''}
-        ${fin.workTotal>0?`<div class="note">Работы ${fmtMoney(fin.workTotal)}</div>`:''}
-      </td>
-      <td style="font-weight:700;">${fmtMoney(fin.cashRemaining)}${overspendNote(fin.cashOverspend)}</td>
     </tr>
   `).join('');
 
   el.innerHTML = `
-    <div style="overflow-x:auto; -webkit-overflow-scrolling:touch;">
-    <table class="constr-sum-table">
-      <thead><tr><th>Объект</th><th>Полученный гонорар компании</th><th>Поступления на объект</th><th>Потрачено из бюджета</th><th>Остаток бюджета объекта</th></tr></thead>
+    <table class="constr-sum-table constr-budget-summary">
+      <thead><tr><th scope="col">Объект</th><th scope="col">Остаток бюджета</th><th scope="col">Полученный гонорар</th></tr></thead>
       <tbody>${rowsHtml}</tbody>
       <tfoot>
         <tr>
           <td style="font-weight:700; color:var(--text);">Итого</td>
-          <td style="font-weight:700; color:var(--green);">${fmtMoney(totFees)}</td>
-          <td></td>
-          <td></td>
           <td style="font-weight:700;">${fmtMoney(totLeft)}</td>
+          <td style="font-weight:700; color:var(--green);">${fmtMoney(totFees)}</td>
         </tr>
       </tfoot>
-    </table></div>
+    </table>
   `;
 }
 

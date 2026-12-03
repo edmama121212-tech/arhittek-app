@@ -44,6 +44,7 @@ await db.exec(fs.readFileSync('supabase/migrations/20261202102036_construction_f
 await db.exec(fs.readFileSync('supabase/migrations/20261202110510_construction_budget_payments.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261202111300_invoice_payment_integrity.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261202111325_paid_construction_invoices.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261203121500_correct_construction_fee_receipt_dates.sql','utf8'));
 await role(1);
 let j=await snapshot();const activatePayload={reason:'Isolated verified cash',confirmed:true,fingerprint:j.fingerprint,cash:100000,amortization:0,projects:[]};
 const path=require('path'),{chromium,webkit}=require('playwright'),root=path.resolve(__dirname,'..');
@@ -140,14 +141,32 @@ try{
    ARHITTEKFinanceWorkspace.render();
  });
  eq((await homeCash.innerText()).replace(/[^0-9]/g,''),'315800');
- await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('balance'));
+ await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('accounts'));
+ const accountView=page.locator('#financeWorkspace');
+ eq(await accountView.locator('h1').textContent(),'Счета и сверка');
+ eq((await accountView.locator('.fw-row strong').innerText()).split(',')[0].replace(/[^0-9]/g,''),'315800');
+ eq(await accountView.getByRole('button',{name:'Сверить отдельный счёт'}).count(),0);
+ await accountView.getByRole('button',{name:'Изменить баланс компании',exact:true}).click();
  const countModal=page.locator('#financeWorkspaceModal');
  eq((await countModal.locator('.fw-row strong').innerText()).split(',')[0].replace(/[^0-9]/g,''),'315800');
  await countModal.locator('[name=target]').fill('315800');
+ eq(await countModal.locator('[data-fw-count-preview]').innerText(),'Пересчёт совпадает с учётом.');
  await countModal.locator('[name=reason]').fill('Сверка собственных денег');
  await countModal.getByRole('switch').check();
  await countModal.locator('[type=submit]').click();
  await countModal.getByText('Указанная сумма уже совпадает с остатком').waitFor();
+ await countModal.locator('[data-close]').click();
+ await page.evaluate(()=>{
+   const wallets=state.financialJournal.workspace.wallets;
+   wallets[0].balance-=10000;
+   wallets.push({id:'test-bank',name:'Банк',active:true,balance:10000});
+   ARHITTEKFinanceWorkspace.render();
+ });
+ eq((await accountView.locator('.fw-row strong').innerText()).split(',')[0].replace(/[^0-9]/g,''),'315800');
+ await accountView.getByText('Платёжные счета',{exact:true}).click();
+ eq(await accountView.locator('[data-fw-section="payment-accounts"] li').allTextContents(),['Основной счёт','Банк']);
+ await accountView.getByRole('button',{name:'Сверить отдельный счёт',exact:true}).click();
+ eq(await countModal.locator('select[name="wallet_id"] option').allTextContents(),['Основной счёт','Банк']);
  await countModal.locator('[data-close]').click();
  await page.locator('#nav-finance').click();
  for(const [cash,reserve] of [[400,-2400],[-50,-200],[400,100],[0,0]]){
@@ -758,7 +777,9 @@ try{
  const beforeInstallment=await remaining();
  await feeButton.click();
  await feeDialog.getByLabel('Как получен гонорар').selectOption('direct');
- await feeDialog.getByLabel('Куда поступили деньги').selectOption(walletId);
+ const feeAccount=feeDialog.getByLabel('Куда поступили деньги');
+ eq(await feeAccount.isVisible(),false);
+ eq(await feeAccount.inputValue(),walletId);
  eq(await feeAmount.getAttribute('max'),null);
  await feeAmount.fill('11.11');
  await feeDialog.getByLabel('Основание выплаты').fill('Отдельная оплата услуг');
@@ -825,6 +846,47 @@ try{
  await denied(savePaid,['23514']);
  eq((await db.query('select count(*)::int count from public.invoices where id=$1',[U(5122)])).rows[0].count,0);
  eq((await snapshot()).revision,withDocuments.revision);
+
+ // Older source corrections replaced a budget transfer with an independent fee
+ // receipt. Its reporting date is editable using the same history action.
+ const originalFee=U(5130),feeReceipt=U(5131),feeAmountFromCustomer=7.25;
+ const fromSite='project:'+buildId;
+ const legacyTransfer=await cmd('transfer',{from:fromSite,to:'reserve',amount:feeAmountFromCustomer,
+   date:receiptDay,reason:'Гонорар первоначально отнесён на бюджет объекта'},5130,withDocuments.revision);
+ eq(legacyTransfer.rows[0].j.revision,withDocuments.revision+1);
+ await db.exec('reset role');
+ await db.query("select arhittek_finance.post($1,'receipt','Отдельный гонорар по объекту',\n"+
+   "$2,jsonb_build_object('reserve',$2::numeric),$3::jsonb)",[feeReceipt,feeAmountFromCustomer,
+   {command:'correct_construction_fee_source',project_id:buildId,supersedes:originalFee,paid_date:receiptDay}]);
+ await db.query("select arhittek_finance.post($1,'reverse','Исправлен источник гонорара',0,\n"+
+   "jsonb_build_object('reserve',-$2::numeric,$3::text,$2::numeric),$4::jsonb,null,null,$5::uuid)",
+   [U(5132),feeAmountFromCustomer,fromSite,{command:'correct_construction_fee_source',replacement:feeReceipt},originalFee]);
+ await role(1);
+ const oldFeeDate=await snapshot();
+ eq(oldFeeDate.workspace.construction_cash_by_project,withDocuments.workspace.construction_cash_by_project);
+ eq(Math.round((oldFeeDate.workspace.company_cash-withDocuments.workspace.company_cash)*100),725);
+ eq(oldFeeDate.operations.find(o=>o.id===feeReceipt).date_details,{date:receiptDay,construction_fee_receipt:true});
+ await role(2);
+ await denied(()=>dateCommand(feeReceipt,receiptDay,earlier,5133,oldFeeDate.revision),['42501']);
+ await role(1);
+ await page.evaluate(async()=>{await loadAll();ARHITTEKFinanceWorkspace.openTools('history');});
+ const correctedFeeCard=workspace.locator('[data-fw-operation]').filter({has:page.getByRole('heading',{name:'Отдельный гонорар по объекту',exact:true})});
+ await correctedFeeCard.getByRole('button',{name:'Редактировать',exact:true}).click();
+ eq(await modal.getByLabel('Фактическая дата оплаты').inputValue(),receiptDay);
+ await modal.getByLabel('Фактическая дата оплаты').fill(earlier);
+ await modal.getByRole('button',{name:'Сохранить дату'}).evaluate(button=>{button.click();button.click();});
+ await modal.waitFor({state:'detached'});
+ const newFeeDate=await snapshot(),previousMonthKey=earlier.slice(0,7);
+ eq(newFeeDate.revision,oldFeeDate.revision+1);
+ eq(newFeeDate.operations.find(o=>o.id===feeReceipt).date_details,{date:earlier,construction_fee_receipt:true});
+ eq(Math.round((oldFeeDate.workspace.construction_month.revenue-newFeeDate.workspace.construction_month.revenue)*100),725);
+ eq(Math.round((newFeeDate.workspace.construction_history[previousMonthKey].revenue-oldFeeDate.workspace.construction_history[previousMonthKey].revenue)*100),725);
+ eq(newFeeDate.workspace.construction_fees_received,oldFeeDate.workspace.construction_fees_received);
+ eq(newFeeDate.workspace.construction_cash_by_project,oldFeeDate.workspace.construction_cash_by_project);
+ eq(newFeeDate.workspace.company_cash,oldFeeDate.workspace.company_cash);
+ eq(newFeeDate.workspace.wallets,oldFeeDate.workspace.wallets);
+ await denied(()=>dateCommand(feeReceipt,receiptDay,earlier,5134,newFeeDate.revision),['40001']);
+
  await page.evaluate(async()=>{await loadAll();document.getElementById('nav-finance').click();});
 
  // The December dashboard keeps November and earlier periods collapsed until opened.

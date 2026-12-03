@@ -48,7 +48,7 @@ function fixture({current,archive,balance}) {
   window.__journal={version:1,revision:9,active:true,balances,operations:current,fingerprint:'qa-history',
     workspace:{version:2,revision:9,active:true,as_of:'2026-11-19',opening_mode:'reconciled',cash:balance,reserve:balance,balances,
       forecast:Array(91).fill({conservative:balance,expected:balance}),rules:[],warnings:[],items:[],
-      wallets:[{id:'fixture-safe',name:'Сейф',kind:'unallocated',is_default:true,balance,active:true}]}};
+      wallets:[{id:'fixture-account',name:'Основной счёт',kind:'unallocated',is_default:true,balance,active:true}]}};
   window.__historyReads=[];
   const provider=window.supabase.createClient;
   window.supabase.createClient=(...args)=>{

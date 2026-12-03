@@ -253,6 +253,18 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
    const sample=await page.evaluate(()=>({width:innerWidth,view:document.querySelector('.view.active')?.id,pageFits:document.documentElement.scrollWidth<=innerWidth+1,outside:[...document.querySelectorAll('.view.active button,.view.active input,.view.active select')].filter(e=>e.getClientRects().length).map(e=>({id:e.id,text:e.textContent.trim().slice(0,35),rect:e.getBoundingClientRect()})).filter(e=>e.rect.left< -1||e.rect.right>innerWidth+1).map(e=>({id:e.id,text:e.text}))}));
    layouts.push(sample);
    results.push({name:`Mobile ${view} page fits at ${width}px`,pass:sample.pageFits});
+   if(view==='overview')await check(`Construction summary shows both amounts at ${width}px`,()=>{
+    const block=document.getElementById('constrSummaryBlock');
+    const table=block.querySelector('table');
+    const headings=[...table.querySelectorAll('thead th')].map(cell=>cell.textContent);
+    const bounds=block.getBoundingClientRect();
+    const cells=[...table.querySelectorAll('th,td')];
+    const fits=cells.every(cell=>{
+     const rect=cell.getBoundingClientRect();
+     return rect.left>=bounds.left&&rect.right<=bounds.right&&cell.scrollWidth<=cell.clientWidth+1;
+    });
+    return [headings,table.tBodies[0].rows[0].cells.length,table.tFoot.rows[0].cells.length,fits];
+   },[['Объект','Остаток бюджета','Полученный гонорар'],3,3,true]);
   }
   await page.evaluate(()=>{document.querySelector('.nav-btn[data-view="view-more"]').click();openKpView();});
   const kp=await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1);results.push({name:`Mobile proposal page fits at ${width}px`,pass:kp});

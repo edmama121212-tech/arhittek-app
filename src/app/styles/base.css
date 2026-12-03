@@ -421,6 +421,11 @@
   .constr-sum-table th:first-child,.constr-sum-table td:first-child{font-family:'Inter',sans-serif;}
   .constr-sum-table .entity-name{display:block; width:max-content; max-width:none; overflow:visible; text-overflow:clip; white-space:nowrap;}
   .constr-sum-table th:first-child,.constr-sum-table td:first-child{min-width:max-content;}
+  .constr-budget-summary{table-layout:fixed;}
+  .constr-budget-summary th:first-child{width:44%;}
+  .constr-sum-table.constr-budget-summary th,.constr-sum-table.constr-budget-summary td{min-width:0; white-space:normal; overflow-wrap:anywhere;}
+  .constr-budget-summary th:nth-child(n+2),.constr-budget-summary td:nth-child(n+2){text-align:right;}
+  .constr-sum-table.constr-budget-summary .entity-name{width:auto; white-space:normal;}
 
   /* Object summary in detail view */
   .obj-summary-grid{display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-bottom:10px;}

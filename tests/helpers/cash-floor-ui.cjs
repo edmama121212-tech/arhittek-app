@@ -17,16 +17,16 @@ module.exports = async function cashFloor({page,fw,db,command,snap,day,wallet,uu
   await page.evaluate(()=>loadAll());
   assert.equal((await snap()).workspace.reserve,200);
   const ids={held,ordinary,incoming};
-  const walletNames={safe:wallet,second:secondary};
+  const walletNames={primary:wallet,second:secondary};
   const scenarios=[
     {task:'Оплата счёта на 1 ₽ сверх свободных денег',plan:'ordinary',amount:201,error:/Недостаточно свободных денег/,numbers:[200,201],keep:true},
     {task:'После отказа внести частичную сумму',plan:'ordinary',amount:50.01,retry:true},
     {task:'Остановить переплату в одну копейку',plan:'ordinary',amount:150,error:/Недостаточно свободных денег/,numbers:[149.99,150],keep:true},
     {task:'Подтвердить ровно оставшиеся свободные деньги',plan:'ordinary',amount:149.99,retry:true},
-    {task:'Остановить обычный расход при 49 800 ₽ в сейфе и нуле свободных денег',plan:'ordinary',amount:1,error:/Недостаточно свободных денег/,numbers:[0,1]},
+    {task:'Остановить обычный расход при 49 800 ₽ на основном счёте и нуле свободных денег',plan:'ordinary',amount:1,error:/Недостаточно свободных денег/,numbers:[0,1]},
     {task:'Погасить часть ранее обеспеченного обязательства при нулевом резерве',plan:'held',amount:120},
     {task:'Не выплачивать обеспеченный гонорар из пустой кассы',plan:'held',amount:20,where:'second',error:/Недостаточно денег в месте хранения/,numbers:[0,20],keep:true},
-    {task:'Повторить выплату из сейфа вместо пустой кассы',plan:'held',amount:20,retry:true},
+    {task:'Повторить выплату с основного счёта вместо пустой кассы',plan:'held',amount:20,retry:true},
     {task:'Отменить подготовленную подтверждённую выплату',plan:'held',amount:100,cancel:true},
     {task:'Принять деньги во вторую кассу при исчерпанном свободном остатке',plan:'incoming',amount:200,where:'second'},
     {task:'Закрыть отложенный счёт после поступления в другую кассу',plan:'ordinary',amount:1,where:'second'},
@@ -47,7 +47,7 @@ module.exports = async function cashFloor({page,fw,db,command,snap,day,wallet,uu
   const walletAmount=(journal,id)=>cents(journal.workspace.wallets.find(w=>w.id===id).balance);
   await goCalendar();
   for(const [i,c] of scenarios.entries()){
-    const id=ids[c.plan], selected=walletNames[c.where||'safe'];
+    const id=ids[c.plan], selected=walletNames[c.where||'primary'];
     if(!c.retry){
       await page.setViewportSize({width:i%2?1280:390,height:844});
       await open(id);
@@ -114,10 +114,10 @@ module.exports = async function cashFloor({page,fw,db,command,snap,day,wallet,uu
       await fw.getByRole('button',{name:'Финансы',exact:true}).click();
       assert.equal(cents(await readMetric('balance')),cents(after.workspace.cash));await goCalendar();
     }
-    const when='До действия: в сейфе '+walletAmount(before,wallet)/100+' ₽; свободно '+before.workspace.reserve+' ₽; остаток плана '+availableAmount(before,id)/100+' ₽.';
-    const steps=when+' '+(c.retry?'В оставшейся открытой форме':('Финансы → Ещё → Платёжный календарь → '+item.label+' → оплата'))+' → '+c.amount+' ₽ → '+(c.where==='second'?'Отдельная касса':'Сейф')+' → '+(c.cancel?'Закрыть':'Подтвердить');
-    const totals=' Сейф '+walletAmount(after,wallet)/100+' ₽, отдельная касса '+walletAmount(after,secondary)/100+' ₽, свободно '+after.workspace.reserve+' ₽.';
-    csv.push(['FW-CALENDAR-PAY','FLOOR-'+String(i+1).padStart(2,'0'),build+'/'+migrationHash,c.task,steps,note+totals,elapsed,'Ширина '+uiSize.width+' CSS px; диалог в границах'+(c.error?', сообщение видно без горизонтальной прокрутки':', после закрытия виден календарь'),c.error?'Сумму и кошелёк можно исправить без повторного открытия диалога':c.cancel?'Закрытие одной кнопкой, календарь доступен':'Календарь сразу обновил остаток плана; на Главной сверена сумма сейфа',new Date().toISOString().slice(0,10)+' UTC, Chromium '+browser.version()+', PGlite, владелец, синтетические записи','Пройдено']);
+    const when='До действия: на основном счёте '+walletAmount(before,wallet)/100+' ₽; свободно '+before.workspace.reserve+' ₽; остаток плана '+availableAmount(before,id)/100+' ₽.';
+    const steps=when+' '+(c.retry?'В оставшейся открытой форме':('Финансы → Ещё → Платёжный календарь → '+item.label+' → оплата'))+' → '+c.amount+' ₽ → '+(c.where==='second'?'Отдельная касса':'Основной счёт')+' → '+(c.cancel?'Закрыть':'Подтвердить');
+    const totals=' Основной счёт '+walletAmount(after,wallet)/100+' ₽, отдельная касса '+walletAmount(after,secondary)/100+' ₽, свободно '+after.workspace.reserve+' ₽.';
+    csv.push(['FW-CALENDAR-PAY','FLOOR-'+String(i+1).padStart(2,'0'),build+'/'+migrationHash,c.task,steps,note+totals,elapsed,'Ширина '+uiSize.width+' CSS px; диалог в границах'+(c.error?', сообщение видно без горизонтальной прокрутки':', после закрытия виден календарь'),c.error?'Сумму и кошелёк можно исправить без повторного открытия диалога':c.cancel?'Закрытие одной кнопкой, календарь доступен':'Календарь сразу обновил остаток плана; на Главной сверена баланс компании',new Date().toISOString().slice(0,10)+' UTC, Chromium '+browser.version()+', PGlite, владелец, синтетические записи','Пройдено']);
     console.log(csv.at(-1)[1],c.task,elapsed);
   }
   assert.deepEqual(errors,[]);

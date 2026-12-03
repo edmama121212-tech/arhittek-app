@@ -46,7 +46,7 @@ const twoFrames = page => page.evaluate(() => new Promise(resolve => requestAnim
     const initial = await snap(), day = initial.workspace.as_of;
     const month = day.slice(0,7) + '-01', nextMonth = shift(month,0,1);
     const wallet = initial.workspace.wallets.find(w => w.is_default).id;
-    await command('record',{label:'Тестовый сейф',direction:'income',amount:50000,date:day,wallet_id:wallet,funding:'reserve',certainty:'confirmed',reason:'Начальные тестовые деньги'},uuid(2));
+    await command('record',{label:'Начальный остаток на стенде',direction:'income',amount:50000,date:day,wallet_id:wallet,funding:'reserve',certainty:'confirmed',reason:'Начальные тестовые деньги'},uuid(2));
     const cases = [
       ['Погасить просрочку переносом', 'Аренда мастерской', 'expense', shift(day,-2), shift(day,2)],
       ['Назначить первый срок', 'Печать образцов', 'expense', null, day],
@@ -190,7 +190,7 @@ const twoFrames = page => page.evaluate(() => new Promise(resolve => requestAnim
       const ux = 'В форме видны выбранная запись и остаток. После закрытия фокус на её кнопке.'+(i===9?' Причина запрошена, введённая дата сохранена.':'');
       csv.push(['FW-CALENDAR-RESCHEDULE',build,new Date().toISOString().slice(0,10),
         'Chromium '+browser.version()+' · 390×844 · PGlite в памяти',task,'До: '+(from||'без срока')+', сумма '+original.remaining,steps,
-        'Срок '+(finalDate||'без срока')+'; остаток '+updated.remaining+'; соседние обязательства без изменений; ожидаем за месяц '+expected+' → '+homeAmount+'; сейф '+cash+' ₽',
+        'Срок '+(finalDate||'без срока')+'; остаток '+updated.remaining+'; соседние обязательства без изменений; ожидаем за месяц '+expected+' → '+homeAmount+'; остаток счёта '+cash+' ₽',
         openMs,saveMs,'Форма и карточка без горизонтального переполнения; проверены дата и пометка просрочки.',ux,'Прошло']);
       console.log(i+1,task,openMs,saveMs);
     }

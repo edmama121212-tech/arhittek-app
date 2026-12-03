@@ -27,7 +27,7 @@ module.exports = async function run({page,fw,db,command,snap,day,wallet,uuid,shi
     await loadAll();
   });
   const modes=[
-    ['cash','Оплата компании через сейф',2225],
+    ['cash','Оплата с основного счёта',2225],
     ['cents','Расчёт с точностью до копейки',119.98],
     ['project','Оплата по выбранному проекту',455],
     ['wallet','Оплата через другое место хранения',323],
@@ -121,7 +121,7 @@ module.exports = async function run({page,fw,db,command,snap,day,wallet,uuid,shi
       assert.equal(cents(await readMetric('expense')),cents(expenses));
       assert.equal(cents(await readMetric('revenue')),cents(revenue)+delta);
       assert.equal(rows.length,saved?1:0);
-      let outcome='Сейф '+cash+' → '+await readMetric('balance')+' ₽. Расходы месяца '+expenses+' → '+await readMetric('expense')+' ₽. Ожидаемые поступления '+expected+' ₽.';
+      let outcome='Баланс компании '+cash+' → '+await readMetric('balance')+' ₽. Расходы месяца '+expenses+' → '+await readMetric('expense')+' ₽. Ожидаемые поступления '+expected+' ₽.';
       if(saved){
         assert.equal(cents(rows[0].amount),cents(amount));
         if(mode==='wallet'){
@@ -146,10 +146,10 @@ module.exports = async function run({page,fw,db,command,snap,day,wallet,uuid,shi
         outcome+=' Записи и ревизия журнала сохранены без изменений.';
       }
       const step={
-        cash:'Оставить сейф и сегодняшнюю дату. Подтвердить.',
+        cash:'Выбрать основной счёт и сегодняшнюю дату. Подтвердить.',
         cents:'Ввести сумму с копейками. Подтвердить и найти запись в истории.',
         project:'Выбрать «Тестовый павильон» и подтвердить. Сверить журнал проекта.',
-        wallet:'Выбрать «Банк стенда», подтвердить и сравнить с сейфом.',
+        wallet:'Выбрать «Банк стенда», подтвердить и сверить баланс компании.',
         memo:'Раскрыть реквизиты, указать «Договор 107, платёж 4», подтвердить и открыть историю.',
         cancel:'Нажать «Закрыть» после заполнения.',
         zero:'Ввести ноль и подтвердить. Проверить ошибку суммы. Выйти клавишей Escape.',

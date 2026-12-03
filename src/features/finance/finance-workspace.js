@@ -22,10 +22,6 @@ function availableRows(value){
  return row('Свободно для расходов',Math.max(0,number(value)))+
   (value<0?row('Не покрыто деньгами',-value):'');
 }
-function storageRows(label,value){
- return row(label,Math.max(0,number(value)))+
-  (value<0?row('Недостача по учёту',-value):'');
-}
 function accountName(key){if(key==='reserve')return 'Свободный резерв';if(key==='amortization')return 'Амортизация';if(key.startsWith('obligation:'))return 'Начисленный долг · '+(snapshot()?.items?.find(x=>x.funding===key)?.label||'обязательство');const [kind,p,e]=key.split(':');const project=(state.financialProjects||state.projects||[]).find(x=>x.id===p)?.name||p;return (kind==='project'?'Деньги проекта':kind==='team'?'Гонорар '+((state.employees||[]).find(x=>x.id===e)?.name||''):'Расходы')+' · '+project;}
 function accepted(j,actor){
  if(!owner()||actor.token!==session?.token||actor.id!==session?.employeeId||!validWorkspace(j)) return false;
@@ -133,16 +129,13 @@ function managementSummary(s,workspace){
  return {...actuals,forecast:forecast/100,details};
 }
 // The system wallet is identified by the server flag, including snapshots made before the rename.
-function walletName(wallet){return wallet.is_default===true?'Сейф':wallet.name;}
+function walletName(wallet){return wallet.is_default===true?'Основной счёт':wallet.name;}
 function walletOptionsFor(workspace){
  return workspace.wallets.filter(w=>w.active).sort((a,b)=>Number(b.is_default===true)-Number(a.is_default===true))
-  .map(w=>[w.id,walletName(w)+' · '+money(Math.max(0,w.balance))+(w.balance<0?' · недостача по учёту '+money(-w.balance):'')]);
+  .map(w=>[w.id,walletName(w)]);
 }
 function walletField(label,options){
- if(options.length===1){
-  const [id,description]=options[0];
-  return '<div class="fw-wallet-fixed"><span>'+esc(label)+'</span><strong>'+esc(description)+'</strong><input name="wallet_id" type="hidden" value="'+esc(id)+'"></div>';
- }
+ if(options.length===1)return '<input name="wallet_id" type="hidden" value="'+esc(options[0][0])+'">';
  return select(label,'wallet_id',options);
 }
 const payrollMonthLabel=new Intl.DateTimeFormat('ru-RU',{month:'long',year:'numeric',timeZone:'UTC'});
@@ -174,6 +167,9 @@ function historyPayment(operation,operations){
   if(row?.[field]&&!row.received_before_start&&(kind==='salary_paid_before_check'||number(row.amount)===Math.abs(number(operation.cash_delta)))){
    return {date:String(row[field]).slice(0,10),amount:row.amount};
   }
+ }
+ if(kind==='receipt'&&operation.date_details?.construction_fee_receipt===true&&operation.date_details.date&&number(operation.cash_delta)>0){
+  return {date:operation.date_details.date,amount:operation.cash_delta};
  }
  if(kind==='transfer'){
   const received=number(operation.changes?.reserve);
@@ -330,11 +326,9 @@ function render(){
  view.classList.add('finance-unified');let root=$('financeWorkspace');if(!root){root=document.createElement('section');root.id='financeWorkspace';view.appendChild(root);}
  const retainHeadingFocus=root.querySelector('h1')===document.activeElement;
  if(tab==='overview'||!enabled()){financeHome(root,retainHeadingFocus);return;}
- const s=snapshot(),j=state.financialJournal,balances=s.balances||{},locked=!ready()||busy,zero=s.opening_mode==='zero';
+ const s=snapshot(),j=state.financialJournal,locked=!ready()||busy,zero=s.opening_mode==='zero';
  if(!validWorkspace(j)){root.financeMarkup=null;root.innerHTML='<article class="fw-card">Не удалось загрузить все финансовые данные. '+btn('Обновить','refresh')+'</article>';bind(root,retainHeadingFocus);return;}
- const safe=s.wallets.find(w=>w.is_default===true);
- const storageTitle=safe?'Сейф':'Места хранения';
- const names = {more:'Операции и планы', calendar:'Платёжный календарь', history:'История операций', accounts:storageTitle, settings:'Регулярные платежи', forecast:'Прогноз по проектам', archive:'Архив операций'};
+ const names = {more:'Операции и планы', calendar:'Платёжный календарь', history:'История операций', accounts:'Счета и сверка', settings:'Регулярные платежи', forecast:'Прогноз по проектам', archive:'Архив операций'};
  const navigate = (key,label) => '<button type="button" class="fw-route" data-fw-tab="'+key+'">'+label+'</button>';
  const group = (title,actions) => '<section class="fw-group"><h2>'+title+'</h2><div>'+actions+'</div></section>';
  const recordActions=group('Поступления',btn('Записать поступление','record-income','',locked||!s.active));
@@ -356,7 +350,7 @@ function render(){
     recordActions+
     group('Найти операцию',navigate('history','История операций')+(zero?navigate('archive','Архив до начала учёта'):''))+
     group('Запланировать',navigate('calendar','Платёжный календарь')+navigate('forecast','Прогноз по проектам'))+
-    group('Настроить',navigate('accounts',storageTitle)+navigate('settings','Регулярные платежи'))+'</div>';
+    group('Настроить',navigate('accounts',names.accounts)+navigate('settings','Регулярные платежи'))+'</div>';
    html+='<details class="fw-card fw-report" data-fw-section="month-report"><summary>Отчёт за месяц</summary><div class="fw-grid">'+kpi('Выручка',m.revenue,'Оплаты клиентов и другие доходы компании за '+period+' за вычетом возвратов.')+kpi('Расход',m.expense,'Фактические оплаты компании и проектного отдела за тот же период.')+kpi('Чистый доход',m.net,'Выручка минус расход за период.')+'</div></details>';
   }else{
    const m=managementSummary(state,s);
@@ -370,17 +364,14 @@ function render(){
   if(s.unmatched?.length)html+='<details class="fw-card" data-fw-section="unmatched"><summary>Оплаты, внесённые вне календаря</summary><p>Выберите оплату и укажите, какой платёж она погашает.</p>'+(s.unmatched||[]).map(o=>'<div class="fw-row"><span>'+esc(o.reason)+' · '+money(o.remaining)+'</span>'+btn('Связать с планом','link',o.id,locked)+'</div>').join('')+'</details>';
   if(s.unscheduled_projects?.length)html+='<article class="fw-card"><h2>Поступления без графика</h2><p>Укажите согласованную с клиентом дату оплаты.</p>'+(s.unscheduled_projects||[]).map(p=>'<div class="fw-row"><span>'+esc(p.name)+' · '+money(p.remaining)+'</span>'+btn('Указать график','project-plan',p.id,locked)+'</div>').join('')+'</article>';
  }else if(tab==='accounts'){
-  const wallets=s.wallets||[],activeWallets=wallets.filter(w=>w.active);
-  const singleSafe=safe&&activeWallets.length===1&&activeWallets[0].id===safe.id;
-  if(safe)html+='<article class="fw-card">'+storageRows('Деньги в сейфе',safe.balance)+btn(singleSafe?'Сверить сейф':'Сверить остаток','wallet-reconcile','',locked)+'</article>';
-  for(const wallet of wallets.filter(w=>w!==safe)){
-   html+='<article class="fw-card"><h2>'+esc(wallet.name)+'</h2>'+(s.active?storageRows('Остаток',wallet.balance):'<p>Начальный остаток ещё не подтверждён.</p>')+'</article>';
-  }
-  if(wallets.length>1)html+='<article class="fw-card">'+storageRows('Всего денег компании',s.cash)+'</article>';
-  if(s.active)html+='<article class="fw-card">'+availableRows(s.reserve)+'</article>';
-  html+='<details class="fw-card" data-fw-section="storage-settings"><summary>Другие места хранения</summary><div class="fw-actions">'+btn('Добавить место хранения','wallet','',locked)+
-   (activeWallets.length>1?btn('Перевести деньги','wallet-transfer','',locked||!s.active):'')+
-   (!safe?btn('Сверить остаток','wallet-reconcile','',locked):'')+'</div></details>';
+  const accounts=walletOptionsFor(s);
+  const balance=companyCash(s);
+  html+='<article class="fw-card">'+(balance===null?'<p>Баланс компании пока недоступен.</p>':row('Баланс компании',balance))+
+   '<div class="fw-actions">'+btn('Изменить баланс компании','company-balance','',locked||!s.active||balance===null)+'</div></article>';
+  html+='<details class="fw-card" data-fw-section="payment-accounts"><summary>Платёжные счета</summary>'+
+   (accounts.length>1?'<ul>'+accounts.map(([,name])=>'<li>'+esc(name)+'</li>').join('')+'</ul>':'')+
+   '<div class="fw-actions">'+btn('Добавить счёт','wallet','',locked)+
+   (accounts.length>1?btn('Перевести между счетами','wallet-transfer','',locked||!s.active)+btn('Сверить отдельный счёт','wallet-reconcile','',locked||!s.active):'')+'</div></details>';
   html+=journalBtn('Распределить деньги','transfer');
   html+='<details class="fw-card" data-fw-section="project-closing"><summary>Подтвердить финансовое закрытие проектов</summary>'+(state.projects||[]).filter(p=>/заверш/i.test(findStatus(p.status_id)?.name||'')&&!ARHITTEKCash.constructionProject(state,p)).map(p=>'<div class="fw-row"><span>'+esc(p.name)+'</span>'+journalBtn('Проверить закрытие','close',p.id)+'</div>').join('')+'</details>';
  }else if(tab==='settings'){
@@ -623,6 +614,24 @@ function form(title,html,build,options={}){
  const actor=session.token;modal.querySelector('[data-close]').onclick=()=>{if(!busy)close();};
  modal.querySelector('form').onsubmit=async e=>{e.preventDefault();if(busy||actor!==session?.token||!owner())return;const f=Object.fromEntries(new FormData(e.target));try{const limitError=modal.updateReceiptLimit?.();if(limitError)throw new Error(limitError);if(options.reasonFromLabel&&!f.reason?.trim())f.reason=f.label.trim();if(f.reason.trim().length<3)throw new Error(reasonError);const command=build(f);await send(command.command,command.payload);if(actor===session?.token)close();}catch(error){if(actor===session?.token&&modal)modal.querySelector('[role="alert"]').textContent=error.message;}};
 }
+function showReconciliationDifference(balance){
+ const fields=modal.querySelector('form').elements;
+ const preview=document.createElement('p');
+ preview.dataset.fwCountPreview='';
+ preview.setAttribute('aria-live','polite');
+ fields.target.closest('label').after(preview);
+ const update=()=>{
+  const current=balance(fields.wallet_id?.value);
+  const counted=fields.target.valueAsNumber;
+  preview.hidden=!Number.isFinite(current)||!Number.isFinite(counted)||!fields.target.validity.valid;
+  if(preview.hidden){preview.textContent='';return;}
+  const difference=Math.round(counted*100)-Math.round(current*100);
+  preview.textContent=difference<0?'По пересчёту меньше на '+money(-difference/100):difference>0?'По пересчёту больше на '+money(difference/100):'Пересчёт совпадает с учётом.';
+ };
+ fields.target.addEventListener('input',update);
+ fields.wallet_id?.addEventListener('change',update);
+ update();
+}
 async function send(command,payload,restore=null){
  if(busy||!ready())throw new Error('Дождитесь обновления финансов');const old=pending();if(old&&!restore)throw new Error('Сначала повторите подтверждение предыдущей отправки');
  const request=restore||{command,payload,operation:crypto.randomUUID(),revision:state.financialJournal.revision};sessionStorage.setItem(pendingKey(),JSON.stringify(request));busy=true;const actor={token:session.token,id:session.employeeId},key=pendingKey();
@@ -735,37 +744,21 @@ async function act(action,id){
   const ownCash=companyCash(s);
   if(!wallets.length||ownCash===null)throw new Error('Обновите данные для сверки остатка компании');
   form('Изменить остаток компании',row('Текущий остаток компании',ownCash)+input('Сколько денег у компании сейчас, ₽','target','','number').replace('min="0.01"','required min="0"')+
-   '<p>Сложите наличные и деньги на счетах компании. Средства заказчиков на ремонт в эту сумму не входят.</p>'+
+   '<p>Сложите наличные и деньги на счетах компании. Деньги заказчиков на ремонт учитываются в бюджетах объектов.</p>'+
    '<label class="fw-count-confirmation"><input name="confirmed" type="checkbox" role="switch" required> Сумму проверил</label>',f=>{
     if(snapshot().revision!==s.revision)throw new Error('Данные изменились. Откройте сверку заново.');
     const difference=Math.round(Number(f.target)*100)-Math.round(ownCash*100);
     const wallet=wallets.find(w=>Math.round(w.balance*100)+difference>=0);
     if(!difference)throw new Error('Указанная сумма уже совпадает с остатком');
-    if(!wallet)throw new Error('Корректировка затрагивает несколько счетов. Откройте настройки учёта, затем «Операции и планы» и выберите место хранения.');
+    if(!wallet)throw new Error('Корректировка затрагивает несколько счетов. Откройте раздел «Счета и сверка» и выберите «Сверить отдельный счёт».');
     const target=(Math.round(wallet.balance*100)+difference)/100;
     return {command:'wallet_reconcile',payload:{wallet_id:wallet.id,target,reason:f.reason,confirmed:f.confirmed==='on'}};
    });
+  showReconciliationDifference(()=>ownCash);
  }else if(action==='wallet-reconcile'||action==='reserve-adjust'){
-  const title=action==='reserve-adjust'?'Корректировать свободный резерв':walletOptions.length===1&&s.wallets.some(w=>w.active&&w.is_default)?'Сверка сейфа':'Сверка остатка';
+  const title=action==='reserve-adjust'?'Корректировать свободный резерв':'Сверка отдельного счёта';
   form(title,walletField('Где пересчитали деньги',walletOptions)+input(action==='reserve-adjust'?'Новый свободный резерв':'Сколько денег при пересчёте','target',action==='reserve-adjust'&&s.reserve>=0?s.reserve:'','number').replace('min="0.01"',action==='reserve-adjust'?'min="0" required':'min="0"')+'<p>Разница будет отдельной записью с причиной. Деньги проектов и обязательства сохраняются. Перед подтверждением сверьте введённую сумму с фактическим остатком.</p><label class="fw-count-confirmation"><input name="confirmed" type="checkbox" role="switch" required> Фактическую сумму проверил</label>',f=>{if(f.target==='')throw new Error('Введите фактическую сумму');return {command:action==='reserve-adjust'?'reserve_adjust':'wallet_reconcile',payload:{...f,target:number(f.target),confirmed:f.confirmed==='on'}};});
-  if(action==='wallet-reconcile'){
-   const fields=modal.querySelector('form').elements;
-   const preview=document.createElement('p');
-   preview.dataset.fwCountPreview='';
-   preview.setAttribute('aria-live','polite');
-   fields.target.closest('label').after(preview);
-   const updatePreview=()=>{
-    const wallet=s.wallets.find(w=>w.id===fields.wallet_id.value);
-    const counted=fields.target.valueAsNumber;
-    preview.hidden=!wallet||!Number.isFinite(counted)||!fields.target.validity.valid;
-    if(preview.hidden){preview.textContent='';return;}
-    const difference=Math.round(counted*100)-Math.round(wallet.balance*100);
-    preview.textContent=difference<0?'По пересчёту меньше на '+money(-difference/100):difference>0?'По пересчёту больше на '+money(difference/100):'Пересчёт совпадает с учётом.';
-   };
-   fields.target.addEventListener('input',updatePreview);
-   fields.wallet_id.addEventListener('change',updatePreview);
-   updatePreview();
-  }
+  if(action==='wallet-reconcile')showReconciliationDifference(id=>s.wallets.find(w=>w.id===id)?.balance);
  }else if(action==='pay'){
   const item=s.items.find(x=>x.key===id);if(!item)throw new Error('Обязательство уже изменено');
   const siteFunds=sitePlanPayment(item);
@@ -792,8 +785,8 @@ async function act(action,id){
   const details='<p><strong>'+esc(item.label)+'</strong> · '+money(item.remaining)+'</p><p>Текущий срок: '+esc(currentDate)+'</p>';
   form('Перенести срок',details+input('Новая дата','due_date',item.due_date||'','date'),f=>({command:'reschedule',payload:{...f,key:id}}));
  }else if(action==='cancel')form('Отменить неоплаченный остаток плана','<p>Фактические оплаты и история сохранятся.</p>',f=>({command:'cancel',payload:{...f,id}}));
- else if(action==='wallet')form('Добавить место хранения',input('Название','name')+select('Тип','kind',[['cash','Наличные'],['bank','Банковский счёт']]),f=>({command:'wallet',payload:f}));
- else if(action==='wallet-transfer')form('Перевести деньги',select('Откуда','from',walletOptions)+select('Куда','to',walletOptions,walletOptions[1]?.[0])+input('Сумма','amount','','number')+'<p>Движение между своими счетами не создаёт доход и не уменьшает резерв.</p>',f=>({command:'wallet_transfer',payload:{...f,amount:number(f.amount)}}));
+ else if(action==='wallet')form('Добавить счёт',input('Название','name')+select('Тип','kind',[['cash','Наличные'],['bank','Банковский счёт']]),f=>({command:'wallet',payload:f}));
+ else if(action==='wallet-transfer')form('Перевести между счетами',select('Откуда','from',walletOptions)+select('Куда','to',walletOptions,walletOptions[1]?.[0])+input('Сумма','amount','','number')+'<p>Перевод меняет только остатки выбранных счетов.</p>',f=>({command:'wallet_transfer',payload:{...f,amount:number(f.amount)}}));
  else if(['rule','replace-rule','salary-rule'].includes(action)){
   const old=s.rules.find(x=>x.id===id),employee=action==='salary-rule'?(state.employees||[]).find(e=>e.id===id):null;
   if(employee&&s.rules.some(r=>r.employee_id===employee.id&&!r.end_month))throw new Error('Оклад уже есть в регулярных обязательствах. Измените его с нового месяца.');
@@ -837,17 +830,18 @@ function attachWallet(overlay){
  }
  const options=walletOptionsFor(snapshot());
  picker.innerHTML=walletField('Место оплаты',options);
+ picker.hidden=options.length===1;
  const control=picker.querySelector('[name="wallet_id"]');
  control.classList.add('fw-wallet-select');
  if(previous&&options.some(([id])=>id===previous))control.value=previous;
  control.onchange=()=>overlay.dataset.financeWallet=control.value;
 }
 function observeMoneyForm(overlay){if(!moneyForms.has(overlay.id))return;new MutationObserver(()=>attachWallet(overlay)).observe(overlay,{attributes:true,attributeFilter:['class'],childList:true});attachWallet(overlay);}
-function selectedWallet(){if(!enabled()||!snapshot().active)return null;return [...document.querySelectorAll('.sheet-overlay.active .fw-wallet-select')].find(el=>el.closest('.fw-wallet-picker')?.getClientRects().length)?.value||null;}
+function selectedWallet(){if(!enabled()||!snapshot().active)return null;return [...document.querySelectorAll('.sheet-overlay.active .fw-wallet-select')].find(el=>el.closest('.sheet')?.getClientRects().length)?.value||null;}
 for(const id of moneyForms){if($(id))observeMoneyForm($(id));}
 new MutationObserver(records=>{for(const r of records)for(const node of r.addedNodes)if(node.nodeType===1)observeMoneyForm(node);}).observe(document.body,{childList:true});
 function clear(){tab='overview';settingsLink=null;document.querySelectorAll('.fw-wallet-picker').forEach(el=>el.remove());for(const id of moneyForms)if($(id))delete $(id).dataset.financeWallet;modal?.remove();modal=null;$('financeWorkspace')?.remove();document.getElementById('view-finance')?.classList.remove('finance-unified');}
-const style=document.createElement('style');style.textContent=`#view-finance>:not(#financeWorkspace){display:none!important}#financeWorkspace{max-width:1100px;margin:auto;color:var(--text)}.fw-head,.fw-row,.fw-actions{display:flex;justify-content:space-between;align-items:center;gap:12px}.fw-head h1{margin:0;font-size:28px}.fw-head p,.fw-card p,.fw-status{font-size:13px;line-height:1.6;color:var(--text-dim)}.fw-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}.fw-tabs button{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:10px;padding:12px;min-height:44px;cursor:pointer}.fw-tabs .active{background:var(--blue);color:white}.fw-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.fw-card{background:var(--card);border:1px solid var(--line);padding:20px;border-radius:14px;margin-bottom:14px;min-width:0}.fw-card h2{font-size:19px;margin-top:0}.fw-card h3{font-size:16px;margin:0}.fw-amount{display:block;font-size:26px;margin-top:12px}.fw-row{padding:10px 0;border-bottom:1px solid var(--line);align-items:flex-start}.fw-row>span{min-width:0;overflow-wrap:anywhere}.fw-row>strong{flex-shrink:0}.fw-actions{justify-content:flex-start;flex-wrap:wrap;margin:12px 0}.fw-card .btn,.fw-actions .btn,.fw-head .btn,.fw-warning .btn,#financeWorkspace>.btn{width:auto;min-height:44px;padding:11px 14px}.fw-warning{padding:14px;border:1px solid var(--line);border-radius:10px;line-height:1.5;margin:10px 0;color:var(--text)}.fw-form label{display:grid;gap:7px;margin:14px 0;font-size:13px}.fw-form input,.fw-form select{font:inherit;width:100%;box-sizing:border-box;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:11px;background:var(--card);color:var(--text)}.fw-form{max-width:700px}.fw-wallet-fixed{display:grid;gap:5px;margin:14px 0;font-size:13px}.fw-wallet-fixed strong{font-weight:600}.fw-form-error{color:var(--red)}.fw-table{overflow:auto}.fw-table table{border-collapse:collapse;width:100%;font-size:13px}.fw-table td,.fw-table th{padding:10px;border-bottom:1px solid var(--line);white-space:nowrap}@media(max-width:600px){.fw-grid{grid-template-columns:1fr}.fw-row{flex-wrap:wrap}.fw-head{align-items:flex-start}.fw-tabs button{flex:1 0 27%}.fw-card{padding:16px}.fw-amount{font-size:24px}}`;document.head.appendChild(style);
+const style=document.createElement('style');style.textContent=`#view-finance>:not(#financeWorkspace){display:none!important}#financeWorkspace{max-width:1100px;margin:auto;color:var(--text)}.fw-head,.fw-row,.fw-actions{display:flex;justify-content:space-between;align-items:center;gap:12px}.fw-head h1{margin:0;font-size:28px}.fw-head p,.fw-card p,.fw-status{font-size:13px;line-height:1.6;color:var(--text-dim)}.fw-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}.fw-tabs button{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:10px;padding:12px;min-height:44px;cursor:pointer}.fw-tabs .active{background:var(--blue);color:white}.fw-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.fw-card{background:var(--card);border:1px solid var(--line);padding:20px;border-radius:14px;margin-bottom:14px;min-width:0}.fw-card h2{font-size:19px;margin-top:0}.fw-card h3{font-size:16px;margin:0}.fw-amount{display:block;font-size:26px;margin-top:12px}.fw-row{padding:10px 0;border-bottom:1px solid var(--line);align-items:flex-start}.fw-row>span{min-width:0;overflow-wrap:anywhere}.fw-row>strong{flex-shrink:0}.fw-actions{justify-content:flex-start;flex-wrap:wrap;margin:12px 0}.fw-card .btn,.fw-actions .btn,.fw-head .btn,.fw-warning .btn,#financeWorkspace>.btn{width:auto;min-height:44px;padding:11px 14px}.fw-warning{padding:14px;border:1px solid var(--line);border-radius:10px;line-height:1.5;margin:10px 0;color:var(--text)}.fw-form label{display:grid;gap:7px;margin:14px 0;font-size:13px}.fw-form input,.fw-form select{font:inherit;width:100%;box-sizing:border-box;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:11px;background:var(--card);color:var(--text)}.fw-form{max-width:700px}.fw-form-error{color:var(--red)}.fw-table{overflow:auto}.fw-table table{border-collapse:collapse;width:100%;font-size:13px}.fw-table td,.fw-table th{padding:10px;border-bottom:1px solid var(--line);white-space:nowrap}@media(max-width:600px){.fw-grid{grid-template-columns:1fr}.fw-row{flex-wrap:wrap}.fw-head{align-items:flex-start}.fw-tabs button{flex:1 0 27%}.fw-card{padding:16px}.fw-amount{font-size:24px}}`;document.head.appendChild(style);
 style.textContent += `
 .fw-form .fw-count-confirmation{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
 #financeWorkspace .fw-page-head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 20px}
@@ -865,7 +859,6 @@ style.textContent += `
 #financeWorkspace .fw-group button:disabled{opacity:.45;cursor:default}
 #financeWorkspace .fw-report .fw-grid{margin-top:14px;grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:740px){#financeWorkspace .fw-report .fw-grid{grid-template-columns:1fr}}
-#financeWorkspace .studio-money-grid .fw-safe-reconcile{display:flex;align-items:center;min-height:44px;margin-top:6px;padding:4px 0;border:0;background:none;color:var(--blue);font:inherit;font-size:13px;font-weight:600;cursor:pointer}#financeWorkspace .fw-safe-reconcile:disabled{opacity:.45;cursor:default}
 
 #financeWorkspace .fw-direction-income{background:var(--card);border:1px solid var(--line);border-radius:18px;margin-top:16px;padding:clamp(16px,2.5vw,26px)}
 #financeWorkspace .fw-breakdown summary{cursor:pointer;color:var(--blue);font-size:.86rem;padding:4px 0}

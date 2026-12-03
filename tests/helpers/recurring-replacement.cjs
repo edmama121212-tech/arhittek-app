@@ -118,7 +118,7 @@ module.exports = async function run({page,fw,command,snap,day,wallet,uuid,shift,
     if(out)await card.screenshot({path:path.join(out,'calendar-'+(i+1)+'.png')});
     await home();
     assert.equal(await readMetric('balance'),cash);assert.equal(await readMetric('net'),income);
-    observation='В календаре одна строка за '+effective.slice(0,7)+', '+expected+' ₽, дата '+due.due_date+'. Остаток первого месяца '+(mode==='partial'?625:1000)+' ₽; соседние платежи сохранены; сейф '+cash+' ₽; ожидаем в этом месяце '+income+' ₽.';
+    observation='В календаре одна строка за '+effective.slice(0,7)+', '+expected+' ₽, дата '+due.due_date+'. Остаток первого месяца '+(mode==='partial'?625:1000)+' ₽; соседние платежи сохранены; баланс компании '+cash+' ₽; ожидаем в этом месяце '+income+' ₽.';
     csv.push(['UI-0314',build,task,steps,observation,openMs,finishMs,ux,'Chromium '+browser.version()+' 390×844; PGlite']);
     console.log('PASS',task,openMs,finishMs);
   }

@@ -11,7 +11,7 @@ const journalFixture = () => {
   window.__journal = {version:1,revision:2,active:true,balances,operations,fingerprint:'qa',workspace:{
     version:2,active:true,revision:2,as_of:day,generated_at:day+'T12:00:00Z',opening_mode:'reconciled',
     cash:90000,reserve:90000,balances,available_30:90000,minimum:90000,forecast:Array(91).fill({conservative:90000,expected:90000,cash_conservative:90000,cash_expected:90000}),
-    rules:[],warnings:[],unscheduled_projects:[],unmatched:[],items:[],wallets:[{id:'fixture-safe',name:'Сейф',kind:'unallocated',is_default:true,balance:90000,active:true}]}};
+    rules:[],warnings:[],unscheduled_projects:[],unmatched:[],items:[],wallets:[{id:'fixture-account',name:'Основной счёт',kind:'unallocated',is_default:true,balance:90000,active:true}]}};
 };
 (async () => {
   if(out)fs.mkdirSync(out,{recursive:true});
@@ -35,7 +35,7 @@ const journalFixture = () => {
     ['Поиск в журнале','История операций','История операций','history'],
     ['Поиск без результата','История операций','История операций','empty'],
     ['Прогноз по договорам','Прогноз по проектам','Прогноз по проектам','forecast'],
-    ['Сейф','Сейф','Сейф','accounts'],
+    ['Счета и сверка','Счета и сверка','Счета и сверка','accounts'],
     ['Регулярные платежи','Регулярные платежи','Регулярные платежи','settings'],
     ['Плановый расход','Платёжный календарь','Запланировать расход','plan-expense'],
     ['Плановое поступление','Платёжный календарь','Запланировать поступление','plan-income'],
@@ -51,7 +51,7 @@ const journalFixture = () => {
         await p.goto('https://app.test/',{waitUntil:'domcontentloaded',timeout:30000});await p.waitForFunction(()=>typeof hasVerifiedAccess==='function'&&hasVerifiedAccess()&&state.financialDataReady&&!loadAllInFlight);
         await p.locator('.bottom-nav').getByRole('button',{name:/^Финансы/}).click();
         const companyBalance=fw.locator('.fw-overview-title .fw-company-balance strong');
-        await companyBalance.waitFor();if(type==='record-income')await shot('00-safe');
+        await companyBalance.waitFor();if(type==='record-income')await shot('00-finance');
         await p.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('more'));steps=1;
         await fw.getByRole('heading',{name:'Операции и планы',exact:true}).waitFor();
         await checkFocus('Операции и планы');
@@ -71,12 +71,10 @@ const journalFixture = () => {
             assert.ok(await dialog.getByLabel(record?'Дата оплаты':'Плановая дата (если известна)',{exact:true}).isVisible());
             assert.ok(await button(dialog,record?'Записать оплату':'Добавить в план').isVisible());
             if(record){
-              const walletLabel='Куда поступили деньги';
-              assert.ok((await dialog.innerText()).includes(walletLabel));
-              assert.ok((await dialog.innerText()).includes('Сейф'));
+              assert.equal(await dialog.getByText('Куда поступили деньги',{exact:true}).count(),0);
               assert.equal(await dialog.locator('select[name="wallet_id"]:visible').count(),0);
               const wallet=await dialog.evaluate(form=>Object.fromEntries(new FormData(form)).wallet_id);
-              assert.equal(wallet,'fixture-safe');
+              assert.equal(wallet,'fixture-account');
             }
             const label=dialog.getByRole('textbox').first();await label.fill(type.includes('expense')?'Печать альбома':'Учебная операция');
             await dialog.getByRole('spinbutton').fill('2400');
@@ -108,13 +106,13 @@ const journalFixture = () => {
               await dialog.waitFor({state:'hidden'});
               const submitted=await p.evaluate(()=>__submittedFinance);
               assert.equal(submitted.length,1);assert.equal(submitted[0].p_command,'record');
-              assert.equal(submitted[0].p_payload.wallet_id,'fixture-safe');
+              assert.equal(submitted[0].p_payload.wallet_id,'fixture-account');
               assert.equal(submitted[0].p_payload.amount,2400);
               assert.equal(submitted[0].p_payload.direction,'income');
             }
           }else if(type!=='refresh'){
             await fw.getByRole('heading',{name:title,exact:true}).waitFor();await checkFocus(title);
-            if(type==='accounts')await shot('04-safe-details');
+            if(type==='accounts')await shot('04-payment-accounts');
             if(type==='history'||type==='empty'){
               const search=fw.getByRole('searchbox');await search.fill(type==='history'?'Аренда':'Несуществующая запись');
               assert.ok(await (type==='history'?fw.getByRole('heading',{name:'Аренда студии'}):fw.getByText('Операций по запросу нет.')).isVisible());

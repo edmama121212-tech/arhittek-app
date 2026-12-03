@@ -69,7 +69,7 @@ const patch = 'supabase/migrations/20261120020000_finance_spending_limits.sql';
     await db.query("insert into public.employee_sessions(employee_id,token,expires_at) values($1,$2,now()+interval '2 hour')",[owner,token]);
     await db.query("insert into public.projects(id,name,price,balance) values($1,'Объект А',1000,1000),($2,'Объект Б',1000,1000)",[project,other]);
     for(const file of ['supabase/install-owner-access.sql','supabase/financial-journal.sql','supabase/lead-projects-reserve.sql',
-      ...fs.readdirSync(path.join(root,'supabase/migrations')).filter(n=>/finance_workspace|finance_zero_start|project_completion_accrual|finance_payment_integrity|company_safe_name|recurring_replacement/.test(n)).sort().map(n=>'supabase/migrations/'+n),
+      ...fs.readdirSync(path.join(root,'supabase/migrations')).filter(n=>/finance_workspace|finance_zero_start|project_completion_accrual|finance_payment_integrity|default_account_name|recurring_replacement/.test(n)).sort().map(n=>'supabase/migrations/'+n),
       'supabase/receipt-timing.sql'])await apply(file);
     await db.query("select set_config('request.headers',$1,false)",[JSON.stringify({'x-session-token':token,'x-finance-client':'1'})]);
     await db.exec('set role anon');
@@ -123,7 +123,7 @@ const patch = 'supabase/migrations/20261120020000_finance_spending_limits.sql';
     await workspace('reserve_adjust',{wallet_id:wallet,target:0,confirmed:true});
     await check('Корпоративный расход: 0 свободных денег, имя сверки не даёт права на списание',async()=>{
       await deny(()=>expense(0.01,randomUUID(),'wallet_reconcile'),spendErr);
-      await deny(()=>expense(0.01,randomUUID(),'Подтверждённая сверка сейфа'),spendErr);
+      await deny(()=>expense(0.01,randomUUID(),'Подтверждённая сверка счета'),spendErr);
     });
     await check('Корпоративный расход: ровно доступно, копейка сверх',async()=>{
       await income(10);
