@@ -5,7 +5,7 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
 // Independent workflow/mobile checks. Everything is served locally; the only
 // database and storage are the isolated mock. No production requests or writes.
 (async()=>{
- const browser=await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE||undefined,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage'],headless:true});
+ const browser=await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE||undefined,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--enable-pinch'],headless:true});
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,timezoneId:'Europe/Moscow',serviceWorkers:'block'});
  await context.addInitScript(()=>{
   const OriginalDate=Date;
@@ -42,6 +42,33 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
   catch(e){results.push({name,pass:false,error:e.message});}
  }
  await fresh();
+ await page.locator('#nav-finance').click();
+ const touch=await context.newCDPSession(page);
+ const pinchPoints=distance=>[{x:195-distance,y:370,id:1},{x:195+distance,y:370,id:2}];
+ await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:pinchPoints(30)});
+ for(const distance of [44,58,72,86,100,114,128]){
+  await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:pinchPoints(distance)});
+ }
+ await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ await check('Pinching the Finance view keeps the viewport at scale 1',async()=>{
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  const card=document.querySelector('#financeWorkspace article');
+  const gesture=new Event('gesturestart',{bubbles:true,cancelable:true});
+  card.dispatchEvent(gesture);
+  return [visualViewport.scale,getComputedStyle(card).touchAction,gesture.defaultPrevented];
+ },[1,'pan-x pan-y',true]);
+ await touch.send('Emulation.setPageScaleFactor',{pageScaleFactor:1});
+ await touch.detach();
+ await page.evaluate(()=>viewCard('card-a'));
+ await page.frameLocator('#cardViewerFrame').locator('.tabs').waitFor();
+ await check('The embedded catalogue card handles mobile zoom gestures',()=>{
+  const card=document.getElementById('cardViewerFrame').contentDocument;
+  const gesture=new card.defaultView.Event('gesturechange',{bubbles:true,cancelable:true});
+  card.body.dispatchEvent(gesture);
+  return [card.defaultView.getComputedStyle(card.body).touchAction,gesture.defaultPrevented];
+ },['pan-x pan-y',true]);
+ await page.evaluate(()=>closeCardViewer());
+ await page.locator('.nav-btn[data-view="view-overview"]').click();
  await check('Project search covers customer, address, phone and notes',()=>{
   activeCategoryFilter=activeStatusFilter=activePaymentFilter=activeEmployeeFilter='all';
   const found=[];
