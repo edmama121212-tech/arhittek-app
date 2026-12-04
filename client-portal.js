@@ -264,8 +264,11 @@
   function renderRefunds(s) { $('refunds-section').hidden = !s.refunds.length; if (s.refunds.length) $('refunds-content').append(listPanel(s.refunds,refund => { const item = el('div','item'), header = el('div','item-heading'); header.append(el('div','item-title',refund.title),el('div','item-amount',rubles(refund.amount_kopeks))); item.append(header,el('div','item-meta',dayFormat(refund.date))); return item; },'')); }
   let access = null, boundScope = null, snapshot = null, epoch = 0, request = null, refreshTimer = null, expiryTimer = null;
   let accountMode = false, ownerSession = null, loginAttempt = null, reportPending = false, activeSection = 'summary';
+  let savedOnDevice = false;
   let documentPreview = null, discussion = null;
   const controllers = new Set(), downloading = new Set(), blobURLs = new Set();
+  const deviceSessionKey = 'arhittek.customer.session.v2:' + root.location.pathname;
+  const topLevel = root.parent === root;
   const standalone = root.navigator.standalone === true || root.matchMedia?.('(display-mode: standalone)').matches === true;
   const enabled = doc.querySelector('meta[name="arhittek-client-portal-enabled"]')?.content === 'true';
   const API_ORIGIN = 'https://chbkkoxwzpaghanofvqk.supabase.co', API_PATH = '/functions/v1/construction-client-portal/';
@@ -291,11 +294,58 @@
     controllers.clear(); downloading.clear();
   }
   function stop(title,message) {
-    access = null; boundScope = null; ownerSession = null;
+    access = null; boundScope = null; ownerSession = null; savedOnDevice = false;
     cancelRequests();
     resetView(title,message);
   }
+  function readDeviceSession() {
+    if (!accountMode || !topLevel) return null;
+    try {
+      const stored = root.localStorage.getItem(deviceSessionKey);
+      if (stored === null) return null;
+      const saved = object(JSON.parse(stored),['access','scope_ref']);
+      if (typeof saved.access === 'string' && TOKEN_PATTERN.test(saved.access) &&
+          typeof saved.scope_ref === 'string' && SCOPE_PATTERN.test(saved.scope_ref)) return saved;
+    } catch { /* A private window may disallow storage. */ }
+    return null;
+  }
+  function saveDeviceSession() {
+    if (!accountMode || !topLevel) return;
+    try {
+      root.localStorage.setItem(deviceSessionKey,JSON.stringify({access,scope_ref:boundScope}));
+      savedOnDevice = true;
+    } catch { /* The current window can still use the active session. */ }
+  }
+  function clearDeviceSession() {
+    if (!access || readDeviceSession()?.access !== access) return;
+    try { root.localStorage.removeItem(deviceSessionKey); } catch { /* Server revocation still applies. */ }
+  }
+  function checkDeviceSession() {
+    if (!savedOnDevice) return true;
+    const saved = readDeviceSession();
+    if (saved?.access === access && saved.scope_ref === boundScope) return true;
+    stop('Вход в кабинет','');
+    showLogin();
+    return false;
+  }
+  function openAccount(resume = true) {
+    const saved = resume ? readDeviceSession() : null;
+    if (!saved) { showLogin(); return; }
+    access = saved.access; boundScope = saved.scope_ref; savedOnDevice = true;
+    refresh();
+  }
+  function setPasswordVisible(visible) {
+    const input = $('client-password-input'), eye = $('client-password-eye');
+    if (!input || !eye) return;
+    const focused = doc.activeElement === input;
+    const start = input.selectionStart, end = input.selectionEnd;
+    input.type = visible ? 'text' : 'password';
+    if (focused && start !== null && end !== null) input.setSelectionRange(start,end);
+    eye.setAttribute('aria-label',visible ? 'Скрыть пароль' : 'Показать пароль');
+    $('client-password-eye-slash')?.toggleAttribute('hidden',!visible);
+  }
   function showLogin(message = '') {
+    setPasswordVisible(false);
     resetView('Вход в кабинет','Введите логин и пароль, которые вы получили от ARHITTEK.');
     if (!$('login-panel')) return;
     $('portal-state').hidden = true; $('login-panel').hidden = false;
@@ -303,6 +353,7 @@
   }
   function expire() {
     const message = 'За уточнением доступа к объекту обратитесь в ARHITTEK.';
+    clearDeviceSession();
     stop(accountMode ? 'Доступ закрыт' : 'Предпросмотр закрыт',message);
     if (accountMode) showLogin('Доступ закрыт. ' + message);
   }
@@ -427,6 +478,7 @@
     if (!accountMode || access || loginAttempt) return;
     const form = event.currentTarget, status = $('client-login-status');
     const login = $('client-login-input').value.trim(), password = $('client-password-input').value;
+    setPasswordVisible(false);
     if (!/^[a-zA-Z0-9._-]{3,48}$/.test(login) || Array.from(password).length < 8 || new TextEncoder().encode(password).length > 72) {
       status.textContent = 'Проверьте логин и пароль.';
       return;
@@ -444,6 +496,7 @@
       if (typeof result.access !== 'string' || !TOKEN_PATTERN.test(result.access) || typeof result.scope_ref !== 'string' || !SCOPE_PATTERN.test(result.scope_ref) || (expiry !== null && expiry <= Date.now())) invalid();
       if (currentEpoch !== epoch || controller.signal.aborted) return;
       form.reset(); access = result.access; boundScope = result.scope_ref; activeSection = 'summary';
+      saveDeviceSession();
       refresh();
     } catch (error) {
       if (currentEpoch !== epoch || controller.signal.aborted) return;
@@ -457,6 +510,7 @@
   async function signOut() {
     if (!accountMode) return;
     const token = access;
+    clearDeviceSession();
     stop('Вход в кабинет',''); showLogin();
     if (!token) return;
     try { await call('logout',{},new AbortController(),token); } catch { /* The local session has already been cleared. */ }
@@ -541,12 +595,11 @@
   }
   function init() {
     const initial = new URL(root.location.href);
-    const preview = root.parent !== root && !initial.hash && initial.search === '?preview=1';
+    const preview = !topLevel && !initial.hash && initial.search === '?preview=1';
     const installer = initial.search === '?install=1' && !initial.hash;
-    // Strip old access fragments and discard sessions from earlier installed versions.
+    // An old URL fragment never serves as a session credential.
     const entry = preview ? '?preview=1' : installer ? '?install=1' : initial.search === '?app=1' ? '?app=1' : '';
     root.history.replaceState(null,'',initial.pathname + entry);
-    try { root.localStorage.removeItem('arhittek.customer.session.v1:' + initial.pathname); } catch { /* Storage may be disabled. */ }
     if (!enabled || !apiAllowed) { resetView('Кабинет ещё не подключён','ARHITTEK подготовит защищённый доступ к вашему объекту и передаст вам ссылку.'); return; }
     if (root.location.protocol !== 'https:') { resetView('Кабинет недоступен','Откройте защищённую ссылку ARHITTEK.'); return; }
     if (preview) {
@@ -568,15 +621,21 @@
     accountMode = true;
     if (installer && !standalone && $('install-panel')) {
       $('portal-state').hidden = true; $('install-panel').hidden = false;
-    } else showLogin();
+    } else openAccount(!initial.hash && (!initial.search || installer || initial.search === '?app=1'));
   }
   $('refresh-portal').addEventListener('click',refresh); $('state-retry').addEventListener('click',refresh);
   $('close-portal').addEventListener('click',signOut);
   $('client-login-form')?.addEventListener('submit',signIn);
+  $('client-password-eye')?.addEventListener('pointerdown',event => {
+    if (doc.activeElement === $('client-password-input')) event.preventDefault();
+  });
+  $('client-password-eye')?.addEventListener('click',() => {
+    setPasswordVisible($('client-password-input').type === 'password');
+  });
   $('installer-login')?.addEventListener('click',event => {
     event.preventDefault();
     if (!accountMode) return;
-    root.history.replaceState(null,'',root.location.pathname + '?app=1'); showLogin();
+    root.history.replaceState(null,'',root.location.pathname + '?app=1'); openAccount();
   });
   $('download-report')?.addEventListener('click',downloadReport);
   $('document-viewer-close')?.addEventListener('click',closeDocumentViewer);
@@ -602,13 +661,24 @@
     }
   });
   doc.addEventListener('visibilitychange',() => {
-    if (doc.hidden && access) { cancelRequests(); resetView('Информация скрыта','Обновим кабинет после возвращения на страницу.'); }
-    else if (access) refresh();
+    if (doc.hidden) {
+      setPasswordVisible(false);
+      if (access) { cancelRequests(); resetView('Информация скрыта','Обновим кабинет после возвращения на страницу.'); }
+    } else if (access && checkDeviceSession()) refresh();
   });
   root.addEventListener('pagehide',() => {
+    setPasswordVisible(false);
     if (!access && !loginAttempt) return;
-    stop('Доступ закрыт','Войдите в кабинет снова.');
-    if (accountMode) showLogin();
+    if (!accountMode) { stop('Предпросмотр закрыт',''); return; }
+    cancelRequests();
+    if (access) resetView('Информация скрыта','Обновим кабинет после возвращения на страницу.');
+    else showLogin();
+  });
+  root.addEventListener('pageshow',event => {
+    if (event.persisted && access && checkDeviceSession()) refresh();
+  });
+  root.addEventListener('storage',event => {
+    if (event.key === deviceSessionKey || event.key === null) checkDeviceSession();
   });
   init();
 })(typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : null);

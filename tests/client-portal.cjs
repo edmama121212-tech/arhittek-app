@@ -4,6 +4,7 @@ const root = path.resolve(process.env.TEST_APP_ROOT || path.join(__dirname,'..')
 const {validateSnapshot,exactFee,quantityAmount} = require(path.join(root,'client-portal.js'));
 const TOKEN = 'a'.repeat(64), SCOPE = '10000000-0000-4000-8000-000000000001', FILE = Buffer.from('%PDF-1.4\nfixture\n');
 const FOREIGN_SCOPE = '10000000-0000-4000-8000-000000000002';
+const SESSION_KEY = 'arhittek.customer.session.v2:/arhittek-app/client-portal.html';
 const results = [], errors = [];
 const clone = value => JSON.parse(JSON.stringify(value));
 function fixture() {
@@ -174,19 +175,26 @@ async function browsers() {
  const browser=await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE||undefined,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu'],headless:true});
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,timezoneId:'Europe/Moscow',serviceWorkers:'block',acceptDownloads:true});
  context.setDefaultTimeout(7000);
- let page, calls=[], extraRequests=[];
+ let page, calls=[], extraRequests=[], authenticated=false;
  async function open(options={}) {
-  if(page)await page.close();page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));calls=[];extraRequests=[];
+  if(page&&!options.keepPrevious){
+   if(!options.resume)await page.evaluate(()=>localStorage.clear());
+   await page.close();
+  }
+  if(!options.resume)authenticated=false;
+  page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));calls=[];extraRequests=[];
   if(options.standalone)await page.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true}));
   if(options.userAgent)await page.addInitScript(userAgent=>Object.defineProperty(navigator,'userAgent',{value:userAgent}),options.userAgent);
   if(options.clock)await page.clock.install();
   const enabled=options.enabled!==false;
-  let authenticated=false;
   await page.route('**/*',async route=>{
    const request=route.request(),url=new URL(request.url());
    const api=url.origin==='https://chbkkoxwzpaghanofvqk.supabase.co'&&url.pathname.startsWith('/functions/v1/construction-client-portal/');
    const cors={'Access-Control-Allow-Origin':'https://portal.test','Access-Control-Allow-Headers':'authorization,content-type','Access-Control-Allow-Methods':'POST,OPTIONS','Cache-Control':'no-store'};
-   const apiRoute={fulfill:options=>route.fulfill({...options,headers:{...options.headers,...cors}})};
+   const apiRoute={
+    fulfill:options=>route.fulfill({...options,headers:{...options.headers,...cors}}),
+    abort:()=>route.abort('internetdisconnected')
+   };
    if(api&&request.method()==='OPTIONS')return apiRoute.fulfill({status:204,body:''});
    if(url.origin!=='https://portal.test'&&!api){extraRequests.push(url.href);return route.abort();}
    if(api&&!url.pathname.endsWith('/login')&&(!authenticated||request.headers().authorization!=='Bearer '+TOKEN)){
@@ -203,7 +211,7 @@ async function browsers() {
      authenticated=status===200;
      return apiRoute.fulfill(authenticated?{json:{access:TOKEN,expires_at:null,scope_ref:SCOPE}}:{status,body:''});
     }
-    if(endpoint==='logout')return apiRoute.fulfill({json:{ok:true}});
+    if(endpoint==='logout'){authenticated=false;return apiRoute.fulfill({json:{ok:true}});}
     return apiRoute.fulfill({json:[]});
    }
    if(api&&url.pathname.endsWith('/snapshot')){
@@ -233,6 +241,9 @@ async function browsers() {
     ['Данные недоступны','Доступ закрыт'].includes(document.getElementById('state-title').textContent)||
     document.getElementById('client-login-status').textContent.startsWith('Доступ закрыт.'));
   }
+ }
+ async function savedSession(tab=page){
+  return tab.evaluate(key=>JSON.parse(localStorage.getItem(key)),SESSION_KEY);
  }
  async function enterCredentials(){
   await page.locator('#client-login-input').fill('client-fixture');
@@ -270,7 +281,12 @@ async function browsers() {
   await check('The saved twenty percent rate is visible in the portal without becoming fifteen',async()=>{const s=fixture();s.pricing.fee_rate_bps=2000;s.pricing.fee_total_kopeks=6000000;s.pricing.chargeable_cost_total_kopeks=36000000;await open({snapshot:s});const text=await page.locator('#money-content').textContent();assert(text.includes('20% услуг ARHITTEK'));assert(!text.includes('15% услуг ARHITTEK'));await open();});
   await check('Only the pinned read-only Supabase Edge API sees the secret in Authorization',async()=>{assert.deepEqual(calls.map(call=>call.endpoint),['login','snapshot']);const request=calls[1];assert.equal(request.method,'POST');assert.equal(request.body,'{}');assert.equal(request.headers.authorization,'Bearer '+TOKEN);assert(!request.url.includes(TOKEN));assert.equal(request.headers.referer,undefined);assert.equal(new URL(page.url()).hash,'');assert.equal(extraRequests.filter(x=>!x.endsWith('favicon.ico')).length,0);});
   await check('A client cannot edit staff, project money, work status or documents',async()=>{assert.equal(await page.locator('#portal-content input,#portal-content textarea,#portal-content select,#portal-content form').count(),0);assert.equal(await page.locator('#login-panel').isVisible(),false);assert.equal(await page.evaluate(()=>window.sb||window.supabase||null),null);});
-  await check('Secrets are absent from all browser key-value storage',async()=>{assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);assert(!await page.content().then(text=>text.includes(TOKEN)));});
+  await check('Browser storage holds only the scoped opaque session after sign-in',async()=>{
+   assert.deepEqual(await savedSession(),{access:TOKEN,scope_ref:SCOPE});
+   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[1,0]);
+   const html=await page.content();
+   assert(!html.includes(TOKEN)&&!html.includes('fixture-password'));
+  });
   await check('An unconfirmed mode shows no made-up full contract price',async()=>{const s=fixture();s.pricing.terms_confirmed=false;for(const k of ['fee_total_kopeks','chargeable_cost_total_kopeks'])s.pricing[k]=null;s.cash.fee_allocated_kopeks=0;s.cash.held_kopeks=25000000;await open({snapshot:s});assert((await page.locator('#money-content').textContent()).includes('ещё не подтверждены'));assert(!(await page.locator('#money-content').textContent()).includes('Полная сумма по договорённости'));});
   await check('An old included-budget fee cannot be displayed as the new customer agreement',async()=>{const s=fixture();s.pricing.fee_mode='included';await open({snapshot:s});assert.equal(await page.locator('#portal-content').isVisible(),false);});
   await check('Unclassified payment sources show an unknown balance and preserve known facts',async()=>{const s=fixture();s.cash.classification_ok=false;s.cash.company_spent_kopeks=s.cash.held_kopeks=s.cash.accountable_outstanding_kopeks=null;await open({snapshot:s});assert.equal(await page.locator('#portal-content').isVisible(),true);assert.equal(await page.locator('.metric.featured .metric-value').textContent(),'—');assert((await page.locator('#money-content').textContent()).includes('требует сверки'));assert((await page.locator('#money-content').textContent()).includes('400'));});
@@ -295,6 +311,7 @@ async function browsers() {
    assert.equal(await page.locator('#portal-content').isVisible(),false);
    assert.equal(await page.locator('#project-name').textContent(),'');
    assert(!(await page.content()).includes('FOREIGN_CUSTOMER_SECRET'));
+   assert.equal(await savedSession(),null);
   });
   await check('Mixed project documents fail closed without showing any project data',async()=>{const s=fixture();s.invoices[0].documents[0].scope_ref='other-project';await open({snapshot:s});assert.equal(await page.locator('#portal-content').isVisible(),false);assert.equal(await page.locator('#project-name').textContent(),'');assert.equal(await page.locator('#state-title').textContent(),'Данные недоступны');});
   await check('Unknown internal response fields are rejected and never rendered',async()=>{const s=fixture();s.project.internal_note='DO NOT SHOW PRIVATE PAYROLL';await open({snapshot:s});assert.equal(await page.locator('#portal-content').isVisible(),false);assert(!(await page.locator('body').textContent()).includes('PRIVATE PAYROLL'));});
@@ -422,7 +439,29 @@ async function browsers() {
    assert(await page.locator('#installer-login').isVisible());
    assert.equal(calls.length,0);
   });
-  await check('An installed app requires login again after a fresh launch',async()=>{
+  await check('The password eye toggles masking without sending or changing the password',async()=>{
+   await open({query:'?app=1',signIn:false});
+   const password=page.locator('#client-password-input');
+   const eye=page.locator('#client-password-eye');
+   assert.equal(await password.getAttribute('type'),'password');
+   assert.equal(await eye.getAttribute('aria-label'),'Показать пароль');
+   await password.fill('fixture-password');
+   await eye.click();
+   assert.equal(await password.getAttribute('type'),'text');
+   assert.equal(await eye.getAttribute('aria-label'),'Скрыть пароль');
+   assert.equal(await password.inputValue(),'fixture-password');
+   await eye.click();
+   assert.equal(await password.getAttribute('type'),'password');
+   assert.equal(await password.inputValue(),'fixture-password');
+   assert.equal(calls.length,0);
+   await eye.click();
+   await enterCredentials();
+   await page.locator('#portal-content').waitFor();
+   assert.equal(await password.inputValue(),'');
+   assert.equal(await password.getAttribute('type'),'password');
+   assert.deepEqual(await savedSession(),{access:TOKEN,scope_ref:SCOPE});
+  });
+  await check('An installed app restores its session after reload and a new window',async()=>{
    await open({query:'?app=1',signIn:false,standalone:true});
    assert.equal(calls.length,0);
    await enterCredentials(); await page.locator('#portal-content').waitFor();
@@ -431,15 +470,17 @@ async function browsers() {
    assert.equal(calls[1].headers.authorization,'Bearer '+TOKEN);
    assert.deepEqual(JSON.parse(calls[0].body),{login:'client-fixture',password:'fixture-password'});
    assert.equal(await page.locator('#client-password-input').inputValue(),'');
-   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);
+   assert.deepEqual(await savedSession(),{access:TOKEN,scope_ref:SCOPE});
    assert(await page.locator('#project-money').isVisible());
    assert.equal(await page.locator('#project-documents').isVisible(),false);
-   await page.reload(); await page.locator('#login-panel').waitFor();
-   assert.equal(await page.locator('#portal-content').isVisible(),false);
-   assert.deepEqual(calls.map(call=>call.endpoint),['login','snapshot']);
+   await page.reload(); await page.locator('#portal-content').waitFor();
+   assert.equal(await page.locator('#login-panel').isVisible(),false);
+   assert.deepEqual(calls.map(call=>call.endpoint),['login','snapshot','snapshot']);
    assert.equal(new URL(page.url()).hash,'');
-   await enterCredentials(); await page.locator('#portal-content').waitFor();
-   assert.deepEqual(calls.map(call=>call.endpoint),['login','snapshot','login','snapshot']);
+   await open({query:'?app=1',signIn:false,standalone:true,resume:true});
+   await page.locator('#portal-content').waitFor();
+   assert.deepEqual(calls.map(call=>call.endpoint),['snapshot']);
+   assert.equal(calls[0].headers.authorization,'Bearer '+TOKEN);
   });
   await check('Installed customer can open a scoped file at full size and close the preview',async()=>{
    await page.locator('[data-portal-view=documents]').click();
@@ -474,12 +515,21 @@ async function browsers() {
    assert.equal(calls.find(call=>call.endpoint==='discussion').headers.authorization,'Bearer '+TOKEN);
   });
   await check('Sign-out clears visible data and revokes the opaque session',async()=>{
+   const firstWindow=page;
+   await open({query:'?app=1',signIn:false,standalone:true,resume:true,keepPrevious:true});
+   await page.locator('#portal-content').waitFor();
    const revoked=page.waitForRequest(request=>new URL(request.url()).pathname.endsWith('/logout'));
    await page.locator('#close-portal').click();
    assert.equal((await revoked).headers().authorization,'Bearer '+TOKEN);
    await page.locator('#client-login-input').waitFor();
    assert.equal(await page.evaluate(()=>localStorage.length),0);
    assert.equal(await page.locator('#project-name').textContent(),'');
+   await firstWindow.locator('#login-panel').waitFor();
+   assert.equal(await firstWindow.locator('#project-name').textContent(),'');
+   await firstWindow.close();
+   await page.reload();
+   await page.locator('#login-panel').waitFor();
+   assert.equal(await page.locator('#portal-content').isVisible(),false);
   });
   await check('Wrong credentials and rate limiting keep the login form ready for another attempt',async()=>{
    for(const [status,label] of [[403,'Проверьте логин и пароль.'],[429,'Слишком много попыток. Попробуйте позже.']]){
@@ -500,13 +550,65 @@ async function browsers() {
    assert.equal(await page.evaluate(()=>localStorage.length),0);
    assert(!(await page.content()).includes('FOREIGN_CUSTOMER_SECRET'));
   });
-  await check('A previously remembered device token cannot authorize a new launch',async()=>{
+  await check('The retired device token format cannot authorize a new launch',async()=>{
    await open({query:'?app=1',signIn:false,standalone:true});
    await page.evaluate(({token,scope})=>localStorage.setItem('arhittek.customer.session.v1:'+location.pathname,JSON.stringify({access:token,scope_ref:scope})),{token:TOKEN,scope:SCOPE});
    await page.reload(); await page.locator('#login-panel').waitFor();
    assert.deepEqual(calls,[]);
    assert.equal(await page.locator('#portal-content').isVisible(),false);
-   assert.equal(await page.evaluate(()=>localStorage.length),0);
+   assert.equal(await savedSession(),null);
+  });
+  await check('A browser home-screen shortcut restores the account without standalone mode',async()=>{
+   await open({query:'?app=1'});
+   assert.deepEqual(await savedSession(),{access:TOKEN,scope_ref:SCOPE});
+   await open({query:'?install=1',signIn:false,resume:true});
+   await page.locator('#installer-login').click();
+   await page.locator('#portal-content').waitFor();
+   assert.equal(new URL(page.url()).search,'?app=1');
+   assert.deepEqual(calls.map(call=>call.endpoint),['snapshot']);
+  });
+  await check('A retired share link never resumes or replaces a saved account session',async()=>{
+   await open({query:'?app=1'});
+   await open({access:TOKEN,signIn:false,resume:true});
+   await page.locator('#login-panel').waitFor();
+   assert.deepEqual(calls,[]);
+   assert.equal(await page.locator('#project-name').textContent(),'');
+   assert.deepEqual(await savedSession(),{access:TOKEN,scope_ref:SCOPE});
+   await open({query:'?app=1',signIn:false,resume:true});
+   await page.locator('#portal-content').waitFor();
+   assert.deepEqual(calls.map(call=>call.endpoint),['snapshot']);
+  });
+  await check('Restoring a revoked session leads to sign-in and deletes that session',async()=>{
+   await open({query:'?app=1',standalone:true});
+   await open({query:'?app=1',signIn:false,standalone:true,resume:true,status:403});
+   await page.locator('#login-panel').waitFor();
+   assert.deepEqual(calls.map(call=>call.endpoint),['snapshot']);
+   assert.equal(await savedSession(),null);
+   assert.equal(await page.locator('#project-name').textContent(),'');
+  });
+  await check('An offline launch keeps the session and retries without credentials',async()=>{
+   await open({query:'?app=1',standalone:true});
+   let attempts=0;
+   await open({query:'?app=1',signIn:false,standalone:true,resume:true,snapshotHandler:route=>++attempts===1
+    ?route.abort()
+    :route.fulfill({contentType:'application/json',body:JSON.stringify(fixture())})});
+   await page.locator('#state-retry').waitFor();
+   assert.equal(await page.locator('#login-panel').isVisible(),false);
+   assert.equal(await page.locator('#project-name').textContent(),'');
+   assert.deepEqual(await savedSession(),{access:TOKEN,scope_ref:SCOPE});
+   await page.locator('#state-retry').click();
+   await page.locator('#portal-content').waitFor();
+   assert.deepEqual(calls.map(call=>call.endpoint),['snapshot','snapshot']);
+  });
+  await check('A restored cached page revalidates before showing private data',async()=>{
+   await open({query:'?app=1',standalone:true});
+   await page.evaluate(()=>dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
+   assert.equal(await page.locator('#portal-content').isVisible(),false);
+   assert.equal(await page.locator('#project-name').textContent(),'');
+   assert.deepEqual(await savedSession(),{access:TOKEN,scope_ref:SCOPE});
+   await page.evaluate(()=>dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+   await page.locator('#portal-content').waitFor();
+   assert.deepEqual(calls.map(call=>call.endpoint),['login','snapshot','snapshot']);
   });
   await check('All browser scenarios complete without uncaught script errors',()=>assert.deepEqual(errors,[]));
  } finally {await browser.close();}

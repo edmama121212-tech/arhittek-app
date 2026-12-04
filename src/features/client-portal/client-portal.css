@@ -45,6 +45,26 @@
   outline-offset: 2px;
 }
 .portal-login input + label { margin-top: 5px; }
+.portal-login-password { position: relative; }
+.portal-login-password input { display: block; padding-right: 54px; }
+.portal-login-eye {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--green);
+  cursor: pointer;
+}
+.portal-login-eye:focus-visible { outline-offset: -3px; }
+.portal-login-eye:disabled { opacity: .55; cursor: wait; }
 .portal-login .button { margin-top: 8px; }
 .portal-login #client-login-status:empty { display: none; }
 .section-nav { gap: clamp(9px, 2vw, 16px); }

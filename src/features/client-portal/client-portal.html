@@ -14,12 +14,12 @@
   <link rel="manifest" href="./client-portal-manifest.json">
   <link rel="apple-touch-icon" href="./icon-180.png">
   <link rel="stylesheet" href="./mobile-viewport.css">
-  <link rel="stylesheet" href="./client-portal.css?v=customer-app">
+  <link rel="stylesheet" href="./client-portal.css?v=saved-login">
   <script src="./mobile-viewport.js" defer></script>
   <script src="./client-portal-install.js?v=native-install" defer></script>
   <script src="./client-report.js" defer></script>
   <script src="./client-portal-discussion.js" defer></script>
-  <script src="./client-portal.js?v=password-only" defer></script>
+  <script src="./client-portal.js?v=saved-login" defer></script>
 </head>
 <body>
   <header class="portal-header">
@@ -43,7 +43,16 @@
         <label for="client-login-input">Логин</label>
         <input id="client-login-input" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required>
         <label for="client-password-input">Пароль</label>
-        <input id="client-password-input" name="password" type="password" autocomplete="current-password" required>
+        <div class="portal-login-password">
+          <input id="client-password-input" name="password" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+          <button type="button" class="portal-login-eye" id="client-password-eye" aria-controls="client-password-input" aria-label="Показать пароль">
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/>
+              <circle cx="12" cy="12" r="2.6"/>
+              <path id="client-password-eye-slash" d="m4 4 16 16" hidden/>
+            </svg>
+          </button>
+        </div>
         <button type="submit" class="button">Войти</button>
         <p id="client-login-status" role="status"></p>
       </form>
