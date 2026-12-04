@@ -250,6 +250,19 @@ async function browsers() {
   await page.locator('#client-password-input').fill('fixture-password');
   await page.locator('#client-login-form button[type=submit]').click();
  }
+ async function offerInstallPrompt(outcome){
+  return page.evaluate(outcome=>{
+   window.installPromptCalls=0;
+   const event=new Event('beforeinstallprompt',{cancelable:true});
+   event.prompt=async()=>{
+    window.installPromptCalls++;
+    if(outcome==='blocked')throw new Error('Fixture installer blocked by system');
+   };
+   event.userChoice=Promise.resolve({outcome});
+   dispatchEvent(event);
+   return event.defaultPrevented;
+  },outcome);
+ }
  async function clickDocument(){
   await page.locator('[data-portal-view=documents]').click();
   await page.locator('[data-document=document-1]').click();
@@ -398,44 +411,70 @@ async function browsers() {
   });
   await check('The portal has no external script or style dependency and restrictive CSP',async()=>{const csp=await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');assert(csp.includes("connect-src 'self'"));assert(csp.includes("object-src 'none'"));assert.equal(await page.locator('script[src^="http"],link[href^="http"]').count(),0);assert.equal(await page.locator('meta[name="referrer"]').getAttribute('content'),'no-referrer');});
   await check('The public installer contains no credential and offers account sign-in',async()=>{
-   await open({query:'?install=1',signIn:false,wait:false});
+   await open({query:'?install=1',signIn:false,wait:false,userAgent:devices['Desktop Chrome'].userAgent});
    await page.locator('#install-panel').waitFor();
+   const help=page.locator('#install-help');
+   assert(await help.isVisible());
+   assert.match(await help.textContent(),/телефон/i);
    assert.equal(await page.locator('#portal-content').isVisible(),false);
    assert.equal(await page.locator('#install-button').isVisible(),false);
    assert.equal(calls.length,0);
    await page.locator('#installer-login').click();
    await page.locator('#client-login-input').waitFor();
    assert.equal(new URL(page.url()).search,'?app=1');
+   assert.equal(await help.isVisible(),false);
+   assert.equal(calls.length,0);
   });
   await check('Android opens native installation only when the browser supplies the prompt',async()=>{
    await open({query:'?install=1',signIn:false,wait:false,userAgent:devices['Pixel 7'].userAgent});
    const install=page.locator('#install-button');
+   const help=page.locator('#install-help');
+   assert(await help.isVisible());
+   assert.match(await help.textContent(),/Chrome.*Создать ярлык/i);
    assert.equal(await install.isVisible(),false);
-   assert.equal(await page.evaluate(()=>{
-    window.installPromptCalls=0;
-    const event=new Event('beforeinstallprompt',{cancelable:true});
-    event.prompt=async()=>{window.installPromptCalls++;};
-    event.userChoice=Promise.resolve({outcome:'accepted'});
-    dispatchEvent(event);
-    return event.defaultPrevented;
-   }),true);
+   assert.equal(await offerInstallPrompt('accepted'),true);
    await install.waitFor();
    assert.match(await install.textContent(),/Добавить на экран/);
+   assert.match(await help.textContent(),/Добавить на экран.*подтвердите/i);
    await install.click();
    await install.waitFor({state:'hidden'});
+   await install.evaluate(button=>button.click());
    assert.equal(await page.evaluate(()=>window.installPromptCalls),1);
+   assert.match(await help.textContent(),/когда появится.*иконк/i);
    assert.equal(await page.locator('#portal-content').isVisible(),false);
    assert.equal(calls.length,0);
    await page.locator('#installer-login').click();
    await page.locator('#client-login-input').waitFor();
    assert.equal(new URL(page.url()).search,'?app=1');
+   assert.equal(await help.isVisible(),false);
    assert.equal(calls.length,0);
+  });
+  await check('Declined or blocked Android installation returns to the Chrome shortcut guidance',async()=>{
+   await open({query:'?install=1',signIn:false,wait:false,userAgent:devices['Pixel 7'].userAgent});
+   const install=page.locator('#install-button'),help=page.locator('#install-help');
+   for(const outcome of ['dismissed','blocked']){
+    assert.equal(await offerInstallPrompt(outcome),true);
+    await install.click();
+    await install.waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(()=>window.installPromptCalls),1);
+    assert(await help.isVisible());
+    assert.match(await help.textContent(),/Chrome.*Создать ярлык/i);
+    assert(await page.locator('#installer-login').isVisible());
+    assert.equal(calls.length,0);
+   }
   });
   await check('iPhone relies on Safari’s native home-screen action without a simulated install button',async()=>{
    await open({query:'?install=1',signIn:false,wait:false,userAgent:devices['iPhone 13'].userAgent});
+   const help=page.locator('#install-help');
+   assert(await help.isVisible());
+   const guidance=await help.textContent();
+   assert.match(guidance,/Safari.*Поделиться.*На экран.*Домой/i);
+   assert.match(guidance,/Открыть как веб-приложение/i);
+   assert.match(guidance,/Добавить/i);
+   await offerInstallPrompt('accepted');
    assert.equal(await page.locator('#install-button').isVisible(),false);
-   assert.match(await page.locator('#install-help').textContent(),/Safari/);
-   assert.doesNotMatch(await page.locator('#install-help').textContent(),/Поделиться|нажмите/);
+   assert.equal(await page.evaluate(()=>window.installPromptCalls),0);
+   assert.equal(await help.textContent(),guidance);
    assert(await page.locator('#installer-login').isVisible());
    assert.equal(calls.length,0);
   });
@@ -463,6 +502,7 @@ async function browsers() {
   });
   await check('An installed app restores its session after reload and a new window',async()=>{
    await open({query:'?app=1',signIn:false,standalone:true});
+   assert.equal(await page.locator('#install-help').isVisible(),false);
    assert.equal(calls.length,0);
    await enterCredentials(); await page.locator('#portal-content').waitFor();
    assert.deepEqual(calls.map(call=>call.endpoint),['login','snapshot']);

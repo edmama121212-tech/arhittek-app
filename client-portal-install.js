@@ -5,23 +5,35 @@
   const help = document.getElementById('install-help');
   let deferredPrompt = null;
   let prompting = false;
+  let accepted = false;
   const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const android = /Android/.test(navigator.userAgent);
+  let manualHelp = help.textContent;
+  if (appleMobile) {
+    manualHelp = 'Откройте ссылку в Safari. Нажмите «Поделиться» → «На экран „Домой“» → «Добавить». Если есть пункт «Открыть как веб-приложение», включите его перед добавлением.';
+  } else if (android) {
+    manualHelp = 'В Chrome нажмите ⋮ → «Установить и создать ярлык» или «Добавить на главный экран». Если установка недоступна, выберите «Создать ярлык».';
+  }
 
-  help.hidden = !appleMobile;
   function updateActions() {
     button.hidden = !deferredPrompt && !prompting;
     button.disabled = prompting;
     login.classList.toggle('quiet', !button.hidden);
+    help.textContent = accepted ? 'Откройте кабинет с главного экрана, когда появится иконка «Заказчик».' :
+      button.hidden ? manualHelp : 'Нажмите «Добавить на экран» и подтвердите установку.';
   }
+  updateActions();
 
   window.addEventListener('beforeinstallprompt', event => {
     event.preventDefault();
     if (appleMobile) return;
+    accepted = false;
     deferredPrompt = event;
     updateActions();
   });
   window.addEventListener('appinstalled', () => {
+    accepted = true;
     deferredPrompt = null;
     updateActions();
   });
@@ -34,7 +46,7 @@
     updateActions();
     try {
       await request.prompt();
-      await request.userChoice;
+      if ((await request.userChoice).outcome === 'accepted') accepted = true;
     } catch {
       // The browser owns installation and can cancel or block it.
     } finally {

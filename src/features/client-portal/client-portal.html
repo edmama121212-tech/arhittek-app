@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="./mobile-viewport.css">
   <link rel="stylesheet" href="./client-portal.css?v=saved-login">
   <script src="./mobile-viewport.js" defer></script>
-  <script src="./client-portal-install.js?v=native-install" defer></script>
+  <script src="./client-portal-install.js?v=install-help" defer></script>
   <script src="./client-report.js" defer></script>
   <script src="./client-portal-discussion.js" defer></script>
   <script src="./client-portal.js?v=saved-login" defer></script>
@@ -30,9 +30,10 @@
     <section class="portal-entry" id="install-panel" aria-labelledby="install-title" hidden>
       <img class="portal-app-icon" src="./icon-192.png" width="72" height="72" alt="">
       <h1 id="install-title">ARHITTEK Заказчик</h1>
-      <p>Вход по логину и паролю, выданным ARHITTEK. <span id="install-help" hidden>На iPhone добавление на экран «Домой» доступно в меню Safari.</span></p>
+      <p>Вход по логину и паролю, выданным ARHITTEK.</p>
+      <p class="install-help" id="install-help" role="status">Откройте эту ссылку на телефоне в Safari или Chrome, чтобы добавить кабинет на главный экран.</p>
       <div class="portal-entry-actions">
-        <button type="button" class="button" id="install-button" hidden>Добавить на экран</button>
+        <button type="button" class="button" id="install-button" aria-describedby="install-help" hidden>Добавить на экран</button>
         <button type="button" class="button" id="installer-login">Войти в кабинет</button>
       </div>
     </section>
