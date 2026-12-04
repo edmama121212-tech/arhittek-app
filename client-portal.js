@@ -3,6 +3,7 @@
   'use strict';
   const MAX_MONEY = 1000000000000; // Integer kopeks; calculations remain within safe integers.
   const MAX_ROWS = 10000, MAX_DOCUMENT_BYTES = 25 * 1024 * 1024, MAX_JSON_BYTES = 5 * 1024 * 1024;
+  const LARGE_THUMBNAIL_BYTES = 8 * 1024 * 1024, THUMBNAIL_SIZE = 144, THUMBNAIL_CONCURRENCY = 2;
   const MIME_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
   const FILE_EXTENSIONS = {'application/pdf':['pdf'],'image/jpeg':['jpg','jpeg'],'image/png':['png'],'image/webp':['webp']};
   const STATES = new Set(['planned', 'in_progress', 'completed', 'accepted']);
@@ -235,8 +236,14 @@
     if (invoices.length) section.append(listPanel(invoices,renderInvoice,''));
     if (!invoices.length || s.work_items.length) section.append(listPanel(s.work_items,w => { const item = el('div','item'), header = el('div','item-heading'); header.append(el('div','item-title',w.name),el('div','item-amount',rubles(w.amount_kopeks))); item.append(header); if (w.zone) item.append(el('div','item-meta',w.zone)); item.append(el('div','item-meta',`${w.quantity} ${w.unit} × ${rubles(w.unit_price_kopeks)}`),el('span','badge ' + w.status,STATUS_LABELS[w.status])); for (const [key,label] of [['planned_date','План'],['completed_at','Выполнено'],['inspected_at','Проверено прорабом'],['accepted_at','Принято заказчиком']]) if (w[key]) item.append(el('div','item-meta',label + ': ' + dayFormat(w[key]))); return item; },'Работы по объекту пока не опубликованы.'));
   }
+  function invoicePaymentBadge(invoice) {
+    const paid = invoice.company_paid_kopeks + invoice.direct_paid_kopeks;
+    const settled = paid >= invoice.net_amount_kopeks;
+    return el('span','badge ' + (settled ? 'completed' : paid ? 'in_progress' : 'planned'),
+      settled ? 'Оплачена' : paid ? 'Оплачена частично' : 'Не оплачена');
+  }
   function renderInvoice(invoice) {
-    const item = el('div','item'), header = el('div','item-heading'), paid = invoice.company_paid_kopeks + invoice.direct_paid_kopeks;
+    const item = el('div','item'), header = el('div','item-heading');
     header.append(el('div','item-title',invoice.title),el('div','item-amount',rubles(invoice.net_amount_kopeks)));
     const documentDate = invoice.document_date_missing ? '—' : dayFormat(invoice.date);
     item.append(header,el('div','item-meta',`${invoice.number ? '№ ' + invoice.number + ' · ' : ''}${invoice.kind}`),
@@ -244,8 +251,7 @@
     if (invoice.created_on && (invoice.document_date_missing || invoice.created_on !== invoice.date)) {
       item.append(el('div','item-meta','Добавлено в приложение ' + dayFormat(invoice.created_on)));
     }
-    const settled = paid >= invoice.net_amount_kopeks;
-    item.append(el('span','badge ' + (settled ? 'completed' : paid ? 'in_progress' : 'planned'),settled ? 'Оплачена' : paid ? 'Оплачена частично' : 'Не оплачена'));
+    item.append(invoicePaymentBadge(invoice));
     if (invoice.credit_kopeks) item.append(el('div','item-meta','Стоимость документа: ' + rubles(invoice.amount_kopeks) + ' · Уменьшение: ' + rubles(invoice.credit_kopeks)));
     if (invoice.overpaid_kopeks) item.append(el('p','warning','Переплата по документу: ' + rubles(invoice.overpaid_kopeks) + '. Уменьшение стоимости само по себе не возвращает деньги.'));
     item.append(el('div','item-meta','Оплачено компанией: ' + rubles(invoice.company_paid_kopeks)));
@@ -255,10 +261,77 @@
     if (accountMode) { const question = el('button','document-button','Задать вопрос'); question.type = 'button'; question.dataset.invoiceQuestion = invoice.id; item.append(question); }
     return item;
   }
+  function invoiceLabel(invoice) {
+    return invoice.number.trim() ? 'Накладная № ' + invoice.number.trim() : 'Накладная';
+  }
+  function isListedInvoice(s,invoice) { return !s.accounting || !isWorkInvoice(invoice); }
+  function invoiceAt(id) { return snapshot?.invoices.find(invoice => invoice.id === id && isListedInvoice(snapshot,invoice)); }
+  function makeInvoiceTile(file,button = false) {
+    const tile = el(button ? 'button' : 'span','invoice-tile');
+    const symbol = el('span','invoice-file-symbol',file?.media_type === 'application/pdf' ? 'PDF' : '');
+    symbol.setAttribute('aria-hidden','true');
+    tile.append(symbol);
+    if (file && file.media_type !== 'application/pdf') watchThumbnail(tile,symbol,file);
+    return tile;
+  }
+  function renderInvoiceRow(invoice) {
+    const row = el('div','invoice-row'), summary = el('button','invoice-summary');
+    summary.type = 'button';
+    summary.dataset.invoiceOpen = invoice.id;
+    const knownDate = !invoice.document_date_missing;
+    const dateLabel = el(knownDate ? 'time' : 'span','invoice-date',knownDate ? dayFormat(invoice.date) : 'Дата не указана');
+    if (knownDate) dateLabel.dateTime = invoice.date;
+    summary.append(el('span','invoice-title',invoiceLabel(invoice)),dateLabel);
+    const file = invoice.documents.find(document => document.media_type.startsWith('image/')) || invoice.documents[0];
+    const tile = makeInvoiceTile(file,!!file);
+    if (file) {
+      tile.type = 'button';
+      tile.dataset.document = file.id;
+      tile.setAttribute('aria-label',`Открыть на весь экран: ${invoiceLabel(invoice)}`);
+    }
+    row.append(summary,tile);
+    return row;
+  }
+  function renderInvoiceDetails(invoice) {
+    const content = $('invoice-detail-content');
+    const facts = el('div','invoice-details'), totals = el('div','invoice-totals'), amount = el('div');
+    amount.append(el('span','invoice-total-label','Сумма'),el('strong','invoice-total-value',rubles(invoice.net_amount_kopeks)));
+    totals.append(amount,invoicePaymentBadge(invoice));
+    facts.append(totals);
+    const rows = [['Дата документа',invoice.document_date_missing ? 'Не указана' : dayFormat(invoice.date)]];
+    if (invoice.created_on) rows.push(['Добавлено в приложение',dayFormat(invoice.created_on)]);
+    if (invoice.credit_kopeks) rows.push(['Стоимость документа',rubles(invoice.amount_kopeks)],['Уменьшение',rubles(invoice.credit_kopeks)]);
+    rows.push(['Оплачено компанией',rubles(invoice.company_paid_kopeks)]);
+    if (invoice.direct_paid_kopeks) rows.push(['Оплачено вами напрямую',rubles(invoice.direct_paid_kopeks)]);
+    for (const [label,value] of rows) {
+      const row = el('div','detail-row');
+      row.append(el('span','',label),el('strong','',value));
+      facts.append(row);
+    }
+    if (invoice.overpaid_kopeks) facts.append(el('p','warning','Переплата по документу: ' + rubles(invoice.overpaid_kopeks) + '. Уменьшение стоимости само по себе не возвращает деньги.'));
+    content.append(el('p','invoice-caption',invoice.title + ' · ' + invoice.kind),facts);
+    for (const file of invoice.documents) {
+      const button = el('button','invoice-file'), caption = el('span');
+      button.type = 'button';
+      button.dataset.document = file.id;
+      caption.append(el('strong','',file.name),el('small','','Открыть на весь экран'));
+      button.append(makeInvoiceTile(file),caption);
+      content.append(button);
+    }
+    if (!invoice.documents.length) content.append(el('p','item-meta','Файл накладной пока не опубликован.'));
+    if (accountMode && root.ARHITTEKCustomerDiscussion) {
+      const question = el('button','button invoice-question','Задать вопрос');
+      question.type = 'button';
+      question.id = 'invoice-question';
+      content.append(question);
+    }
+  }
   function renderDocuments(s) {
     const section = $('documents-content');
-    const invoices = s.accounting ? s.invoices.filter(invoice => !isWorkInvoice(invoice)) : s.invoices;
-    section.append(listPanel(invoices,renderInvoice,'Накладных по объекту пока нет.'));
+    const invoices = s.invoices.filter(invoice => isListedInvoice(s,invoice));
+    const list = listPanel(invoices,renderInvoiceRow,'Накладных по объекту пока нет.');
+    if (invoices.length) list.className = 'invoice-list';
+    section.append(list);
     if (s.other_costs.length) { section.append(el('h3','panel-title','Другие оплаченные затраты')); section.append(listPanel(s.other_costs,cost => { const item = el('div','item'), header = el('div','item-heading'); header.append(el('div','item-title',cost.title),el('div','item-amount',rubles(cost.amount_kopeks))); item.append(header,el('div','item-meta',dayFormat(cost.date))); return item; },'')); }
   }
   function renderReceipts(s) { $('receipts-content').append(listPanel(s.receipts,receipt => { const item = el('div','item'), header = el('div','item-heading'); header.append(el('div','item-title',receipt.title),el('div','item-amount','+ ' + rubles(receipt.amount_kopeks))); item.append(header,el('div','item-meta',dayFormat(receipt.date))); return item; },'Переводов компании пока нет.')); }
@@ -266,8 +339,11 @@
   let access = null, boundScope = null, snapshot = null, epoch = 0, request = null, refreshTimer = null, expiryTimer = null;
   let accountMode = false, ownerSession = null, loginAttempt = null, reportPending = false, activeSection = 'summary';
   let savedOnDevice = false;
-  let documentPreview = null, discussion = null;
-  const controllers = new Set(), downloading = new Set(), blobURLs = new Set();
+  let documentPreview = null, documentRequest = null, discussion = null, invoiceDiscussion = null;
+  let selectedInvoiceId = null, invoiceListScroll = 0;
+  let thumbnailObserver = null, thumbnailRequests = 0, largeThumbnailPending = false;
+  const invoiceThumbnails = new Map(), waitingThumbnails = new Set();
+  const controllers = new Set(), blobURLs = new Set();
   const deviceSessionKey = 'arhittek.customer.session.v2:' + root.location.pathname;
   const topLevel = root.parent === root;
   const standalone = root.navigator.standalone === true || root.matchMedia?.('(display-mode: standalone)').matches === true;
@@ -282,17 +358,22 @@
     $('state-title').textContent = title; $('state-message').textContent = message;
     $('state-retry').hidden = !(retry && access && enabled); $('document-status').textContent = '';
     for (const key of ['money-content','stages-content','works-content','documents-content','receipts-content','refunds-content']) $(key).replaceChildren();
+    clearInvoiceThumbnails();
+    $('invoice-detail-content').replaceChildren();
+    $('invoice-heading').textContent = '';
+    if (!access) selectedInvoiceId = null;
+    $('invoice-question-dialog').hidden = rechecking;
     $('refunds-section').hidden = true;
     $('project-name').textContent = ''; $('project-address').textContent = ''; $('project-status').textContent = ''; $('updated-at').textContent = '';
     root.document.title = 'Объект · ARHITTEK';
     root.clearTimeout(refreshTimer); root.clearTimeout(expiryTimer); refreshTimer = expiryTimer = null;
-    if (!rechecking) { closeDocumentViewer(); clearDiscussion(); }
+    if (!rechecking) { closeDocumentViewer(); clearDiscussion(); closeInvoiceQuestion(); }
     for (const url of blobURLs) { root.URL.revokeObjectURL(url); blobURLs.delete(url); }
   }
   function cancelRequests() {
     epoch++; request = null;
     for (const controller of controllers) controller.abort();
-    controllers.clear(); downloading.clear();
+    controllers.clear(); documentRequest = null;
   }
   function stop(title,message) {
     access = null; boundScope = null; ownerSession = null; savedOnDevice = false;
@@ -381,13 +462,14 @@
     discussion?.dispose?.(); discussion = null;
     $('discussion-content')?.replaceChildren();
   }
-  function mountDiscussion() {
-    const container = $('discussion-content'), module = root.ARHITTEKCustomerDiscussion;
-    if (!accountMode || discussion || !container || !module || !access || !snapshot) return;
+  function createDiscussion(container,contextIsActive,invoiceId = null) {
+    const module = root.ARHITTEKCustomerDiscussion;
+    if (!accountMode || !container || !module || !access || !snapshot) return null;
     const token = access, scope = boundScope;
-    const active = () => token === access && scope === boundScope && activeSection === 'questions';
-    discussion = module.mount({container,snapshot,onDenied:() => { if (active()) expire(); },onBack:() => showSection('summary'),call:async (endpoint,body) => {
+    const active = () => token === access && scope === boundScope && contextIsActive();
+    return module.mount({container,snapshot,onDenied:() => { if (active()) expire(); },call:async (endpoint,body) => {
       if (!active() || !['discussion','message'].includes(endpoint)) invalid();
+      if (invoiceId !== null && endpoint === 'message' && body.invoice_id !== invoiceId) invalid();
       const controller = new AbortController(); controllers.add(controller);
       try {
         const response = await call(endpoint,body,controller,token);
@@ -395,6 +477,68 @@
         return response;
       } finally { controllers.delete(controller); }
     }});
+  }
+  function mountDiscussion() {
+    if (!discussion) discussion = createDiscussion($('discussion-content'),() => activeSection === 'questions');
+  }
+  function clearInvoiceQuestion() {
+    invoiceDiscussion?.dispose?.();
+    invoiceDiscussion = null;
+    $('invoice-discussion-content').replaceChildren();
+    $('invoice-question-title').textContent = '';
+  }
+  function closeInvoiceQuestion() {
+    const dialog = $('invoice-question-dialog');
+    if (dialog.open && typeof dialog.close === 'function') dialog.close();
+    else dialog.removeAttribute('open');
+    dialog.hidden = false;
+    clearInvoiceQuestion();
+  }
+  function openInvoiceQuestion() {
+    const invoice = invoiceAt(selectedInvoiceId), dialog = $('invoice-question-dialog');
+    if (!invoice || !accountMode || dialog.hasAttribute('open')) return;
+    $('invoice-question-title').textContent = 'Вопрос по накладной' + (invoice.number.trim() ? ' № ' + invoice.number.trim() : '');
+    dialog.hidden = false;
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open','');
+    invoiceDiscussion = createDiscussion($('invoice-discussion-content'),() =>
+      dialog.hasAttribute('open') && !dialog.hidden && selectedInvoiceId === invoice.id,invoice.id);
+    if (!invoiceDiscussion?.openInvoice(invoice.id)) closeInvoiceQuestion();
+  }
+  function showSelectedInvoice() {
+    const content = $('invoice-detail-content'), page = $('invoice-page'), overview = $('portal-overview');
+    clearInvoiceThumbnails(content);
+    content.replaceChildren();
+    const invoice = activeSection === 'documents' ? invoiceAt(selectedInvoiceId) : null;
+    if (!invoice) {
+      selectedInvoiceId = null;
+      page.hidden = true; overview.hidden = false;
+      $('invoice-heading').textContent = '';
+      closeInvoiceQuestion();
+      return;
+    }
+    $('invoice-heading').textContent = invoiceLabel(invoice);
+    renderInvoiceDetails(invoice);
+    overview.hidden = true; page.hidden = false;
+    if (invoiceDiscussion) {
+      $('invoice-question-dialog').hidden = false;
+      invoiceDiscussion.update(snapshot);
+    }
+  }
+  function openInvoice(invoiceId) {
+    if (!invoiceAt(invoiceId) || activeSection !== 'documents') return;
+    selectedInvoiceId = invoiceId;
+    invoiceListScroll = root.scrollY;
+    showSelectedInvoice();
+    $('invoice-heading').focus({preventScroll:true});
+    root.scrollTo({top:0,left:0,behavior:'instant'});
+  }
+  function closeInvoice() {
+    const invoiceId = selectedInvoiceId;
+    selectedInvoiceId = null;
+    showSelectedInvoice();
+    $('documents-content').querySelector(`[data-invoice-open="${invoiceId}"]`)?.focus({preventScroll:true});
+    root.scrollTo({top:invoiceListScroll,left:0,behavior:'instant'});
   }
   function render(s) {
     $('project-name').textContent = s.project.name; $('project-address').textContent = s.project.address; $('project-status').textContent = s.project.status;
@@ -408,6 +552,7 @@
     }
     $('close-portal').hidden = !accountMode;
     showSection(activeSection);
+    showSelectedInvoice();
     if (documentPreview && !s.invoices.some(invoice => invoice.documents.some(file => file.id === documentPreview.id))) closeDocumentViewer();
     $('portal-state').hidden = true; $('portal-content').hidden = false;
     doc.title = s.project.name + ' · ARHITTEK'; schedule(s);
@@ -448,6 +593,120 @@
     if (type === 'image/png') return prefix([137,80,78,71,13,10,26,10]);
     if (type === 'image/webp') return prefix([82,73,70,70]) && bytes[8] === 87 && bytes[9] === 69 && bytes[10] === 66 && bytes[11] === 80;
     return false;
+  }
+  async function fetchDocument(file,controller) {
+    const response = await call('document',{document_id:file.id},controller);
+    const mediaType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (mediaType !== file.media_type || !MIME_TYPES.has(mediaType)) invalid();
+    const bytes = await responseBytes(response,Math.min(file.size_bytes,MAX_DOCUMENT_BYTES));
+    if (bytes.length !== file.size_bytes || !fileSignature(bytes,mediaType)) invalid();
+    return new Blob([bytes],{type:mediaType});
+  }
+  function watchThumbnail(tile,symbol,file) {
+    if (typeof root.IntersectionObserver !== 'function') return;
+    const image = el('img');
+    image.alt = '';
+    image.hidden = true;
+    tile.append(image);
+    if (!thumbnailObserver) thumbnailObserver = new root.IntersectionObserver(entries => {
+      for (const entry of entries) {
+        const thumbnail = invoiceThumbnails.get(entry.target);
+        if (!thumbnail) continue;
+        thumbnail.visible = entry.isIntersecting;
+        if (thumbnail.visible) waitingThumbnails.add(thumbnail);
+        else releaseThumbnail(thumbnail);
+      }
+      loadWaitingThumbnails();
+    },{rootMargin:'48px 0px'});
+    invoiceThumbnails.set(tile,{tile,symbol,image,file,visible:false,failed:false,controller:null,url:null});
+    thumbnailObserver.observe(tile);
+  }
+  function releaseThumbnail(thumbnail) {
+    waitingThumbnails.delete(thumbnail);
+    thumbnail.controller?.abort();
+    if (!thumbnail.url) return;
+    root.URL.revokeObjectURL(thumbnail.url);
+    thumbnail.url = null;
+    thumbnail.image.removeAttribute('src');
+    thumbnail.image.hidden = true;
+    thumbnail.symbol.hidden = false;
+  }
+  function clearInvoiceThumbnails(container = null) {
+    for (const [tile,thumbnail] of invoiceThumbnails) {
+      if (container && !container.contains(tile)) continue;
+      releaseThumbnail(thumbnail);
+      thumbnailObserver?.unobserve(tile);
+      invoiceThumbnails.delete(tile);
+    }
+    if (!container) {
+      thumbnailObserver?.disconnect();
+      thumbnailObserver = null;
+    }
+  }
+  async function thumbnailBlob(source,signal) {
+    if (signal.aborted) return null;
+    const url = root.URL.createObjectURL(source), image = el('img');
+    const interrupt = () => { image.src = ''; };
+    signal.addEventListener('abort',interrupt,{once:true});
+    try {
+      image.src = url;
+      await image.decode();
+      if (signal.aborted || !image.naturalWidth || !image.naturalHeight) return null;
+      const scale = Math.min(1,THUMBNAIL_SIZE / Math.max(image.naturalWidth,image.naturalHeight));
+      const canvas = el('canvas');
+      canvas.width = Math.max(1,Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1,Math.round(image.naturalHeight * scale));
+      canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+      return await new Promise(resolve => canvas.toBlob(resolve,'image/png'));
+    } finally {
+      signal.removeEventListener('abort',interrupt);
+      root.URL.revokeObjectURL(url);
+    }
+  }
+  function loadWaitingThumbnails() {
+    if (!access || !snapshot || doc.hidden) return;
+    for (const thumbnail of waitingThumbnails) {
+      if (!thumbnail.visible || thumbnail.failed || thumbnail.url || thumbnail.controller) {
+        waitingThumbnails.delete(thumbnail);
+        continue;
+      }
+      const large = thumbnail.file.size_bytes > LARGE_THUMBNAIL_BYTES;
+      if (largeThumbnailPending || thumbnailRequests >= THUMBNAIL_CONCURRENCY || (large && thumbnailRequests)) break;
+      waitingThumbnails.delete(thumbnail);
+      loadThumbnail(thumbnail,large);
+    }
+  }
+  async function loadThumbnail(thumbnail,large) {
+    const controller = new AbortController(), currentEpoch = epoch;
+    const stillVisible = () => thumbnail.visible && thumbnail.tile.isConnected && !thumbnail.tile.closest('[hidden]') &&
+      invoiceThumbnails.get(thumbnail.tile) === thumbnail && currentEpoch === epoch && !controller.signal.aborted && snapshot && access && !expired(snapshot);
+    thumbnail.controller = controller;
+    thumbnailRequests++;
+    if (large) largeThumbnailPending = true;
+    controllers.add(controller);
+    const timeout = root.setTimeout(() => { thumbnail.failed = true; controller.abort(); },10000);
+    try {
+      if (!stillVisible()) return;
+      const source = await fetchDocument(thumbnail.file,controller);
+      if (!stillVisible()) return;
+      const preview = await thumbnailBlob(source,controller.signal);
+      if (!stillVisible()) return;
+      if (!preview) invalid();
+      thumbnail.url = root.URL.createObjectURL(preview);
+      thumbnail.image.src = thumbnail.url;
+      thumbnail.symbol.hidden = true;
+      thumbnail.image.hidden = false;
+    } catch {
+      if (!controller.signal.aborted) thumbnail.failed = true;
+    } finally {
+      root.clearTimeout(timeout);
+      controllers.delete(controller);
+      thumbnail.controller = null;
+      thumbnailRequests--;
+      if (large) largeThumbnailPending = false;
+      if (controller.signal.aborted && !thumbnail.failed && thumbnail.visible && invoiceThumbnails.has(thumbnail.tile)) waitingThumbnails.add(thumbnail);
+      loadWaitingThumbnails();
+    }
   }
   function refresh() {
     if (request) return request;
@@ -562,22 +821,23 @@
     dialog.showModal();
   }
   async function downloadDocument(documentId,button) {
-    if (!snapshot || !access || downloading.has(documentId)) return;
+    if (!snapshot || !access || documentRequest?.id === documentId) return;
     if (expired(snapshot)) { expire(); return; }
     const file = snapshot.invoices.flatMap(invoice => invoice.documents).find(candidate => candidate.id === documentId);
     if (!file) return;
     const useViewer = typeof $('document-viewer')?.showModal === 'function';
     if (useViewer && documentPreview) closeDocumentViewer();
-    const currentEpoch = epoch, controller = new AbortController(); controllers.add(controller); downloading.add(documentId); button.disabled = true; $('document-status').textContent = 'Проверяем документ…';
+    documentRequest?.controller.abort();
+    const currentEpoch = epoch, controller = new AbortController();
+    documentRequest = {id:documentId,controller};
+    controllers.add(controller); button.disabled = true;
+    $('document-status').textContent = 'Проверяем документ…';
     try {
-      const response = await call('document',{document_id:file.id},controller);
-      const mediaType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-      if (mediaType !== file.media_type || !MIME_TYPES.has(mediaType)) invalid();
-      const bytes = await responseBytes(response,Math.min(file.size_bytes,MAX_DOCUMENT_BYTES));
-      if (bytes.length !== file.size_bytes || !fileSignature(bytes,mediaType)) invalid();
-      if (currentEpoch !== epoch || !access || !snapshot) return;
+      const blob = await fetchDocument(file,controller);
+      if (currentEpoch !== epoch || controller.signal.aborted || !access || !snapshot) return;
       if (expired(snapshot)) { expire(); return; }
-      const url = root.URL.createObjectURL(new Blob([bytes],{type:mediaType}));
+      if (!button.isConnected || button.closest('[hidden]')) { $('document-status').textContent = ''; return; }
+      const url = root.URL.createObjectURL(blob);
       const name = file.name.replace(/[\\/\u0000-\u001f\u007f]/g,'_');
       if (useViewer) {
         try { showDocumentViewer(url,file,name); } catch (error) { clearDocumentPreview(); throw error; }
@@ -589,10 +849,13 @@
       root.setTimeout(() => { root.URL.revokeObjectURL(url); blobURLs.delete(url); },1000);
       $('document-status').textContent = 'Документ передан в загрузки.';
     } catch (error) {
-      if (currentEpoch !== epoch || !access) return;
+      if (currentEpoch !== epoch || controller.signal.aborted || !access) return;
       if (error.denied) expire();
       else $('document-status').textContent = 'Документ не загружен. Повторите попытку или обратитесь в ARHITTEK.';
-    } finally { controllers.delete(controller); downloading.delete(documentId); button.disabled = false; }
+    } finally {
+      if (documentRequest?.controller === controller) documentRequest = null;
+      controllers.delete(controller); button.disabled = false;
+    }
   }
   function init() {
     const initial = new URL(root.location.href);
@@ -639,6 +902,11 @@
     root.history.replaceState(null,'',root.location.pathname + '?app=1'); openAccount();
   });
   $('download-report')?.addEventListener('click',downloadReport);
+  $('invoice-back')?.addEventListener('click',closeInvoice);
+  $('invoice-question-close')?.addEventListener('click',closeInvoiceQuestion);
+  $('invoice-question-dialog')?.addEventListener('close',event => {
+    if (!event.currentTarget.hasAttribute('open')) clearInvoiceQuestion();
+  });
   $('document-viewer-close')?.addEventListener('click',closeDocumentViewer);
   $('document-viewer')?.addEventListener('close',event => { if (!event.currentTarget.open) clearDocumentPreview(); });
   $('document-viewer-download')?.addEventListener('click',event => {
@@ -652,7 +920,14 @@
     event.preventDefault(); showSection(tab.dataset.portalView);
     tab.closest('nav')?.scrollIntoView?.({block:'start'});
   });
-  for (const section of ['documents-content','works-content']) $(section).addEventListener('click',event => {
+  $('documents-content').addEventListener('click',event => {
+    const open = event.target.closest('button[data-invoice-open]');
+    if (open) openInvoice(open.dataset.invoiceOpen);
+  });
+  $('invoice-detail-content').addEventListener('click',event => {
+    if (event.target.closest('#invoice-question')) openInvoiceQuestion();
+  });
+  for (const section of ['documents-content','works-content','invoice-detail-content']) $(section).addEventListener('click',event => {
     const button = event.target.closest('button[data-document]');
     if (button && $(section).contains(button)) downloadDocument(button.dataset.document,button);
     const question = event.target.closest('button[data-invoice-question]');

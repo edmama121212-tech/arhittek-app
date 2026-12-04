@@ -56,11 +56,12 @@ async function units() {
    s.cash.direct_paid_kopeks = invoice.direct_paid_kopeks;
    validateSnapshot(s);
    const w = dom.window;
+   w.scrollTo = () => {};
    driveFixtureLogin(w,s);
    const rendered = new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error(w.document.getElementById('state-title').textContent)), 2000);
     const observer = new w.MutationObserver(() => {
-     if (w.document.querySelector('#documents-content .badge')) {
+     if (w.document.querySelector('#documents-content [data-invoice-open]')) {
       observer.disconnect(); clearTimeout(timeout); resolve();
      }
     });
@@ -69,10 +70,12 @@ async function units() {
    w.eval(fs.readFileSync(path.join(root, 'client-portal.js'), 'utf8'));
    submitFixtureLogin(w);
    await rendered;
-   const badge = w.document.querySelector('#documents-content .badge');
+   w.document.querySelector('[data-portal-view=documents]').click();
+   w.document.querySelector('[data-invoice-open=invoice-1]').click();
+   const badge = w.document.querySelector('#invoice-detail-content .badge');
    assert.equal(badge.textContent, 'Оплачена');
    assert(badge.classList.contains('completed'));
-   assert.match(w.document.querySelector('#documents-content .warning').textContent, /Переплата по документу: 1/);
+   assert.match(w.document.querySelector('#invoice-detail-content .warning').textContent, /Переплата по документу: 1/);
   } finally { dom.window.close(); }
  });
  await check('A complete read-only snapshot conserves client funds and validates',()=>assert.equal(validateSnapshot(fixture()).cash.held_kopeks,22000000));
@@ -369,19 +372,34 @@ async function browsers() {
   await check('A transient backend failure permits retry without exposing old totals',async()=>{await open({status:503});assert.equal(await page.locator('#state-retry').isVisible(),true);assert.equal(await page.locator('#money-content').textContent(),'');});
   await check('Stored HTML-like public titles are text, never executable markup',async()=>{const s=fixture();s.project.name='<img src=x onerror=alert(1)>';s.invoices[0].title='<script>window.bad=true</script>';await open({snapshot:s});assert.equal(await page.locator('#project-name img').count(),0);assert.equal(await page.locator('#documents-content script').count(),0);assert.equal(await page.evaluate(()=>window.bad||false),false);});
   await check('Work completed and inspected remains different from customer acceptance',async()=>{await open();const text=await page.locator('#works-content').textContent();assert(text.includes('Выполнено'));assert(text.includes('Проверено прорабом'));assert(!text.includes('Принято заказчиком'));});
-  await check('Invoices show partial payments and direct payments separately',async()=>{const text=await page.locator('#documents-content').textContent();assert(text.includes('Оплачена частично'));assert(text.includes('Оплачено компанией'));assert(text.includes('Оплачено вами напрямую'));});
-  await check('Dated invoices show document and entry dates separately when they differ',async()=>{
+  await check('An invoice row is compact and the detail shows company and direct payments separately',async()=>{
+   await page.locator('[data-portal-view=documents]').click();
+   const row=page.locator('#documents-content .invoice-row');
+   assert.equal((await row.locator('.invoice-summary').innerText()).replace(/\s+/g,' ').trim(),'Накладная № Н-1 19.10.2026');
+   assert.doesNotMatch(await row.innerText(),/Оплачено|Задать вопрос|300\s000/);
+   await row.locator('.invoice-summary').click();
+   const text=await page.locator('#invoice-detail-content').innerText();
+   assert.match(text,/Оплачена частично/);
+   assert.match(text,/Оплачено компанией/);
+   assert.match(text,/Оплачено вами напрямую/);
+   await page.locator('#invoice-back').click();
+   assert(await row.isVisible());
+  });
+  await check('The invoice detail shows document and entry dates as independent facts',async()=>{
    for(const createdOn of ['2026-10-20','2026-10-19',null]){
     const snapshot=fixture();
     snapshot.invoices[0].created_on=createdOn;
     await open({snapshot});
-    const invoice=page.locator('#documents-content .item');
-    const text=await invoice.textContent();
-    assert.match(text,/Дата документа 19\.10\.2026/);
-    assert.match(await invoice.locator('.item-amount').textContent(),/300\s000\s₽/);
-    if(createdOn==='2026-10-20')assert.match(text,/Добавлено в приложение 20\.10\.2026/);
+    await page.locator('[data-portal-view=documents]').click();
+    await page.locator('[data-invoice-open=invoice-1]').click();
+    const invoice=page.locator('#invoice-detail-content');
+    const text=await invoice.innerText();
+    assert.match(text,/Дата документа\s+19\.10\.2026/);
+    assert.match(await invoice.locator('.invoice-total-value').textContent(),/300\s000\s₽/);
+    if(createdOn)assert.match(text,new RegExp('Добавлено в приложение\\s+'+createdOn.split('-').reverse().join('\\.')));
     else assert.doesNotMatch(text,/Добавлено в приложение/);
     assert.equal(calls.find(call=>call.endpoint==='snapshot').headers.accept,'application/json; profile=invoice-entry-date');
+    await page.locator('#invoice-back').click();
    }
   });
   await check('No private file URL appears in a document link',async()=>{assert.equal(await page.locator('#documents-content a[href]').count(),0);assert.equal(await page.locator('button[data-document]').count(),1);});
@@ -572,10 +590,14 @@ async function browsers() {
     await call('discussion',{});window.questionFixture=[snapshot.project.reference,id];
    }})};});
    await page.locator('[data-portal-view=documents]').click();
-   await page.locator('[data-invoice-question=invoice-1]').click();
+   await page.locator('[data-invoice-open=invoice-1]').click();
+   await page.locator('#invoice-question').click();
    await page.waitForFunction(()=>window.questionFixture);
    assert.deepEqual(await page.evaluate(()=>window.questionFixture),[SCOPE,'invoice-1']);
-   assert(await page.locator('[data-portal-section=questions]').isVisible());
+   assert(await page.locator('#invoice-question-dialog').isVisible());
+   assert(await page.locator('#invoice-page').isVisible());
+   await page.locator('#invoice-question-close').click();
+   await page.locator('#invoice-back').click();
    assert.equal(calls.find(call=>call.endpoint==='discussion').headers.authorization,'Bearer '+TOKEN);
   });
   await check('Sign-out clears visible data and revokes the opaque session',async()=>{

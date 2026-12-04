@@ -156,8 +156,10 @@ await check('Download reauthorization checks the same document and Storage bindi
 await check('SQL errors and server internals never reach error bodies',async()=>{const bad=createHandler({supabaseUrl:base,serviceKey:'SERVER_SECRET',finance,validate:validateSnapshot,cryptoApi:webcrypto,fetcher:async()=>{throw Error('SERVER_SECRET internal SQL password');}});const r=await bad(req());assert.equal(r.status,503);assert.equal(await r.text(),'{"error":"unavailable"}');});
 
 const scopedCalls=[];
+const savedMessages=[];
 let scopedReply;
 const scopedGateway=createHandler({supabaseUrl:base,serviceKey:'SERVER_SECRET',finance,validate:validateSnapshot,cryptoApi:webcrypto,
+ onMessageSaved:messageId=>{savedMessages.push(messageId);throw Error('Fixture push scheduling failure');},
  fetcher:async(url,options)=>{
   scopedCalls.push({url:new URL(url),params:JSON.parse(options.body),headers:options.headers});
   return Response.json(scopedReply);
@@ -264,6 +266,7 @@ await check('Posting an invoice question keeps its idempotency ID and invoice sc
  const message={id:id(71),invoice_id:id(11),role:'customer',body:'Доставка входит в сумму?',created_at:now()};
  const payload={message_id:message.id,body:' '+message.body+' ',invoice_id:message.invoice_id};
  scopedCalls.length=0;
+ savedMessages.length=0;
  scopedReply={...message,created_by:'INTERNAL_ACTOR'};
  const response=await scopedGateway(req('message',payload));
  assert.equal(response.status,200);
@@ -278,6 +281,48 @@ await check('Posting an invoice question keeps its idempotency ID and invoice sc
   assert.equal((await scopedGateway(req('message',invalid))).status,400);
   assert.equal(scopedCalls.length,0);
  }
+ assert.deepEqual(savedMessages,[message.id]);
+});
+await check('Owner push recovers by nonce, keeps lock-screen text generic, and only contacts known providers',async()=>{
+ const {createOwnerPush}=await import('../supabase/functions/construction-client-portal/owner-push.mjs');
+ const key='f'.repeat(64),messageId=id(88),sent=[],finished=[],claims=[];
+ const devices=[
+  {id:'1',lease:id(81),endpoint:'https://fcm.googleapis.com/fcm/send/fixture',p256dh:'a'.repeat(87),auth:'b'.repeat(22)},
+  {id:'2',lease:id(82),endpoint:'https://web.push.apple.com/synthetic',p256dh:'a'.repeat(87),auth:'b'.repeat(22)},
+  {id:'3',lease:id(83),endpoint:'https://fcm.googleapis.com@other.example/unsafe',p256dh:'a'.repeat(87),auth:'b'.repeat(22)}
+ ];
+ const push=createOwnerPush({supabaseUrl:base,serviceKey:'SERVER_SECRET',
+  fetcher:async(url,options)=>{
+   assert.equal(url.search,'');
+   const params=JSON.parse(options.body);
+   if(url.pathname.endsWith('/claim_construction_client_push')){
+    claims.push(params);
+    return Response.json(params.p_dispatch_key===key?{project_id:pid,deliveries:devices,body:'Do not display'}:null);
+   }
+   finished.push(params);
+   return Response.json(true);
+  },
+  deliver:async(subscription,payload,options)=>{
+   sent.push({subscription,payload:JSON.parse(payload),options});
+   if(subscription.endpoint.includes('apple.com'))throw {statusCode:503};
+  }
+ });
+ const recover=(body,headers={})=>new Request(base+'/functions/v1/construction-client-portal/push',{
+  method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)
+ });
+ assert.equal((await push.recover(recover({message_id:messageId,dispatch_key:'short'}))).status,400);
+ assert.equal((await push.recover(recover({message_id:messageId,dispatch_key:key},{origin}))).status,403);
+ assert.equal(claims.length,0);
+ const result=await push.recover(recover({message_id:messageId,dispatch_key:key}));
+ assert.equal(result.status,204);
+ assert.equal(await result.text(),'');
+ assert.equal(sent.length,2);
+ assert.equal(sent[0].options.topic,messageId.replace(/-/g,''));
+ assert.deepEqual(sent[0].payload,{
+  type:'customer-comments',title:'ARHITTEK',body:'Новое сообщение от заказчика',
+  tag:'customer-comments-'+messageId,url:'./index.html?customer-comments='+pid
+ });
+ assert.deepEqual(Object.fromEntries(finished.map(row=>[row.p_subscription_id,row.p_status])),{'1':'sent','2':'retry','3':'unavailable'});
 });
 for(const t of tests)console.log((t.pass?'PASS':'FAIL')+' '+t.name+(t.pass?'':'\n'+t.error));console.log(JSON.stringify({passed:tests.filter(t=>t.pass).length,total:tests.length}));if(tests.some(t=>!t.pass))process.exitCode=1;
 })();

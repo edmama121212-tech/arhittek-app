@@ -232,10 +232,12 @@ function renderConstruction(){
 
     return `<div data-key-activate tabindex="0" role="button" class="obj-card" onclick="openObjectView('${p.id}')">
       <div class="obj-head"><div><div class="obj-title">${escapeHtml(p.name)}</div><div class="obj-sub">${escapeHtml(p.address||'')}</div></div><div style="display:flex; align-items:center; gap:6px;">${st ? `<span class="status-chip" data-status="${escapeHtml(st.name)}">${escapeHtml(st.name)}</span>` : ''}<div class="obj-chevron">›</div></div></div>
+      <span class="customer-unread" data-customer-unread-project="${escapeHtml(p.id)}" role="img" hidden></span>
       <div class="studio-object-costs" style="margin-top:12px;">
         ${constructionSummaryHtml(fin,{includeDocumentTotals:false})}
       </div>
     </div>`;
   }).join('');
+  window.ARHITTEKCustomerUnread?.paint();
 }
 

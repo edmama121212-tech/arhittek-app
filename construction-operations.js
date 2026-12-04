@@ -1,3 +1,205 @@
+/* Owner-only counters for questions in construction objects. */
+(() => {
+  'use strict';
+
+  const destinationParameter = 'customer-comments';
+  const refreshInterval = 30_000;
+  const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+  let scope = null;
+  let landing = new URL(location.href).searchParams.get(destinationParameter);
+  let discussion = null;
+
+  function sessionScope() {
+    const owner = isOwner() && session?.token ? session : null;
+    if (scope?.token === owner?.token && scope?.employeeId === owner?.employeeId) return scope;
+    if (scope) clearTimeout(scope.readTimer);
+    discussion = null;
+    scope = owner ? { token: owner.token, employeeId: owner.employeeId, counts: new Map(), acknowledged: new Map(),
+      pending: new Map(), writing: false, readRetryAt: 0, revision: 0, aggregates: 0, lastRefresh: -Infinity } : null;
+    draw(scope?.counts);
+    return scope;
+  }
+
+  function paintNumber(element, count) {
+    const value = count > 99 ? '99+' : String(count);
+    element.hidden = count === 0;
+    element.textContent = count ? value : '';
+    if (count) element.setAttribute('aria-label', `Непрочитанные сообщения заказчиков — ${count}`);
+    else element.removeAttribute('aria-label');
+  }
+
+  function draw(counts) {
+    const total = counts ? [...counts.values()].reduce((sum, count) => sum + count, 0) : 0;
+    const badge = document.querySelector('[data-customer-unread-total]');
+    if (badge) paintNumber(badge, total);
+    for (const element of document.querySelectorAll('[data-customer-unread-project]')) {
+      paintNumber(element, counts?.get(element.dataset.customerUnreadProject) || 0);
+    }
+  }
+
+  function available() {
+    return !document.hidden && navigator.onLine !== false;
+  }
+
+  function parseCount(row) {
+    if (row?.unread_count === null || row?.unread_count === undefined) return null;
+    const count = Number(row?.unread_count);
+    return Number.isSafeInteger(count) && count >= 0 ? count : null;
+  }
+
+  async function refresh(force = true) {
+    const owner = sessionScope();
+    if (!owner || !available() || !state.financialDataReady) return;
+    if (owner.refreshing) {
+      if (force) owner.refreshAgain = true;
+      return owner.refreshing;
+    }
+    if (!force && Date.now() - owner.lastRefresh < refreshInterval) return;
+    owner.lastRefresh = Date.now();
+    const revision = owner.revision;
+    owner.refreshing = (async () => {
+      try {
+        const result = await sb.rpc('list_construction_client_unread');
+        if (sessionScope() !== owner || result.error || !Array.isArray(result.data)) return;
+        if (owner.revision !== revision) {
+          owner.refreshAgain = true;
+          return;
+        }
+        const next = new Map();
+        for (const row of result.data) {
+          const count = parseCount(row);
+          if (count && canAccessConstructionProject(row.project_id)) next.set(row.project_id, count);
+        }
+        const opened = discussion;
+        owner.counts = next;
+        owner.aggregates++;
+        draw(next);
+        if (opened?.isCurrent() && (next.get(opened.projectId) || 0) > 0) opened.reload();
+      } catch (_) {
+        // The last confirmed counts stay visible through a connection loss.
+      }
+    })();
+    try { await owner.refreshing; }
+    finally {
+      owner.refreshing = null;
+      if (sessionScope() === owner && owner.refreshAgain) {
+        owner.refreshAgain = false;
+        void refresh();
+      }
+    }
+  }
+
+  function scheduleRead(owner, delay = 250) {
+    if (!owner.pending.size || owner.readTimer || owner.writing || !available()) return;
+    owner.readTimer = setTimeout(() => {
+      owner.readTimer = null;
+      void writeRead(owner);
+    }, Math.max(delay, owner.readRetryAt - Date.now()));
+  }
+
+  async function writeRead(owner) {
+    if (sessionScope() !== owner || !available() || owner.writing) return;
+    owner.writing = true;
+    try {
+      for (const [projectId, seen] of owner.pending) {
+        if (!available() || sessionScope() !== owner) return;
+        if (!canAccessConstructionProject(projectId)) {
+          owner.pending.delete(projectId);
+          continue;
+        }
+        const group = [...seen].slice(0, 1000);
+        if (!group.length) continue;
+        const aggregates = owner.aggregates;
+        const result = await sb.rpc('mark_construction_client_comments_read', {
+          p_project_id: projectId, p_message_ids: group,
+        });
+        if (sessionScope() !== owner) return;
+        const row = Array.isArray(result.data) ? result.data[0] : result.data;
+        const count = parseCount(row);
+        if (result.error || row?.project_id !== projectId || count === null) throw new Error('Unconfirmed read receipt');
+        const acknowledged = owner.acknowledged.get(projectId) || new Set();
+        for (const id of group) { seen.delete(id); acknowledged.add(id); }
+        owner.acknowledged.set(projectId, acknowledged);
+        if (!seen.size) owner.pending.delete(projectId);
+        if (count) owner.counts.set(projectId, count);
+        else owner.counts.delete(projectId);
+        owner.revision++;
+        draw(owner.counts);
+        if (owner.aggregates !== aggregates) void refresh();
+      }
+    } catch (_) {
+      // Exact message IDs can be retried safely after reconnecting.
+      owner.readRetryAt = Date.now() + refreshInterval;
+    } finally {
+      owner.writing = false;
+    }
+    scheduleRead(owner);
+  }
+
+  function seen(projectId, ids) {
+    const owner = sessionScope();
+    if (!owner || !available() || !canAccessConstructionProject(projectId)) return;
+    const pending = owner.pending.get(projectId) || new Set();
+    const acknowledged = owner.acknowledged.get(projectId);
+    for (const id of ids) {
+      if (typeof id === 'string' && uuid.test(id) && !acknowledged?.has(id)) pending.add(id);
+    }
+    if (!pending.size) return;
+    owner.pending.set(projectId, pending);
+    scheduleRead(owner);
+  }
+
+  function openLanding() {
+    if (landing === null || document.readyState === 'loading' || !hasVerifiedAccess()) return;
+    const projectId = landing;
+    landing = null;
+    const url = new URL(location.href);
+    url.searchParams.delete(destinationParameter);
+    history.replaceState(history.state, '', url);
+    const owner = sessionScope();
+    if (!owner || !uuid.test(projectId) || !canAccessConstructionProject(projectId)) return;
+    owner.destination = projectId;
+    openObjectView(projectId);
+  }
+
+  function bindDiscussion(projectId, details, isCurrent, reload) {
+    const owner = sessionScope();
+    if (!owner || !isCurrent()) return;
+    discussion = { projectId, isCurrent: () => details.open && isCurrent(), reload };
+    draw(owner.counts);
+    if (owner.destination !== projectId) return;
+    owner.destination = null;
+    details.open = true;
+    const summary = details.querySelector('summary');
+    summary?.focus({ preventScroll: true });
+    summary?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }
+
+  function update(force = false) {
+    const owner = sessionScope();
+    if (!owner) return;
+    scheduleRead(owner);
+    void refresh(force);
+  }
+
+  new MutationObserver(() => { sessionScope(); }).observe(document.documentElement,
+    { attributes: true, attributeFilter: ['data-access'] });
+  window.addEventListener('arhittek-data-ready', () => {
+    update();
+    queueMicrotask(openLanding);
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    if (!state.financialDataReady) return;
+    update();
+    queueMicrotask(openLanding);
+  }, { once: true });
+  document.addEventListener('visibilitychange', () => { if (available()) update(true); });
+  window.addEventListener('focus', () => update());
+  window.addEventListener('online', () => update(true));
+  setInterval(update, refreshInterval);
+  window.ARHITTEKCustomerUnread = { refresh, seen, bindDiscussion, paint: () => draw(sessionScope()?.counts),
+    hasLanding: () => isOwner() && uuid.test(landing || '') && canAccessConstructionProject(landing) };
+})();
 /* Recover one invoice draft by its server ID after a lost response. */
 (() => {
   'use strict';
@@ -141,6 +343,7 @@
   let portalGeneration=0;
   let maskPortalAccount=null;
   let portalPreview=null;
+  let mountedPortal=null;
   const objectView=document.getElementById('view-object');
   const maskPortalSecrets=()=>maskPortalAccount?.();
   document.addEventListener('visibilitychange',()=>{if(document.hidden)maskPortalSecrets();});
@@ -281,7 +484,7 @@
     document.getElementById('objSummary')?.append(panel);
     const active=()=>generation===portalGeneration&&session?.token===token&&session?.isAdmin&&currentObjectId===project.id&&panel.isConnected;
     const ownerActive=()=>active()&&isOwner()&&!document.hidden&&(!objectView||objectView.classList.contains('active'));
-    let settings=null,busy=false;
+    let settings=null,busy=false,settingsRead=0;
     let linkTerm=null,linkDate='',messagesPanel=null,editingAccount=false,maskAccount=null;
     maskPortalAccount=()=>maskAccount?.();
     const completed=()=>settings?.completed??(findStatus(project.status_id)?.name==='Завершён');
@@ -400,7 +603,7 @@
       const details=document.createElement('details');
       details.dataset.clientMessages='';
       details.style.marginTop='16px';
-      details.innerHTML='<summary>Вопросы заказчика</summary><div data-message-list role="list"></div>'+
+      details.innerHTML='<summary>Вопросы заказчика <span class="customer-unread" role="img" hidden></span></summary><div data-message-list role="list"></div>'+
         '<p class="note" data-message-status role="status"></p>'+
         '<form data-reply-form><div class="field"><label for="client-reply-body">Ответ заказчику</label>'+
         '<p class="note" data-reply-target hidden></p><textarea id="client-reply-body" rows="3" required></textarea></div>'+
@@ -408,12 +611,53 @@
         '<button type="button" class="client-access-action" data-clear-reply hidden>Ответить без привязки</button></form>'+
         '<button type="button" class="client-access-action" data-refresh-messages>Обновить сообщения</button>';
       const list=details.querySelector('[data-message-list]');
+      details.querySelector('.customer-unread').dataset.customerUnreadProject=project.id;
       const status=details.querySelector('[data-message-status]');
       const form=details.querySelector('form'),body=form.querySelector('textarea');
       const replyTarget=form.querySelector('[data-reply-target]'),clearTarget=form.querySelector('[data-clear-reply]');
       const send=form.querySelector('[data-send-reply]'),reload=details.querySelector('[data-refresh-messages]');
       const canReply=()=>active()&&!completed()&&settings.published&&settings.portal_enabled;
-      let messages=[],target=null,pending=false,loaded=false,replyDraft=null;
+      let messages=[],target=null,pending=false,replyDraft=null,scanFrame=0;
+      const unread=window.ARHITTEKCustomerUnread;
+      const reading=()=>ownerActive()&&details.open;
+      const intersecting=new Set();
+      function reportVisible(){
+        scanFrame=0;
+        if(!unread||!reading()||document.querySelector('dialog[open],.sheet-overlay.active')||
+          document.getElementById('invoiceSheetOverlay')?.style.display==='flex')return;
+        const viewport=window.visualViewport;
+        const top=viewport?.offsetTop||0,bottom=top+(viewport?.height||innerHeight);
+        const header=document.querySelector('header')?.getBoundingClientRect();
+        const visibleTop=header?.top<=top+1?Math.max(header.bottom,top):top;
+        const nav=document.querySelector('.bottom-nav')?.getBoundingClientRect();
+        const visibleBottom=nav?.width>(viewport?.width||innerWidth)/2&&nav.bottom>=bottom-40&&nav.top>top?Math.min(nav.top,bottom):bottom;
+        const ids=[];
+        const rows=observer?intersecting:list.querySelectorAll('[data-customer-message-id]');
+        for(const row of rows){
+          const rect=row.getBoundingClientRect();
+          const visible=Math.min(rect.bottom,visibleBottom)-Math.max(rect.top,visibleTop);
+          if(rect.width>0&&rect.height>0&&visible>=Math.min(24,rect.height))ids.push(row.dataset.customerMessageId);
+        }
+        if(ids.length)unread.seen(project.id,ids);
+      }
+      function scheduleScan(){if(!scanFrame&&reading())scanFrame=requestAnimationFrame(reportVisible);}
+      const observer='IntersectionObserver' in window?new IntersectionObserver(entries=>{
+        for(const entry of entries){
+          if(entry.isIntersecting&&list.contains(entry.target))intersecting.add(entry.target);
+          else intersecting.delete(entry.target);
+        }
+        scheduleScan();
+      }):null;
+      window.addEventListener('scroll',scheduleScan,{passive:true});
+      window.visualViewport?.addEventListener('resize',scheduleScan);
+      document.addEventListener('visibilitychange',scheduleScan);
+      function dispose(){
+        observer?.disconnect();
+        cancelAnimationFrame(scanFrame);
+        window.removeEventListener('scroll',scheduleScan);
+        window.visualViewport?.removeEventListener('resize',scheduleScan);
+        document.removeEventListener('visibilitychange',scheduleScan);
+      }
       function invoiceLabel(invoiceId){
         const invoice=state.invoices?.find(row=>row.id===invoiceId&&row.project_id===project.id);
         return invoice?.number?'Накладная № '+invoice.number:'Накладная';
@@ -428,6 +672,8 @@
         for(const control of [send,clearTarget,body,...list.querySelectorAll('button')])control.disabled=pending||!canReply();
       }
       function render(){
+        observer?.disconnect();
+        intersecting.clear();
         list.replaceChildren();
         for(const message of messages){
           const row=document.createElement('article');row.className='client-access-entry';row.setAttribute('role','listitem');
@@ -441,8 +687,13 @@
             reply.addEventListener('click',()=>{selectTarget(message);body.focus();});row.append(reply);
           }
           list.append(row);
+          if(message.role==='customer'&&typeof message.id==='string'){
+            row.dataset.customerMessageId=message.id;
+            observer?.observe(row);
+          }
         }
         sync();
+        scheduleScan();
       }
       async function loadMessages(){
         if(pending||!active())return;
@@ -450,13 +701,17 @@
         try{
           const result=await portalRpc('get_construction_client_messages',{p_project_id:project.id},true);
           if(!active())return;
-          messages=result;loaded=true;render();status.textContent=messages.length?'':'Вопросов пока нет.';
+          messages=result;render();status.textContent=messages.length?'':'Вопросов пока нет.';
         }catch(error){if(active())status.textContent=error.message;}
         finally{pending=false;if(active())sync();}
       }
       clearTarget.onclick=()=>{selectTarget(null);body.focus();};
       reload.onclick=loadMessages;
-      details.addEventListener('toggle',()=>{if(details.open&&!loaded)loadMessages();});
+      details.addEventListener('toggle',()=>{
+        if(!details.open)return;
+        void loadMessages();
+        scheduleScan();
+      });
       form.onsubmit=async event=>{
         event.preventDefault();
         if(pending||!canReply())return;
@@ -476,12 +731,14 @@
         }catch(error){if(active())status.textContent=error.message;}
         finally{pending=false;if(active())sync();}
       };
-      return {element:details,render};
+      const reloadOpen=()=>{if(reading()&&!form.contains(document.activeElement)&&!body.value)void loadMessages();};
+      return {element:details,render,dispose,reloadOpen};
     }
     function showMessages(){
       if(!Object.hasOwn(settings,'account'))return;
       if(!messagesPanel)messagesPanel=createMessagesPanel();
       panel.append(messagesPanel.element);messagesPanel.render();
+      window.ARHITTEKCustomerUnread?.bindDiscussion(project.id,messagesPanel.element,ownerActive,messagesPanel.reloadOpen);
     }
     function draw(){
       if(!active())return;
@@ -543,15 +800,32 @@
       }));
       showMessages();syncButtons();
     }
-    async function refresh(){const result=await portalRpc('get_construction_client_settings',{p_project_id:project.id});if(active()){settings=result;draw();}}
-    async function perform(operation){if(busy||!active())return;busy=true;syncButtons();try{await operation();}catch(error){notice(error.message);}finally{busy=false;if(active())syncButtons();}}
+    async function refresh(onlyChanges=false){
+      if(onlyChanges&&busy)return;
+      const read=++settingsRead;
+      const result=await portalRpc('get_construction_client_settings',{p_project_id:project.id});
+      if(!active()||read!==settingsRead||(onlyChanges&&JSON.stringify(result)===JSON.stringify(settings)))return;
+      settings=result;draw();
+    }
+    async function perform(operation){if(busy||!active())return;settingsRead++;busy=true;syncButtons();try{await operation();}catch(error){notice(error.message);}finally{busy=false;if(active())syncButtons();}}
+    mountedPortal={panel,projectId:project.id,statusId:project.status_id,ownerActive,
+      dispose:()=>messagesPanel?.dispose(),refresh:()=>refresh(true).catch(error=>notice(error.message))};
     refresh().catch(error=>notice(error.message));
   }
   const renderSummary=window.renderObjectSummary;
   window.renderObjectSummary=function(project){
-    maskPortalSecrets();maskPortalAccount=null;
+    maskPortalSecrets();
+    const keepDiscussion=mountedPortal&&mountedPortal.projectId===project?.id&&mountedPortal.statusId===project.status_id&&
+      mountedPortal.ownerActive()&&state.financialDataReady!==false&&!state.financialDataError&&
+      mountedPortal.panel.querySelector('[data-client-messages][open]');
+    if(!keepDiscussion){mountedPortal?.dispose();mountedPortal=null;maskPortalAccount=null;}
     if(portalPreview&&(portalPreview.projectId!==project?.id||!portalPreview.isCurrent()))closePortalPreview(false);
-    const result=renderSummary.apply(this,arguments);mountPortal(project);return result;
+    const result=renderSummary.apply(this,arguments);
+    if(keepDiscussion){
+      document.getElementById('objSummary')?.append(mountedPortal.panel);
+      void mountedPortal.refresh();
+    }else mountPortal(project);
+    return result;
   };
 
   // Canonical private paths stay in records; short-lived URLs only reach images.

@@ -1,7 +1,10 @@
 // ARHITTEK: complete reads, consistent budgets and safe app updates.
-const CACHE = 'arhittek-v3.109-mobile-sheet-layout';
+const CACHE = 'arhittek-v3.110-customer-invoices-and-messages';
 const ASSETS = ['./index.html','./mobile-viewport.js','./mobile-viewport.css','./brief-media.js','./premium.css','./premium.js','./contract-pricing.js','./contract-customer.js','./employee-access.js','./data-access.js','./catalog-floors.js','./catalog-floors.css','./catalog-pdf-core.js','./catalog-quality.js','./catalog-pdf.js','./catalog-plan.js','./catalog-pdf-io.js','./catalog-ocr.js','./catalog-pdf-optimize-worker.js','./catalog-pdf.css','./financial-journal.js','./project-budget.js','./cash-finance.js','./finance-workspace.js','./finance-chat.js','./app-refresh.js','./construction-finance.js','./construction-workflow.js','./construction-operations.js','./client.css','./catalog.html','./tz.html','./landscape-brief.js','./manifest.json','./icon-192.png','./icon-512.png'];
 const APP_BASE = new URL('./', self.location.href);
+const APP_ENTRY = new URL('index.html', APP_BASE);
+const CUSTOMER_COMMENTS = 'customer-comments';
+const PROJECT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 // CDN-библиотеки — кэшируем отдельно от основных ASSETS: если jsdelivr на
 // момент установки недоступен, это не должно валить весь install (addAll — all-or-nothing).
 const CDN_ASSETS = [
@@ -74,33 +77,56 @@ self.addEventListener('fetch', e=>{
   );
 });
 
+function isStaffWindow(client){
+  if(!('focus' in client))return false;
+  const url=new URL(client.url);
+  return url.origin===APP_BASE.origin&&(url.pathname===APP_ENTRY.pathname||url.pathname===APP_BASE.pathname);
+}
+
+function notificationTarget(data){
+  let url;
+  try{url=new URL(data?.url||APP_ENTRY.href,APP_BASE);}catch(_){return APP_ENTRY;}
+  if(url.origin!==APP_BASE.origin||!url.pathname.startsWith(APP_BASE.pathname))return APP_ENTRY;
+  if(data?.type!==CUSTOMER_COMMENTS)return url;
+  const project=url.searchParams.get(CUSTOMER_COMMENTS);
+  if(url.pathname!==APP_ENTRY.pathname||!PROJECT_ID.test(project||''))return APP_ENTRY;
+  const target=new URL(APP_ENTRY.href);
+  target.searchParams.set(CUSTOMER_COMMENTS,project);
+  return target;
+}
+
 // Push-уведомления
 self.addEventListener('push', e=>{
   let data = {};
   try{ data = e.data ? e.data.json() : {}; }
   catch(_){ data = {body: e.data?.text() || ''}; }
   if(!data || typeof data !== 'object') data = {};
-  const title = data.title || 'ARHITTEK';
+  const isCustomerMessage = data.type === CUSTOMER_COMMENTS;
+  const title = isCustomerMessage ? 'ARHITTEK' : data.title || 'ARHITTEK';
   const options = {
-    body: data.body || '',
+    body: isCustomerMessage ? 'Новое сообщение от заказчика' : data.body || '',
     icon: './icon-192.png',
     badge: './icon-192.png',
     tag: data.tag || 'arhittek',
-    data: { url: data.url || './index.html' },
+    data: { type: data.type, url: notificationTarget(data).href },
     vibrate: [200, 100, 200],
   };
-  e.waitUntil(self.registration.showNotification(title, options));
+  const notice=self.registration.showNotification(title,options);
+  const refresh=isCustomerMessage?self.clients.matchAll({type:'window',includeUncontrolled:true}).then(clients=>{
+    for(const client of clients)if(isStaffWindow(client))client.postMessage({type:'arhittek:customer-comments'});
+  }).catch(()=>{}):null;
+  e.waitUntil(Promise.all([notice,refresh]));
 });
 
 self.addEventListener('notificationclick', e=>{
   e.notification.close();
   e.waitUntil(
     self.clients.matchAll({type:'window',includeUncontrolled:true}).then(async cs=>{
-      let url;
-      try{ url = new URL(e.notification.data?.url || './index.html', APP_BASE); }
-      catch(_){ url = new URL('./index.html', APP_BASE); }
-      if(url.origin !== APP_BASE.origin || !url.pathname.startsWith(APP_BASE.pathname)) url = new URL('./index.html', APP_BASE);
-      const match = cs.find(c=>c.url.startsWith(APP_BASE.href) && 'focus' in c);
+      const data=e.notification.data;
+      const url=notificationTarget(data);
+      const match=data?.type===CUSTOMER_COMMENTS
+        ?cs.find(isStaffWindow)
+        :cs.find(c=>c.url.startsWith(APP_BASE.href)&&'focus' in c);
       if(match){ if(match.url !== url.href && 'navigate' in match) await match.navigate(url.href); return match.focus(); }
       return self.clients.openWindow(url.href);
     })

@@ -184,6 +184,7 @@
       "src/features/construction/construction-finance.js"
     ],
     "construction-operations.js": [
+      "src/features/construction/customer-unread.js",
       "src/features/construction/construction-operations.js"
     ],
     "construction-workflow.js": [

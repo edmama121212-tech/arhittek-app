@@ -7,6 +7,11 @@ async function registerSW(){
     const reg = await navigator.serviceWorker.register('./sw.js');
     console.log('[SW] зарегистрирован:', reg.scope);
     window._swReg = reg;
+    navigator.serviceWorker.addEventListener('message', event=>{
+      if(event.source===navigator.serviceWorker.controller&&event.data?.type==='arhittek:customer-comments'){
+        window.ARHITTEKCustomerUnread?.refresh();
+      }
+    });
 
     // Принудительно проверяем обновления при каждом открытии приложения —
     // на iOS PWA без этого может надолго зависнуть на старой закэшированной версии
@@ -35,6 +40,7 @@ async function registerSW(){
       }
       window.location.reload();
     });
+    return reg;
   }catch(e){
     console.warn('[SW] ошибка регистрации:', e);
   }
@@ -55,68 +61,83 @@ function urlBase64ToUint8Array(base64String){
 
 // Подписывает текущее устройство на настоящий серверный push и сохраняет
 // подписку в push_subscriptions, привязанную к текущему сотруднику.
-async function subscribeToPush(){
-  try{
-    if(!('serviceWorker' in navigator) || !('PushManager' in window)) return;
-    if(!session) return;
-    const reg = window._swReg || await navigator.serviceWorker.ready;
-    if(!reg) return;
+let pushSetup = null;
+function supportsPush(){
+  return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+}
 
-    let sub = await reg.pushManager.getSubscription();
-    if(!sub){
-      sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
+function subscribeToPush(retry = false){
+  if(!supportsPush() || Notification.permission !== 'granted' || !hasVerifiedAccess()) return Promise.resolve(false);
+  const { token, employeeId } = session;
+  const isCurrent = ()=>session?.token===token&&session?.employeeId===employeeId&&hasVerifiedAccess();
+  if(pushSetup?.token===token && (pushSetup.status!=='failed' || !retry))return pushSetup.promise;
+  const setup={token,status:'pending',promise:null};
+  pushSetup=setup;
+  setup.promise=(async()=>{
+    try{
+      const registered=window._swReg||await staffWorkerRegistration;
+      if(!registered||!isCurrent())return false;
+      const active=registered.active?registered:await navigator.serviceWorker.ready;
+      let subscription=await active.pushManager.getSubscription();
+      if(!isCurrent())return false;
+      if(!subscription)subscription=await active.pushManager.subscribe({
+        userVisibleOnly:true,
+        applicationServerKey:urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
       });
+      if(!isCurrent())return false;
+      const {endpoint,keys}=subscription.toJSON();
+      const {error}=await sb.from('push_subscriptions').upsert({
+        endpoint,p256dh:keys.p256dh,auth:keys.auth,employee_id:employeeId,updated_at:new Date().toISOString(),
+      },{onConflict:'endpoint'});
+      if(error)throw error;
+      return isCurrent();
+    }catch(_){
+      return false;
     }
-    const json = sub.toJSON();
-    await sb.from('push_subscriptions').upsert({
-      endpoint: json.endpoint,
-      p256dh: json.keys.p256dh,
-      auth: json.keys.auth,
-      employee_id: session.employeeId,
-      updated_at: new Date().toISOString(),
-    }, { onConflict: 'endpoint' });
-  }catch(e){
-    console.warn('[Push] не удалось подписаться:', e);
-  }
+  })().then(ok=>{
+    if(pushSetup===setup){
+      setup.status=ok?'active':'failed';
+      if(isCurrent())renderNotifSettings();
+    }
+    return ok;
+  });
+  return setup.promise;
 }
 
 async function requestNotificationPermission(){
-  if(!('Notification' in window)) return false;
-  if(Notification.permission === 'granted'){ subscribeToPush(); return true; }
-  if(Notification.permission === 'denied') return false;
-  const result = await Notification.requestPermission();
-  if(result === 'granted') subscribeToPush();
-  renderNotifSettings();
-  return result === 'granted';
+  if(!supportsPush()||!hasVerifiedAccess()||Notification.permission==='denied')return false;
+  try{
+    if(Notification.permission==='default'&&await Notification.requestPermission()!=='granted')return false;
+    return await subscribeToPush(true);
+  }catch(_){return false;}
 }
 
 function renderNotifSettings(){
   const card = document.getElementById('notifSettingsCard');
   if(!card) return;
 
-  if(!('Notification' in window)){
+  if(!supportsPush()){
     card.innerHTML = `<div class="hint">Уведомления не поддерживаются этим браузером.</div>`;
     return;
   }
 
   const perm = Notification.permission;
 
-  if(perm === 'granted'){
+  const registration=pushSetup?.token===session?.token?pushSetup?.status:null;
+  if(perm==='granted'&&registration==='active'){
     card.innerHTML = `
       <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
         <div>
           <div style="font-size:13px; font-weight:600; color:#3ecf6b;">Уведомления включены</div>
-          <div class="hint" style="margin-top:2px;">Просрочки и важные события</div>
+          <div class="hint" style="margin-top:2px;">Сообщения заказчиков, просрочки и важные события</div>
         </div>
         <button class="btn btn-secondary" id="notifTestBtn" style="width:auto; padding:8px 14px; font-size:12px;">Тест</button>
       </div>
     `;
     const testBtn = document.getElementById('notifTestBtn');
-    if(testBtn) testBtn.addEventListener('click', ()=>{
-      sendLocalNotification('ARHITTEK', 'Тестовое уведомление', 'test');
-      showToast('Уведомление отправлено');
+    if(testBtn) testBtn.addEventListener('click', async ()=>{
+      const shown=await sendLocalNotification('ARHITTEK', 'Тестовое уведомление на этом устройстве', 'test');
+      showToast(shown?'Тестовое уведомление показано':'Не удалось показать тестовое уведомление');
     });
     return;
   }
@@ -134,31 +155,35 @@ function renderNotifSettings(){
     return;
   }
 
-  // default — ещё не спрашивали
+  const connecting=perm==='granted'&&registration==='pending';
+  const status=connecting?'Подключаем Push…':perm==='granted'?'Подключите Push на этом устройстве':'Уведомления выключены';
   card.innerHTML = `
     <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
       <div>
-        <div style="font-size:13px; font-weight:600;">Уведомления выключены</div>
-        <div class="hint" style="margin-top:2px;">Просрочки и важные события</div>
+        <div style="font-size:13px; font-weight:600;">${status}</div>
+        <div class="hint" style="margin-top:2px;">Сообщения заказчиков, просрочки и важные события</div>
       </div>
-      <button class="btn btn-primary" id="notifEnableBtn" style="width:auto; padding:8px 14px; font-size:12px;">Включить</button>
+      <button class="btn btn-primary" id="notifEnableBtn" style="width:auto; padding:8px 14px; font-size:12px;" ${connecting?'disabled':''}>Включить</button>
     </div>
   `;
   const enableBtn = document.getElementById('notifEnableBtn');
   if(enableBtn) enableBtn.addEventListener('click', async ()=>{
+    enableBtn.disabled=true;
     const ok = await requestNotificationPermission();
     if(ok) showToast('Уведомления включены');
+    else if(Notification.permission==='granted')showToast('Не удалось подключить Push. Попробуйте ещё раз.');
     renderNotifSettings();
   });
 }
 
-function sendLocalNotification(title, body, tag='arhittek'){
-  if(!('Notification' in window) || Notification.permission !== 'granted') return;
-  new Notification(title, {
-    body,
-    icon: './icon-192.png',
-    tag,
-  });
+async function sendLocalNotification(title,body,tag='arhittek'){
+  if(!('Notification' in window)||Notification.permission!=='granted')return false;
+  const options={body,icon:'./icon-192.png',tag};
+  try{
+    if(window._swReg?.active)await window._swReg.showNotification(title,options);
+    else new Notification(title,options);
+    return true;
+  }catch(_){return false;}
 }
 
 // Проверка просрочек — вызывается после loadAll
@@ -229,7 +254,7 @@ function showNotifPrompt(){
         <div style="font-size:24px;">🔔</div>
         <div style="flex:1;">
           <div style="font-size:13px;font-weight:600;margin-bottom:2px;">Включить уведомления?</div>
-          <div style="font-size:11px;color:rgba(255,255,255,0.5);">Просрочки и важные события</div>
+          <div style="font-size:11px;color:rgba(255,255,255,0.5);">Сообщения заказчиков, просрочки и важные события</div>
         </div>
         <button onclick="requestNotificationPermission().then(ok=>{ if(ok) showToast('Уведомления включены'); this.closest('[data-notif-toast]').remove(); })" style="background:var(--blue);color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">Включить</button>
         <button onclick="this.closest('[data-notif-toast]').remove()" style="background:transparent;color:rgba(255,255,255,0.4);border:none;font-size:18px;cursor:pointer;padding:4px;">×</button>
@@ -242,5 +267,10 @@ function showNotifPrompt(){
 }
 
 // Запуск
-registerSW();
-showNotifPrompt();
+const staffWorkerRegistration=registerSW();
+window.addEventListener('arhittek-data-ready',()=>{
+  if(!supportsPush()||!isOwner()||Notification.permission!=='default'||document.querySelector('[data-notif-toast]'))return;
+  if(window._arhittekNotifPromptShown)return;
+  window._arhittekNotifPromptShown=true;
+  showNotifPrompt();
+});

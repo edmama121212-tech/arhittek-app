@@ -692,5 +692,123 @@ const checks=[];async function check(name,fn){try{await fn();checks.push({name,p
   const published=(await db.query('select public.configure_construction_client_project($1,true,false,true,0) c',[draft])).rows[0].c;
   assert.equal(published.published,true);
  });
+ const unread=async()=>(await db.query('select public.list_construction_client_unread() counts')).rows[0].counts;
+ const mark=async(project,ids)=>(await db.query('select public.mark_construction_client_comments_read($1,$2::uuid[]) result',[project,ids])).rows[0].result;
+ const unreadCount=(project,count)=>({project_id:project,unread_count:count});
+ let notifyA,notifyB;
+ await check('Unread alerts initialize empty while earlier object discussions remain readable',async()=>{
+  await ownerMode();
+  assert((await ownerDiscussion(ID(2))).length>0);
+  const migration=fs.readdirSync(path.join(ROOT,'supabase/migrations')).find(name=>name.endsWith('_construction_customer_unread.sql'));
+  await db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations',migration),'utf8'));
+  assert.deepEqual(await unread(),[]);
+  await db.query('update public.projects set status_id=null where id=$1',[ID(2)]);
+  await publish(ID(2));
+  await createAccount(ID(1),'notice.a',originalPassword);
+  await createAccount(ID(2),'notice.b',originalPassword);
+  await serviceMode();
+  notifyA=await hashOf((await signIn('notice.a',originalPassword)).access);
+  notifyB=await hashOf((await signIn('notice.b',originalPassword)).access);
+ });
+ await check('New object questions and invoice comments each count once and company replies never count',async()=>{
+  await serviceMode();
+  const question=await postDiscussion(notifyA,ID(140),'Новый вопрос');
+  assert.deepEqual(await postDiscussion(notifyA,ID(140),'Новый вопрос'),question);
+  await postDiscussion(notifyB,ID(141),'Комментарий к накладной',ID(20));
+  await ownerMode();
+  await reply(ID(1),ID(142),'Ответ владельца');
+  assert.deepEqual(await unread(),[unreadCount(ID(1),1),unreadCount(ID(2),1)]);
+ });
+ await check('Reading rendered IDs preserves newer questions and never clears another object',async()=>{
+  await ownerMode();
+  const renderedIds=(await ownerDiscussion(ID(1))).map(m=>m.id);
+  await serviceMode();
+  await postDiscussion(notifyA,ID(143),'Вопрос во время чтения');
+  await ownerMode();
+  // Another insert can become visible after the owner's load even with an earlier timestamp.
+  await db.query("update arhittek_client_private.discussion_messages set created_at=now()-interval '1 second' where id=$1",[ID(143)]);
+  assert.deepEqual(await mark(ID(1),renderedIds.concat(ID(141))),unreadCount(ID(1),1));
+  assert.deepEqual(await mark(ID(1),renderedIds),unreadCount(ID(1),1));
+  assert.deepEqual(await unread(),[unreadCount(ID(1),1),unreadCount(ID(2),1)]);
+  assert.deepEqual(await mark(ID(1),[ID(143)]),unreadCount(ID(1),0));
+  assert.deepEqual(await unread(),[unreadCount(ID(2),1)]);
+ });
+ await check('Only the registered owner can read or clear alerts and receipts remain owner-specific',async()=>{
+  for(const session of ['', 'staff', 'legacy-admin']){
+   await db.query("select set_config('test.employee_session',$1,false)",[session]);
+   await db.exec('set role anon');
+   await assert.rejects(unread(),/Действие доступно владельцу/);
+   await assert.rejects(mark(ID(2),[ID(141)]),/Действие доступно владельцу/);
+   await db.exec('reset role');
+  }
+  await ownerMode();
+  await db.query("insert into public.employees values($1,'Second fixture owner')",[ID(105)]);
+  await db.query('update arhittek_security.app_owner set employee_id=$1 where singleton',[ID(105)]);
+  try{
+   await db.exec("set test.employee_session='legacy-admin';set role anon");
+   assert.deepEqual(await unread(),[unreadCount(ID(1),2),unreadCount(ID(2),1)]);
+  }finally{
+   await db.exec('reset role');
+   await db.query('update arhittek_security.app_owner set employee_id=$1 where singleton',[ID(9)]);
+  }
+  await ownerMode();
+  assert.deepEqual(await unread(),[unreadCount(ID(2),1)]);
+  await serviceMode();
+  await assert.rejects(unread(),/permission denied/);
+  await assert.rejects(db.query('select * from arhittek_client_private.discussion_read_receipts'),/permission denied/);
+ });
+ await check('Unread alerts for an earlier customer never resurface after reassignment',async()=>{
+  await ownerMode();
+  await db.query("update public.projects set client_name='Next fixture customer' where id=$1",[ID(2)]);
+  assert.deepEqual(await unread(),[]);
+  await publish(ID(2));
+  await createAccount(ID(2),'notice.next',updatedPassword);
+  await serviceMode();
+  const next=await hashOf((await signIn('notice.next',updatedPassword)).access);
+  assert.deepEqual(await discussion(next),[]);
+  await assert.rejects(discussion(notifyB),/Access denied/);
+  await ownerMode();
+  assert.deepEqual(await mark(ID(2),[ID(141)]),unreadCount(ID(2),0));
+  assert.deepEqual(await unread(),[]);
+ });
+ await check('Owner push queues new and migration-gap messages once and retries an expired lease',async()=>{
+  await ownerMode();
+  await db.exec(`
+   alter table public.employees add column active boolean default true,add column deleted_at timestamptz;
+   create table public.push_subscriptions(id bigint primary key,employee_id uuid not null,endpoint text,p256dh text,auth text);
+   insert into public.push_subscriptions values(91,'${ID(9)}','https://fcm.googleapis.com/fcm/send/fixture','key','auth'),
+     (92,'${ID(105)}','https://fcm.googleapis.com/fcm/send/other','key','auth');
+  `);
+  const migration=fs.readdirSync(path.join(ROOT,'supabase/migrations')).find(name=>name.endsWith('_construction_discussion_owner_push.sql'));
+  await db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations',migration),'utf8'));
+  const claim=async(id,key=null)=>(await db.query('select public.claim_construction_client_push($1,$2) job',[id,key])).rows[0].job;
+  const finish=async(id,delivery,status)=>(await db.query('select public.finish_construction_client_push($1,$2,$3,$4) ok',[id,delivery.id,delivery.lease,status])).rows[0].ok;
+  const eventIds=(await db.query('select message_id from arhittek_client_private.discussion_push_events order by message_id')).rows.map(row=>row.message_id);
+  assert.deepEqual(eventIds,[ID(140),ID(143)]);
+  await serviceMode();
+  const general=await postDiscussion(notifyA,ID(150),'Очередь уведомлений');
+  assert.deepEqual(await postDiscussion(notifyA,ID(150),'Очередь уведомлений'),general);
+  await postDiscussion(notifyA,ID(151),'Вопрос по накладной',ID(4));
+  assert.equal(await claim(ID(150),'a'.repeat(64)),null);
+  const job=await claim(ID(150));
+  assert.equal(job.project_id,ID(1));
+  assert.deepEqual(job.deliveries.map(row=>row.id),['91']);
+  assert.equal(await claim(ID(150)),null);
+  const delivery=job.deliveries[0];
+  await ownerMode();
+  await db.query("update arhittek_client_private.discussion_push_deliveries set available_at=now()-interval '1 second' where message_id=$1",[ID(150)]);
+  const {dispatch_key}= (await db.query('select dispatch_key from arhittek_client_private.discussion_push_events where message_id=$1',[ID(150)])).rows[0];
+  await serviceMode();
+  const retry=(await claim(ID(150),dispatch_key)).deliveries[0];
+  assert.notEqual(retry.lease,delivery.lease);
+  assert.equal(await finish(ID(150),delivery,'sent'),false);
+  assert.equal(await finish(ID(150),retry,'sent'),true);
+  assert.equal(await claim(ID(150)),null);
+  assert.equal((await claim(ID(151)).then(result=>result.project_id)),ID(1));
+  await ownerMode();
+  await db.exec('set role anon');
+  await assert.rejects(claim(ID(151)),/permission denied/);
+  await ownerMode();
+ });
  await db.close();for(const c of checks)console.log((c.pass?'PASS ':'FAIL ')+c.name+(c.pass?'':'\n'+c.error));console.log(JSON.stringify({passed:checks.filter(c=>c.pass).length,total:checks.length}));if(checks.some(c=>!c.pass))process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1;});

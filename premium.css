@@ -337,6 +337,17 @@ html{background:var(--bg)!important}body{max-width:none!important;margin:0!impor
   align-items: center;
   gap: 2px 6px;
 }
+.customer-unread{
+  display:inline-flex;align-items:center;justify-content:center;flex:none;
+  min-width:22px;min-height:22px;padding:2px 6px;border-radius:12px;
+  background:#b32632;color:#fff;font-size:12px;font-weight:700;line-height:1.2;
+  font-variant-numeric:tabular-nums;
+}
+.customer-unread[hidden]{display:none}
+.construction-nav-icon{position:relative}
+[data-customer-unread-total]{position:absolute;inset-block-start:-7px;inset-inline-start:calc(100% - 3px);min-width:18px;min-height:18px;padding:1px 4px;font-size:10px}
+[data-client-messages] summary .customer-unread{margin-inline-start:6px}
+[data-client-messages] summary{scroll-margin-top:80px}
 #obj-client-access .client-access-publication {
   margin-top: 12px;
   padding-top: 8px;

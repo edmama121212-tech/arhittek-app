@@ -144,7 +144,7 @@
   if(!/^[a-f0-9:.]{1,45}$/i.test(address)||(!ipv6&&!/^\d{1,3}(\.\d{1,3}){3}$/.test(address)))return 'unavailable';
   try{return new URL('http://'+(ipv6?'['+address+']':address)).hostname;}catch(_){return 'unavailable';}
  }
- function createHandler({supabaseUrl,serviceKey,fetcher=fetch,cryptoApi=globalThis.crypto,finance,validate,allowedOrigins=['https://edmama121212-tech.github.io']}){
+ function createHandler({supabaseUrl,serviceKey,fetcher=fetch,cryptoApi=globalThis.crypto,finance,validate,onMessageSaved,allowedOrigins=['https://edmama121212-tech.github.io']}){
   const base=new URL(supabaseUrl);if(base.protocol!=='https:'||base.pathname!=='/'||!serviceKey)throw Error('Invalid server configuration');
   const origins=new Set(allowedOrigins),encoder=new TextEncoder();
   let loginHmacKey;
@@ -209,6 +209,8 @@
      });
      const row=discussionRow(result);
      if(row.id!==body.message_id.toLowerCase()||row.invoice_id!==(body.invoice_id?.toLowerCase()??null)||row.role!=='customer')throw new Denied(503);
+     // A committed question must still return success if the push worker is busy.
+     try{onMessageSaved?.(row.id);}catch(_){}
      return reply(200,row);
     }
     const doc=await rpc('construction_client_document',{...params,p_document_id:body.document_id},ownerSession);

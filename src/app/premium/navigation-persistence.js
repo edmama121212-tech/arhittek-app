@@ -110,7 +110,7 @@ function restoreRoute(r){
 function attemptRestore(){
   if(!restoring||document.readyState==='loading'||!state.financialDataReady||!hasVerifiedAccess())return;
   if(document.getElementById('loginOverlay')?.style.display!=='none')return;
-  restoreRoute(bootRoute);
+  if(!window.ARHITTEKCustomerUnread?.hasLanding())restoreRoute(bootRoute);
   restoring=false;
   saveRouteNow();
 }

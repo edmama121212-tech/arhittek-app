@@ -14,12 +14,12 @@
   <link rel="manifest" href="./client-portal-manifest.json">
   <link rel="apple-touch-icon" href="./icon-180.png">
   <link rel="stylesheet" href="./mobile-viewport.css">
-  <link rel="stylesheet" href="./client-portal.css?v=saved-login">
+  <link rel="stylesheet" href="./client-portal.css?v=invoice-details">
   <script src="./mobile-viewport.js" defer></script>
   <script src="./client-portal-install.js?v=install-help-shortcut" defer></script>
   <script src="./client-report.js?v=fee-accrual" defer></script>
   <script src="./client-portal-discussion.js" defer></script>
-  <script src="./client-portal.js?v=fee-accrual" defer></script>
+  <script src="./client-portal.js?v=invoice-details" defer></script>
 </head>
 <body>
   <header class="portal-header">
@@ -65,6 +65,7 @@
       <button type="button" class="button" id="state-retry" hidden>Повторить проверку</button>
     </section>
     <div id="portal-content" hidden>
+      <div id="portal-overview">
       <section class="project-heading">
         <h1 id="project-name"></h1>
         <p id="project-address" class="muted"></p>
@@ -87,6 +88,12 @@
       <section id="project-works" class="portal-section" data-portal-section="works"><div class="section-heading"><h2>Работы</h2></div><div id="works-content"></div></section>
       <section id="project-stages" class="portal-section" data-portal-section="stages"><div class="section-heading"><h2>Ход ремонта</h2></div><div id="stages-content"></div></section>
       <section id="project-questions" class="portal-section" data-portal-section="questions" hidden><div class="section-heading"><h2>Вопросы по объекту</h2></div><div id="discussion-content"></div></section>
+      </div>
+      <section id="invoice-page" class="invoice-page" aria-labelledby="invoice-heading" hidden>
+        <button type="button" class="invoice-back" id="invoice-back">← К накладным</button>
+        <h1 id="invoice-heading" tabindex="-1"></h1>
+        <div id="invoice-detail-content"></div>
+      </section>
       <p id="document-status" role="status" aria-live="polite"></p>
       <footer class="portal-footer">Информация по вашему объекту · ARHITTEK</footer>
     </div>
@@ -100,6 +107,13 @@
       </div>
     </header>
     <div id="document-viewer-content"></div>
+  </dialog>
+  <dialog id="invoice-question-dialog" aria-labelledby="invoice-question-title">
+    <header class="invoice-question-heading">
+      <h2 id="invoice-question-title"></h2>
+      <button type="button" class="button secondary" id="invoice-question-close">Закрыть</button>
+    </header>
+    <div id="invoice-discussion-content"></div>
   </dialog>
   <noscript><p class="portal-state">Для работы кабинета включите JavaScript.</p></noscript>
 </body>
