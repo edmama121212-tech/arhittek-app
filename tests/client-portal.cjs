@@ -430,7 +430,7 @@ async function browsers() {
    const install=page.locator('#install-button');
    const help=page.locator('#install-help');
    assert(await help.isVisible());
-   assert.match(await help.textContent(),/Chrome.*Создать ярлык/i);
+   assert.match(await help.textContent(),/Chrome.*Войти в кабинет.*Создать ярлык/i);
    assert.equal(await install.isVisible(),false);
    assert.equal(await offerInstallPrompt('accepted'),true);
    await install.waitFor();
@@ -441,6 +441,7 @@ async function browsers() {
    await install.evaluate(button=>button.click());
    assert.equal(await page.evaluate(()=>window.installPromptCalls),1);
    assert.match(await help.textContent(),/когда появится.*иконк/i);
+   assert.match(await help.textContent(),/Если иконка не появилась.*Войти в кабинет.*ярлык/i);
    assert.equal(await page.locator('#portal-content').isVisible(),false);
    assert.equal(calls.length,0);
    await page.locator('#installer-login').click();
@@ -458,7 +459,7 @@ async function browsers() {
     await install.waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>window.installPromptCalls),1);
     assert(await help.isVisible());
-    assert.match(await help.textContent(),/Chrome.*Создать ярлык/i);
+    assert.match(await help.textContent(),/Chrome.*Войти в кабинет.*Создать ярлык/i);
     assert(await page.locator('#installer-login').isVisible());
     assert.equal(calls.length,0);
    }

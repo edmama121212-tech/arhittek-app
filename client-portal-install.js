@@ -10,17 +10,19 @@
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const android = /Android/.test(navigator.userAgent);
   let manualHelp = help.textContent;
+  let acceptedHelp = 'Откройте кабинет с главного экрана, когда появится иконка «Заказчик».';
   if (appleMobile) {
     manualHelp = 'Откройте ссылку в Safari. Нажмите «Поделиться» → «На экран „Домой“» → «Добавить». Если есть пункт «Открыть как веб-приложение», включите его перед добавлением.';
   } else if (android) {
-    manualHelp = 'В Chrome нажмите ⋮ → «Установить и создать ярлык» или «Добавить на главный экран». Если установка недоступна, выберите «Создать ярлык».';
+    manualHelp = 'В Chrome нажмите «Войти в кабинет», затем ⋮ → «Установить и создать ярлык» (или «Добавить на главный экран»). Если установка недоступна, выберите «Создать ярлык».';
+    acceptedHelp += ' Если иконка не появилась, нажмите «Войти в кабинет» и создайте ярлык в Chrome.';
   }
 
   function updateActions() {
     button.hidden = !deferredPrompt && !prompting;
     button.disabled = prompting;
     login.classList.toggle('quiet', !button.hidden);
-    help.textContent = accepted ? 'Откройте кабинет с главного экрана, когда появится иконка «Заказчик».' :
+    help.textContent = accepted ? acceptedHelp :
       button.hidden ? manualHelp : 'Нажмите «Добавить на экран» и подтвердите установку.';
   }
   updateActions();
