@@ -61,7 +61,7 @@ async function units() {
   const {JSDOM}=require('jsdom');
   const s=fixture();
   s.accounting={received_kopeks:41000000,spent_kopeks:17500000,remaining_kopeks:23500000,fee_from_budget_kopeks:2500000,fee_paid_kopeks:3500000,fee_agreed_kopeks:5000000,fee_remaining_kopeks:1500000};
-  s.invoices[0].kind='Работа';
+  Object.assign(s.invoices[0],{kind:'Работа',created_on:'2026-10-19',document_date_missing:true});
   assert.throws(()=>validateSnapshot({...s,accounting:{...s.accounting,fee_remaining_kopeks:0}}));
   assert.throws(()=>validateSnapshot({...s,accounting:{...s.accounting,other_balance_kopeks:100}}));
   const html=fs.readFileSync(path.join(root,'client-portal.html'),'utf8');
@@ -87,7 +87,12 @@ async function units() {
    assert.match(money,/Выплачено35\s000/);
    assert.match(money,/Осталось выплатить15\s000/);
    assert.doesNotMatch(money,/15%/);
-   assert.match(w.document.getElementById('works-content').textContent,/Смеси для подготовки/);
+   const work=w.document.querySelector('#works-content .item');
+   assert.match(work.textContent,/Смеси для подготовки/);
+   assert.match(work.querySelector('.item-amount').textContent,/300\s000\s₽/);
+   assert.match(work.textContent,/Оплачено компанией: 150\s000\s₽/);
+   assert.match(work.textContent,/Дата документа —/);
+   assert.match(work.textContent,/Добавлено в приложение 19\.10\.2026/);
    assert(w.document.querySelector('#works-content button[data-document="document-1"]'));
    assert.equal(w.document.querySelector('#documents-content button[data-document]'),null);
   }finally{dom.window.close();}
@@ -107,6 +112,18 @@ async function units() {
  await check('Unknown fields are rejected at every nested DTO boundary',()=>{for(const get of [s=>s.project,s=>s.pricing,s=>s.cash,s=>s.stages[0],s=>s.work_items[0],s=>s.invoices[0],s=>s.invoices[0].documents[0],s=>s.receipts[0],s=>s.row_counts])rejected(s=>get(s).internal_note='PRIVATE');});
  await check('Mixed project scopes cannot enter the visible snapshot',()=>{for(const get of [s=>s.stages[0],s=>s.work_items[0],s=>s.invoices[0],s=>s.invoices[0].documents[0],s=>s.receipts[0]])rejected(s=>get(s).scope_ref='scope-project-b');});
  await check('A document bound to a different invoice is rejected',()=>rejected(s=>s.invoices[0].documents[0].invoice_id='invoice-b'));
+ await check('An optional invoice entry date is historical and only substitutes for a missing document date',()=>{
+  for(const created_on of [null,'2026-10-20']){
+   const snapshot=fixture();
+   snapshot.invoices[0].created_on=created_on;
+   validateSnapshot(snapshot);
+  }
+  for(const created_on of ['2026-02-30','2099-01-01',undefined]){
+   rejected(snapshot=>{snapshot.invoices[0].created_on=created_on;});
+  }
+  rejected(snapshot=>Object.assign(snapshot.invoices[0],{created_on:'2026-10-20',document_date_missing:true}));
+  rejected(snapshot=>Object.assign(snapshot.invoices[0],{created_on:'2026-10-19',document_date_missing:false}));
+ });
  await check('A work row bound to an unknown stage is rejected',()=>rejected(s=>s.work_items[0].stage_id='stage-b'));
  await check('Storage URLs, paths and buckets are forbidden fields',()=>{for(const key of ['url','photo_url','storage_path','bucket'])rejected(s=>s.invoices[0].documents[0][key]='private/other-project');});
  await check('A missing row count cannot masquerade as complete history',()=>rejected(s=>s.row_counts.invoices=2));
@@ -236,6 +253,20 @@ async function browsers() {
   await check('Stored HTML-like public titles are text, never executable markup',async()=>{const s=fixture();s.project.name='<img src=x onerror=alert(1)>';s.invoices[0].title='<script>window.bad=true</script>';await open({snapshot:s});assert.equal(await page.locator('#project-name img').count(),0);assert.equal(await page.locator('#documents-content script').count(),0);assert.equal(await page.evaluate(()=>window.bad||false),false);});
   await check('Work completed and inspected remains different from customer acceptance',async()=>{await open();const text=await page.locator('#works-content').textContent();assert(text.includes('Выполнено'));assert(text.includes('Проверено прорабом'));assert(!text.includes('Принято заказчиком'));});
   await check('Invoices show partial payments and direct payments separately',async()=>{const text=await page.locator('#documents-content').textContent();assert(text.includes('Оплачена частично'));assert(text.includes('Оплачено компанией'));assert(text.includes('Оплачено вами напрямую'));});
+  await check('Dated invoices show document and entry dates separately when they differ',async()=>{
+   for(const createdOn of ['2026-10-20','2026-10-19',null]){
+    const snapshot=fixture();
+    snapshot.invoices[0].created_on=createdOn;
+    await open({snapshot});
+    const invoice=page.locator('#documents-content .item');
+    const text=await invoice.textContent();
+    assert.match(text,/Дата документа 19\.10\.2026/);
+    assert.match(await invoice.locator('.item-amount').textContent(),/300\s000\s₽/);
+    if(createdOn==='2026-10-20')assert.match(text,/Добавлено в приложение 20\.10\.2026/);
+    else assert.doesNotMatch(text,/Добавлено в приложение/);
+    assert.equal(calls.find(call=>call.endpoint==='snapshot').headers.accept,'application/json; profile=invoice-entry-date');
+   }
+  });
   await check('No private file URL appears in a document link',async()=>{assert.equal(await page.locator('#documents-content a[href]').count(),0);assert.equal(await page.locator('button[data-document]').count(),1);});
   await check('A known document downloads only through the scoped gateway',async()=>{const [download]=await Promise.all([page.waitForEvent('download'),page.locator('[data-document="document-1"]').click()]);assert.equal(download.suggestedFilename(),'Накладная.pdf');const request=calls.find(call=>call.endpoint==='document');assert.equal(request.body,'{"document_id":"document-1"}');assert.equal(request.headers.authorization,'Bearer '+TOKEN);assert(!request.url.includes(TOKEN));});
   await check('A tampered document ID cannot trigger a network request',async()=>{const before=calls.length;await page.evaluate(()=>{const b=document.querySelector('button[data-document]');b.dataset.document='document-from-other-project';b.click();});await page.waitForTimeout(30);assert.equal(calls.length,before);});

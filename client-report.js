@@ -245,8 +245,10 @@
   function* reportSections(snapshot) {
     const payments = entries => entries.map(entry => [entry.title, day(entry.date), amount(entry.amount_kopeks)]);
     const invoiceRow = entry => {
-      const detail = [day(entry.date), entry.number && '№ ' + entry.number, entry.kind,
+      const documentDay = entry.document_date_missing ? '—' : day(entry.date);
+      const detail = ['Дата документа ' + documentDay, entry.number && '№ ' + entry.number, entry.kind,
         'Оплачено компанией: ' + amount(entry.company_paid_kopeks)];
+      if (entry.created_on && (entry.document_date_missing || entry.created_on !== entry.date)) detail.push('Добавлено в приложение ' + day(entry.created_on));
       if (entry.direct_paid_kopeks) detail.push('Напрямую: ' + amount(entry.direct_paid_kopeks));
       if (entry.credit_kopeks) detail.push('Уменьшение: ' + amount(entry.credit_kopeks));
       if (entry.overpaid_kopeks) detail.push('Переплата: ' + amount(entry.overpaid_kopeks));

@@ -12,16 +12,17 @@ const invoice = {id:'invoice-a',project_id:project.id,number:'11'};
 const question = {id:'question-a',role:'customer',invoice_id:invoice.id,body:'Объясните <img src=x> по оплате.',created_at:new Date(fixedNow).toISOString()};
 const nextPaint = () => new Promise(resolve=>setImmediate(resolve));
 
-function fixture(){
+function fixture({owner=true}={}){
   const dom=new JSDOM('<div id="objSummary"></div>',{
-    url:'https://app.test/arhittek-app/?project=private#detail',runScripts:'outside-only'
+    url:'https://app.test/arhittek-app/?project=private#detail',runScripts:'outside-only',pretendToBeVisual:true
   });
   const w=dom.window,calls=[],copied=[];
   const settings={published:true,portal_enabled:true,completed:false,account:null,grants:[]};
   const messages=[question];
-  let failReply=false;
+  let failReply=false,savedPassword=null,holdReveal=null;
   Object.assign(w,{
     TextEncoder,session:{isAdmin:true,token:'admin'},currentObjectId:project.id,state:{invoices:[invoice]},
+    isOwner:()=>owner,
     canAccessConstructionProject:id=>id===project.id,financeToday:()=> '2026-12-04',
     findStatus:()=>({name:'В процессе'}),escapeHtml:String,
     renderObjectSummary:()=>w.document.querySelector('#objSummary').replaceChildren(),
@@ -34,10 +35,17 @@ function fixture(){
     if(name==='get_construction_client_settings')return {data:{...settings}};
     if(name==='configure_construction_client_account'){
       settings.account={login:args.p_login.toLowerCase(),expires_at:args.p_expires_at};
+      if(args.p_password!==null)savedPassword=args.p_password;
       return {data:settings.account};
+    }
+    if(name==='get_construction_client_credentials'){
+      const reveal=holdReveal;holdReveal=null;
+      if(reveal)await reveal;
+      return {data:{...settings.account,password:savedPassword}};
     }
     if(name==='revoke_construction_client_account'){
       settings.account=null;
+      savedPassword=null;
       return {data:true};
     }
     if(name==='get_construction_client_messages')return {data:[...messages]};
@@ -53,6 +61,8 @@ function fixture(){
   w.eval(source);
   return {
     w,calls,copied,settings,failReply:()=>{failReply=true;},
+    resetRecovery:()=>{savedPassword=null;},
+    holdReveal:()=>{let release;holdReveal=new Promise(resolve=>{release=resolve;});return release;},
     get:selector=>w.document.querySelector(selector),
     mount:async()=>{w.renderObjectSummary(project);await nextPaint();},
     submit:async(form)=>{form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await nextPaint();},
@@ -66,7 +76,9 @@ function fixture(){
     await f.mount();
     const form=()=>get('[data-client-account]');
     const login=()=>get('#client-account-login'),password=()=>get('#client-account-password');
+    const eye=()=>get('[data-account-password-eye]');
     const writeCalls=()=>f.calls.filter(call=>call.name==='configure_construction_client_account');
+    const revealCalls=()=>f.calls.filter(call=>call.name==='get_construction_client_credentials');
     assert.equal(get('[data-copy-installer]'),null);
     login().value='Клиент';password().value='demo-pass';
     await f.submit(form());
@@ -74,13 +86,35 @@ function fixture(){
 
     const chosenPassword=' demo-pass ';
     login().value='  Client.A  ';password().value=chosenPassword;
+    eye().click();
+    assert.equal(password().type,'text');
+    assert.equal(password().value,chosenPassword);
+    assert.equal(eye().getAttribute('aria-label'),'Скрыть пароль');
+    eye().click();
+    assert.equal(password().type,'password');
+    assert.equal(password().value,chosenPassword);
+    assert.equal(revealCalls().length,0);
     await f.submit(form());
     assert.deepEqual(writeCalls()[0].args,{
       p_project_id:project.id,p_login:'Client.A',p_password:chosenPassword,p_expires_at:null
     });
     assert.equal(password().type,'password');
     assert.equal(password().value,'');
+    assert.equal(password().readOnly,true);
     assert.equal(login().value,'client.a');
+    assert.equal(login().readOnly,true);
+    assert.equal(revealCalls().length,0);
+    eye().click();await nextPaint();
+    assert.deepEqual(revealCalls()[0].args,{p_project_id:project.id});
+    assert.equal(password().type,'text');
+    assert.equal(password().value,chosenPassword);
+    eye().click();
+    assert.equal(password().value,'');
+    assert.equal(password().type,'password');
+    const release=f.holdReveal();eye().click();
+    f.w.dispatchEvent(new f.w.Event('pagehide'));release();await nextPaint();
+    assert.equal(password().value,'');
+    assert.equal(password().type,'password');
     get('[data-copy-installer]').click();await nextPaint();
     assert.deepEqual(f.copied,['https://app.test/arhittek-app/client-portal.html?install=1']);
     assert.equal(f.w.localStorage.length,0);
@@ -89,12 +123,32 @@ function fixture(){
     const expiresAt='2026-12-23T12:00:00Z';
     f.settings.account={login:'client.a',expires_at:expiresAt};await f.mount();
     assert.equal(get('[data-link-term]').value,'current');
-    password().value='new-pass';await f.submit(form());
-    assert.equal(writeCalls().at(-1).args.p_expires_at,expiresAt);
+    get('[data-edit-account]').click();
+    assert.equal(login().readOnly,false);
+    assert.equal(login().value,'client.a');
+    assert.equal(password().value,'');
+    login().value='updated.client';await f.submit(form());
+    assert.deepEqual(writeCalls().at(-1).args,{
+      p_project_id:project.id,p_login:'updated.client',p_password:null,p_expires_at:expiresAt
+    });
+    eye().click();await nextPaint();assert.equal(password().value,chosenPassword);
+    f.w.dispatchEvent(new f.w.Event('pagehide'));
+    assert.equal(password().type,'password');assert.equal(password().value,'');
+
+    f.resetRecovery();eye().click();await nextPaint();
+    assert.match(get('[data-access-status]').textContent,/Старый пароль можно заменить/);
+    assert.equal(password().type,'password');assert.equal(password().value,'');
+    get('[data-edit-account]').click();password().value='new-pass';await f.submit(form());
+    assert.deepEqual(writeCalls().at(-1).args,{
+      p_project_id:project.id,p_login:'updated.client',p_password:'new-pass',p_expires_at:expiresAt
+    });
+    eye().click();await nextPaint();assert.equal(password().value,'new-pass');
+    get('[data-edit-account]').click();password().value='unsaved-pass';get('[data-cancel-account]').click();
+    assert.equal(password().value,'');assert.equal(password().type,'password');
     get('[data-revoke-account]').click();await nextPaint();
     assert.equal(f.calls.at(-2).name,'revoke_construction_client_account');
     assert.equal(get('[data-copy-installer]'),null);
-    console.log('PASS: Owner account lifecycle, stored term and credential-free install link');
+    console.log('PASS: Owner account fields, gated password reveal, separate changes and credential-free install link');
 
     const thread=get('[data-client-messages]');
     assert.equal(f.calls.some(call=>call.name==='get_construction_client_messages'),false);
@@ -106,16 +160,23 @@ function fixture(){
     list.querySelector('button').click();
     body.value='Это оплата за материал.';
     await f.submit(reply);
-    assert.deepEqual(f.calls.at(-1),{
+    const replyCall=f.calls.at(-1);
+    assert.match(replyCall.args.p_message_id,/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
+    assert.notEqual(replyCall.args.p_message_id,question.id);
+    assert.deepEqual(replyCall,{
       name:'post_construction_client_reply',
-      args:{p_project_id:project.id,p_message_id:question.id,p_body:'Это оплата за материал.',p_invoice_id:invoice.id}
+      args:{p_project_id:project.id,p_message_id:replyCall.args.p_message_id,p_body:'Это оплата за материал.',p_invoice_id:invoice.id}
     });
     assert.equal(body.value,'');
     assert.match(list.textContent,/Это оплата за материал/);
     f.failReply();body.value='Общий ответ';await f.submit(reply);
     assert.equal(f.calls.at(-1).args.p_invoice_id,null);
-    assert.equal(f.calls.at(-1).args.p_message_id,null);
+    const pendingReply=f.calls.at(-1).args.p_message_id;
+    assert.match(pendingReply,/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
+    assert.notEqual(pendingReply,replyCall.args.p_message_id);
     assert.equal(body.value,'Общий ответ');
+    await f.submit(reply);
+    assert.equal(f.calls.at(-1).args.p_message_id,pendingReply);
 
     f.settings.completed=true;f.settings.published=false;await f.mount();
     assert.ok(get('[data-client-messages]'));
@@ -123,4 +184,16 @@ function fixture(){
     assert.equal(form(),null);
     console.log('PASS: Scoped conversation, invoice replies and read-only history after completion');
   }finally{f.close();}
+
+  const staff=fixture({owner:false});
+  try{
+    staff.settings.account={login:'private.customer',expires_at:null};
+    await staff.mount();
+    assert.equal(staff.get('[data-client-account]'),null);
+    assert.equal(staff.get('[data-account-password-eye]'),null);
+    assert.ok(staff.get('[data-client-messages]'));
+    assert.doesNotMatch(staff.w.document.body.textContent,/private\.customer/);
+    assert.ok(staff.calls.every(call=>call.name==='get_construction_client_settings'));
+    console.log('PASS: An administrative flag alone does not show account credentials');
+  }finally{staff.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

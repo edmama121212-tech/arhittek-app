@@ -9,6 +9,7 @@
   const STATUS_LABELS = {planned:'Запланировано',in_progress:'В работе',completed:'Выполнено',accepted:'Принято'};
   const TOKEN_PATTERN = /^[a-f0-9]{64}$/;
   const SCOPE_PATTERN = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+  const SNAPSHOT_ACCEPT = 'application/json; profile=invoice-entry-date';
   function invalid() { throw new Error('Invalid client portal response'); }
   function object(value, keys) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) invalid();
@@ -117,9 +118,14 @@
     }
     let invoiceCompanyPaid = 0, invoiceDirectPaid = 0, documentCount = 0, costBase = 0;
     const docIds = new Set();
+    const invoiceKeys = ['id','scope_ref','number','date','kind','title','amount_kopeks','credit_kopeks','net_amount_kopeks','company_paid_kopeks','direct_paid_kopeks','overpaid_kopeks','documents'];
     for (const invoice of s.invoices) {
-      object(invoice,['id','scope_ref','number','date','kind','title','amount_kopeks','credit_kopeks','net_amount_kopeks','company_paid_kopeks','direct_paid_kopeks','overpaid_kopeks','documents']);
+      const extraKeys = ['created_on','document_date_missing'].filter(key => invoice && Object.hasOwn(invoice,key));
+      object(invoice,extraKeys.length ? [...invoiceKeys,...extraKeys] : invoiceKeys);
       id(invoice.id); scope(invoice,project); text(invoice.number,100,true); actualDate(invoice.date); text(invoice.kind,80); text(invoice.title,300);
+      if (extraKeys.includes('created_on') && invoice.created_on !== null) actualDate(invoice.created_on);
+      if (extraKeys.includes('document_date_missing') &&
+          (invoice.document_date_missing !== true || invoice.created_on !== invoice.date)) invalid();
       money(invoice.amount_kopeks); money(invoice.credit_kopeks); money(invoice.net_amount_kopeks); money(invoice.company_paid_kopeks); money(invoice.direct_paid_kopeks); money(invoice.overpaid_kopeks);
       if (invoice.credit_kopeks > invoice.amount_kopeks || invoice.net_amount_kopeks !== invoice.amount_kopeks - invoice.credit_kopeks || invoice.overpaid_kopeks !== Math.max(0,add(invoice.company_paid_kopeks,invoice.direct_paid_kopeks) - invoice.net_amount_kopeks)) invalid();
       costBase = add(costBase,invoice.net_amount_kopeks);
@@ -230,7 +236,13 @@
   }
   function renderInvoice(invoice) {
     const item = el('div','item'), header = el('div','item-heading'), paid = invoice.company_paid_kopeks + invoice.direct_paid_kopeks;
-    header.append(el('div','item-title',invoice.title),el('div','item-amount',rubles(invoice.net_amount_kopeks))); item.append(header,el('div','item-meta',`${invoice.number ? '№ ' + invoice.number + ' · ' : ''}${dayFormat(invoice.date)} · ${invoice.kind}`));
+    header.append(el('div','item-title',invoice.title),el('div','item-amount',rubles(invoice.net_amount_kopeks)));
+    const documentDate = invoice.document_date_missing ? '—' : dayFormat(invoice.date);
+    item.append(header,el('div','item-meta',`${invoice.number ? '№ ' + invoice.number + ' · ' : ''}${invoice.kind}`),
+      el('div','item-meta','Дата документа ' + documentDate));
+    if (invoice.created_on && (invoice.document_date_missing || invoice.created_on !== invoice.date)) {
+      item.append(el('div','item-meta','Добавлено в приложение ' + dayFormat(invoice.created_on)));
+    }
     const settled = paid >= invoice.net_amount_kopeks;
     item.append(el('span','badge ' + (settled ? 'completed' : paid ? 'in_progress' : 'planned'),settled ? 'Оплачена' : paid ? 'Оплачена частично' : 'Не оплачена'));
     if (invoice.credit_kopeks) item.append(el('div','item-meta','Стоимость документа: ' + rubles(invoice.amount_kopeks) + ' · Уменьшение: ' + rubles(invoice.credit_kopeks)));
@@ -377,7 +389,9 @@
   }
   async function call(endpoint,body,controller,token = access) {
     if (!enabled || (endpoint !== 'login' && !token) || root.location.protocol !== 'https:' || !apiAllowed) invalid();
-    const headers = {'Content-Type':'application/json',Accept:endpoint === 'document' ? 'application/pdf,image/jpeg,image/png,image/webp' : 'application/json'};
+    const accept = endpoint === 'snapshot' ? SNAPSHOT_ACCEPT :
+      endpoint === 'document' ? 'application/pdf,image/jpeg,image/png,image/webp' : 'application/json';
+    const headers = {'Content-Type':'application/json',Accept:accept};
     if (token) headers.Authorization = 'Bearer ' + token;
     const response = await root.fetch(new URL(endpoint,apiBase),{method:'POST',headers,body:JSON.stringify(body),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});
     if (!response.ok) {

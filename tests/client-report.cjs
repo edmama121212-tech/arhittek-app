@@ -22,8 +22,8 @@ function fixture(stageCount = 1) {
     receipts: [{ id: 'receipt', scope_ref: scope, title: 'Аванс на ремонт', date: '2026-01-19', amount_kopeks: 40000000 }],
     refunds: [{ id: 'refund', scope_ref: scope, title: 'Возврат остатка', date: '2026-01-19', amount_kopeks: 1000000 }],
     invoices: [
-      { id: 'material', scope_ref: scope, number: 'Н-1', date: '2026-01-19', kind: 'Материалы', title: 'Шпаклёвка и грунтовка', amount_kopeks: 6000000, credit_kopeks: 0, net_amount_kopeks: 6000000, overpaid_kopeks: 0, company_paid_kopeks: 5000000, direct_paid_kopeks: 1000000, documents: [] },
-      { id: 'work', scope_ref: scope, number: 'А-2', date: '2026-01-19', kind: 'Работа', title: 'Укладка плитки', amount_kopeks: 5000000, credit_kopeks: 1000000, net_amount_kopeks: 4000000, overpaid_kopeks: 0, company_paid_kopeks: 3200000, direct_paid_kopeks: 0, documents: [] }
+      { id: 'material', scope_ref: scope, number: 'Н-1', date: '2026-01-19', created_on: '2026-01-20', kind: 'Материалы', title: 'Шпаклёвка и грунтовка', amount_kopeks: 6000000, credit_kopeks: 0, net_amount_kopeks: 6000000, overpaid_kopeks: 0, company_paid_kopeks: 5000000, direct_paid_kopeks: 1000000, documents: [] },
+      { id: 'work', scope_ref: scope, number: 'А-2', date: '2026-01-19', created_on: '2026-01-19', document_date_missing: true, kind: 'Работа', title: 'Укладка плитки', amount_kopeks: 5000000, credit_kopeks: 1000000, net_amount_kopeks: 4000000, overpaid_kopeks: 0, company_paid_kopeks: 3200000, direct_paid_kopeks: 0, documents: [] }
     ],
     other_costs: [{ id: 'cost', scope_ref: scope, title: 'Доставка материалов', date: '2026-01-19', amount_kopeks: 300000, credit_kopeks: 0, net_amount_kopeks: 300000 }],
     work_items: [{ id: 'work-item', scope_ref: scope, stage_id: null, name: 'Подготовка стен', zone: 'Кухня', quantity: '10', unit: 'м²', unit_price_kopeks: 20000, amount_kopeks: 200000, status: 'in_progress', planned_date: '2026-01-20', completed_at: null, inspected_at: null, accepted_at: null }],
@@ -91,7 +91,9 @@ test('customer downloads a paginated, searchable Cyrillic PDF with scoped totals
   for (const required of [
     'Отчёт по объекту', 'Остаток бюджета', '275 000 руб.', '35 000 руб.', '15 000 руб.',
     'Аванс на ремонт', 'Шпаклёвка и грунтовка', 'Укладка плитки', 'Доставка материалов',
-    'Подготовка стен', 'м²', 'Возврат остатка', 'Отделка помещения № 45'
+    'Подготовка стен', 'м²', 'Возврат остатка', 'Отделка помещения № 45',
+    'Дата документа 19.01.2026', 'Добавлено в приложение 20.01.2026',
+    'Дата документа -', 'Добавлено в приложение 19.01.2026'
   ]) {
     assert(text.includes(required), 'missing report text ' + required);
   }

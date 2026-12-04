@@ -9,6 +9,7 @@
  const TYPES=new Set(['application/pdf','image/jpeg','image/png','image/webp']);
  const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  const TOKEN=/^[a-f0-9]{64}$/;
+ const INVOICE_ENTRY_DATE_ACCEPT='application/json; profile=invoice-entry-date';
  const INPUT_FIELDS=new Map([
   ['login',['login','password']],['logout',[]],['snapshot',[]],['document',['document_id']],
   ['discussion',[]],['message',['message_id','body','invoice_id']]
@@ -49,7 +50,7 @@
   const {fee_agreed_kopeks:agreed,fee_paid_kopeks:paid}=amounts;
   return {...amounts,fee_remaining_kopeks:agreed===null||paid===null?null:Math.max(0,agreed-paid)};
  }
- function toSnapshot(source,finance,validate,now=Date.now()){
+ function toSnapshot(source,finance,validate,now=Date.now(),includeInvoiceEntryDates=false){
   if(!source||source.source_version!==2||source.complete!==true||!source.project||!UUID.test(source.project.id)||!UUID.test(source.scope_ref))throw new Denied(503);
   const pid=source.project.id,scope=source.scope_ref,generated=iso(source.generated_at),asOf=day(generated);
   const expiry=expiryTime(source.access_expires_at);
@@ -57,13 +58,21 @@
   if(Math.abs(Date.parse(generated)-now)>120000||(expiry!==null&&expiry<=now))throw new Denied();
   const names=['ledger','invoices','costFacts','costCredits','allocations','directPayments','stages','work_items','documents'];
   for(const n of names)scopeRows(source[n],pid);
-  const options={projectId:pid,asOf,contract:source.contract,ledger:source.ledger,invoices:source.invoices,costFacts:source.costFacts,costCredits:source.costCredits,allocations:source.allocations,directPayments:source.directPayments,costFactsComplete:source.costFactsComplete===true};
+  const invoiceMap=new Map(source.invoices.map(r=>[r.id,r]));
+  const calculationInvoices=source.invoices.map(raw=>raw.invoice_date==null&&raw.created_on!=null
+   ? {...raw,invoice_date:raw.created_on} : raw);
+  const calculationFacts=source.costFacts.map(fact=>{
+   if(fact.source_type!=='invoice'||fact.entry_date!=null)return fact;
+   const raw=invoiceMap.get(fact.source_id);
+   return raw&&raw.invoice_date==null&&raw.created_on!=null ? {...fact,entry_date:raw.created_on} : fact;
+  });
+  const options={projectId:pid,asOf,contract:source.contract,ledger:source.ledger,invoices:calculationInvoices,costFacts:calculationFacts,costCredits:source.costCredits,allocations:source.allocations,directPayments:source.directPayments,costFactsComplete:source.costFactsComplete===true};
   const calc=finance.evaluate(options),m=calc.minor;
   if(!calc.cash_ok||!calc.invoices_ok||m.received_by_company===null||m.direct_client_paid===null||m.company_fee_allocated===null||m.client_refunds===null)throw new Denied(503);
   const terms=calc.contract_ok&&calc.contract.version===2,costs=calc.costs_ok===true;
   const classOk=calc.classification_ok&&calc.allocation_ok&&m.client_resources_with_advances!==null&&m.client_accountable_advances_issued===0&&source.cashHistoryComplete===true;
   const actual=r=>!r.deleted_at&&r.entry_date<=asOf;
-  const ledger=source.ledger.filter(actual),invoiceMap=new Map(source.invoices.map(r=>[r.id,r]));
+  const ledger=source.ledger.filter(actual);
   const facts=new Map(source.costFacts.filter(r=>r.source_type==='ledger'&&r.cost_scope==='project').map(r=>[r.source_id,r]));
   const credits=new Map();for(const c of source.costCredits)credits.set(c.cost_fact_id,(credits.get(c.cost_fact_id)||0)+finance.toMinor(c.amount));
   const excluded=new Set(source.invoices.filter(r=>r.cost_scope==='company_fee').map(r=>r.id));
@@ -82,7 +91,11 @@
   }
   const invoices=calc.invoices.filter(r=>!excluded.has(r.id)).map(r=>{
    const raw=invoiceMap.get(r.id),paid=paidByInvoice.get(r.id)??0;
-   return {id:r.id,scope_ref:scope,number:raw.number||'',date:raw.invoice_date,kind:raw.item_type||'Прочее',title:raw.public_title||'Накладная по объекту',amount_kopeks:r.minor.amount,credit_kopeks:r.minor.credit,net_amount_kopeks:r.minor.net_amount,company_paid_kopeks:paid,direct_paid_kopeks:r.minor.direct_paid,overpaid_kopeks:Math.max(0,paid+r.minor.direct_paid-r.minor.net_amount),documents:documentsByInvoice.get(r.id)||[]};
+   const invoice={id:r.id,scope_ref:scope,number:raw.number||'',date:raw.invoice_date??raw.created_on,kind:raw.item_type||'Прочее',title:raw.public_title||'Накладная по объекту',amount_kopeks:r.minor.amount,credit_kopeks:r.minor.credit,net_amount_kopeks:r.minor.net_amount,company_paid_kopeks:paid,direct_paid_kopeks:r.minor.direct_paid,overpaid_kopeks:Math.max(0,paid+r.minor.direct_paid-r.minor.net_amount),documents:documentsByInvoice.get(r.id)||[]};
+   // Earlier portal bundles require exactly the original invoice keys.
+   if(includeInvoiceEntryDates&&Object.hasOwn(raw,'created_on'))invoice.created_on=raw.created_on;
+   if(includeInvoiceEntryDates&&raw.invoice_date==null)invoice.document_date_missing=true;
+   return invoice;
   });
   const other=ledger.filter(r=>!incoming(r)&&!linked(r)&&!['role_payout','bonus','client_refund'].includes(r.type)&&r.purpose!=='client_refund'&&r.purpose!=='cash_handover'&&r.funding_source!=='company_fee'&&!isImported(r)&&(r.funding_source==='client'||(!r.payee_employee_id&&!['fee_payment','salary_payment','withdrawal'].includes(r.type)))).map(r=>{
    const amount=finance.toMinor(r.amount),f=facts.get(r.id),credit=f?(credits.get(f.id)||0):0;
@@ -154,7 +167,9 @@
     }
     const params={p_token_digest:digest,p_origin:origin};
     if(endpoint==='snapshot'){
-     const raw=await rpc('construction_client_sources',params),safe=toSnapshot(raw,finance,validate);return reply(200,safe);
+     headers.Vary='Origin, Accept';
+     const raw=await rpc('construction_client_sources',params);
+     return reply(200,toSnapshot(raw,finance,validate,Date.now(),req.headers.get('accept')===INVOICE_ENTRY_DATE_ACCEPT));
     }
     if(endpoint==='discussion'){
      const rows=await rpc('construction_client_messages',params);

@@ -90,6 +90,28 @@ const scopedGateway=createHandler({supabaseUrl:base,serviceKey:'SERVER_SECRET',f
   return Response.json(scopedReply);
  }
 });
+await check('Undated work documents use the scoped entry day without confusing old portal bundles',async()=>{
+ const source=fixture();
+ const enteredOn=source.invoices[0].invoice_date;
+ Object.assign(source.invoices[0],{invoice_date:null,created_on:enteredOn,item_type:'Работа'});
+ source.costFacts[0].entry_date=null;
+ scopedReply=source;
+ scopedCalls.length=0;
+ const legacy=await scopedGateway(req());
+ assert.equal(legacy.status,200);
+ const saved=await legacy.json();
+ assert.equal(saved.invoices[0].date,enteredOn);
+ assert.equal(saved.invoices[0].amount_kopeks,10000000);
+ assert.equal(saved.pricing.confirmed_cost_base_kopeks,10000000);
+ assert(!Object.hasOwn(saved.invoices[0],'created_on'));
+ assert(!Object.hasOwn(saved.invoices[0],'document_date_missing'));
+ const current=await scopedGateway(req('snapshot',{},{Accept:'application/json; profile=invoice-entry-date'}));
+ assert.equal(current.status,200);
+ assert.equal(current.headers.get('vary'),'Origin, Accept');
+ assert.deepEqual((await current.json()).invoices[0],{...saved.invoices[0],created_on:enteredOn,document_date_missing:true});
+ assert(scopedCalls.every(call=>call.url.pathname==='/rest/v1/rpc/construction_client_sources'));
+ assert(scopedCalls.every(call=>Object.keys(call.params).sort().join(',')==='p_origin,p_token_digest'));
+});
 const credentials={login:' demo.client ',password:'   пароль123 '};
 const loginReq=(body=credentials,headers={})=>new Request(base+'/functions/v1/construction-client-portal/login',{
  method:'POST',headers:{origin,'Content-Type':'application/json',...headers},body:JSON.stringify(body)

@@ -139,6 +139,40 @@
 
   // The owner publishes the existing card; links never create a second object.
   let portalGeneration=0;
+  let maskPortalAccount=null;
+  const objectView=document.getElementById('view-object');
+  const maskPortalSecrets=()=>maskPortalAccount?.();
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)maskPortalSecrets();});
+  window.addEventListener('pagehide',maskPortalSecrets);
+  const portalPrivacyObserver=new MutationObserver(()=>{
+    if(!isOwner()||(objectView&&!objectView.classList.contains('active')))maskPortalSecrets();
+  });
+  portalPrivacyObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-access']});
+  if(objectView)portalPrivacyObserver.observe(objectView,{attributes:true,attributeFilter:['class']});
+
+  function accountPasswordField(editable,hasAccount){
+    const label=editable&&hasAccount?'Новый пароль заказчика':'Пароль заказчика';
+    const attributes=editable?'name="password" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="72"'+
+      (hasAccount?' placeholder="Оставить текущий"':' required minlength="8"'):'readonly aria-readonly="true" placeholder="••••••••" autocomplete="off"';
+    return '<div class="field"><label for="client-account-password">'+label+'</label><div style="position:relative">'+
+      '<input id="client-account-password" type="password" style="padding-inline-end:52px;min-height:44px;font-size:16px" '+attributes+'>'+
+      '<button type="button" data-account-password-eye aria-controls="client-account-password" aria-label="Показать пароль" title="Показать пароль" aria-pressed="false" '+
+      'style="position:absolute;inset-inline-end:0;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:46px;height:44px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--text)">'+
+      '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+
+      '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/><path data-eye-slash d="m4 4 16 16" style="display:none"/></svg></button></div></div>';
+  }
+
+  function setAccountPasswordVisibility(input,button,visible){
+    const label=visible?'Скрыть пароль':'Показать пароль';
+    const restoreCursor=document.activeElement===input;
+    const start=input.selectionStart,end=input.selectionEnd;
+    input.type=visible?'text':'password';
+    if(restoreCursor&&start!==null)input.setSelectionRange(start,end);
+    button.setAttribute('aria-label',label);button.title=label;
+    button.setAttribute('aria-pressed',String(visible));
+    button.querySelector('[data-eye-slash]').style.display=visible?'':'none';
+  }
+
   const expiryLabel=value=>new Date(value).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'short'});
   async function portalRpc(name,args,collection=false){
     const result=await sb.rpc(name,args);
@@ -158,8 +192,10 @@
     panel.innerHTML='<h3>Доступ заказчика</h3><p class="note" role="status">Загрузка настроек доступа…</p>';
     document.getElementById('objSummary')?.append(panel);
     const active=()=>generation===portalGeneration&&session?.token===token&&session?.isAdmin&&currentObjectId===project.id&&panel.isConnected;
+    const ownerActive=()=>active()&&isOwner()&&!document.hidden&&(!objectView||objectView.classList.contains('active'));
     let settings=null,busy=false,customerLink=null,previewLink=null;
-    let linkTerm=null,linkDate='',messagesPanel=null;
+    let linkTerm=null,linkDate='',messagesPanel=null,editingAccount=false,maskAccount=null;
+    maskPortalAccount=()=>maskAccount?.();
     const completed=()=>settings?.completed??(findStatus(project.status_id)?.name==='Завершён');
     const accountAvailable=account=>!!account?.login&&(account.expires_at===null||Date.parse(account.expires_at)>Date.now());
     function notice(message){if(!active())return;let node=panel.querySelector('[data-access-status]');if(!node){node=document.createElement('p');node.className='note';node.dataset.accessStatus='';node.setAttribute('role','status');panel.append(node);}node.textContent=message;}
@@ -213,9 +249,43 @@
     }
     function bindAccount(form,term,date){
       if(!form)return;
-      const login=form.querySelector('[name="login"]'),password=form.querySelector('[name="password"]');
-      const account=settings.account,available=accountAvailable(account);
+      const login=form.querySelector('#client-account-login'),password=form.querySelector('#client-account-password');
+      const account=settings.account,available=accountAvailable(account),editable=!account||editingAccount;
+      const eye=form.querySelector('[data-account-password-eye]');
+      let revealGeneration=0;
+      const mask=()=>{
+        revealGeneration++;
+        if(!editable||!active()||!isOwner())password.value='';
+        setAccountPasswordVisibility(password,eye,false);
+      };
+      maskAccount=mask;
       login.value=account?.login||'';
+      eye.addEventListener('pointerdown',event=>{if(editable&&document.activeElement===password)event.preventDefault();});
+      eye.onclick=()=>{
+        if(!ownerActive()||busy||!settings.portal_enabled)return;
+        if(password.type==='text'){mask();return;}
+        if(editable){setAccountPasswordVisibility(password,eye,true);return;}
+        const requestGeneration=++revealGeneration;
+        perform(async()=>{
+          let credentials;
+          try{credentials=await portalRpc('get_construction_client_credentials',{p_project_id:project.id});}
+          catch(_){if(ownerActive()&&requestGeneration===revealGeneration)notice('Не удалось показать сохранённый пароль. Попробуйте ещё раз.');return;}
+          if(!ownerActive()||!form.isConnected||requestGeneration!==revealGeneration)return;
+          if(credentials.login!==account.login){notice('Данные входа изменились. Обновите карточку объекта.');return;}
+          if(credentials.password===null){notice('Старый пароль можно заменить. Новый пароль будет доступен для просмотра.');return;}
+          if(typeof credentials.password!=='string'||!credentials.password){notice('Не удалось показать сохранённый пароль.');return;}
+          password.value=credentials.password;
+          setAccountPasswordVisibility(password,eye,true);notice('');
+        });
+      };
+      form.querySelector('[data-edit-account]')?.addEventListener('click',()=>{
+        if(!ownerActive()||busy||!settings.portal_enabled)return;
+        editingAccount=true;draw();panel.querySelector('#client-account-login')?.focus();
+      });
+      form.querySelector('[data-cancel-account]')?.addEventListener('click',()=>{
+        if(!ownerActive()||busy)return;
+        password.value='';editingAccount=false;draw();panel.querySelector('[data-edit-account]')?.focus();
+      });
       if(account){
         form.querySelector('[data-account-state]').textContent=available?
           (account.expires_at===null?'Вход доступен до завершения объекта.':'Вход доступен до '+expiryLabel(account.expires_at)+' (МСК).'):
@@ -226,32 +296,37 @@
         link.value=new URL('client-portal.html?install=1',location.href).href;
         form.querySelector('[data-copy-installer]').onclick=()=>copyPortalLink(link,'Ссылка для установки скопирована. Передайте заказчику логин и пароль для входа.');
       }
-      form.querySelector('[data-revoke-account]')?.addEventListener('click',()=>perform(async()=>{
-        await portalRpc('revoke_construction_client_account',{p_project_id:project.id});
-        if(!active())return;
-        settings={...settings,account:null};linkTerm='completion';draw();
-        await refreshAfterIssue('Вход по логину и паролю закрыт.');
-      }));
+      form.querySelector('[data-revoke-account]')?.addEventListener('click',()=>{
+        if(!ownerActive()||busy)return;
+        mask();
+        perform(async()=>{
+          await portalRpc('revoke_construction_client_account',{p_project_id:project.id});
+          if(!active()||!isOwner())return;
+          settings={...settings,account:null};linkTerm='completion';editingAccount=false;draw();
+          await refreshAfterIssue('Вход по логину и паролю закрыт.');
+        });
+      });
       form.onsubmit=event=>{
         event.preventDefault();
-        if(busy||!active()||!settings.portal_enabled)return;
+        if(!editable||busy||!ownerActive()||!settings.portal_enabled)return;
         const chosenLogin=login.value.trim(),chosenPassword=password.value;
         if(!/^[a-z0-9._-]{3,48}$/i.test(chosenLogin)){
           notice('Логин должен содержать от 3 до 48 знаков. Подойдут латинские буквы, цифры, точка, дефис и подчёркивание.');login.focus();return;
         }
-        if([...chosenPassword].length<8||new TextEncoder().encode(chosenPassword).length>72){
+        if((!account||chosenPassword)&&([...chosenPassword].length<8||new TextEncoder().encode(chosenPassword).length>72)){
           notice('Пароль должен содержать не менее 8 символов. Слишком длинный пароль сократите.');password.focus();return;
         }
         const expiresAt=selectedDeadline(term,date);
         if(expiresAt===undefined)return;
+        mask();
         perform(async()=>{
           const saved=await portalRpc('configure_construction_client_account',{
-            p_project_id:project.id,p_login:chosenLogin,p_password:chosenPassword,p_expires_at:expiresAt
+            p_project_id:project.id,p_login:chosenLogin,p_password:chosenPassword||null,p_expires_at:expiresAt
           });
           password.value='';
-          if(!active())return;
-          settings={...settings,account:saved};linkTerm=saved.expires_at===null?'completion':'current';draw();
-          await refreshAfterIssue('Данные входа сохранены. Скопируйте ссылку для установки и передайте заказчику логин и пароль.');
+          if(!active()||!isOwner())return;
+          settings={...settings,account:saved};linkTerm=saved.expires_at===null?'completion':'current';editingAccount=false;draw();
+          await refreshAfterIssue('Данные входа сохранены.');
         });
       };
     }
@@ -272,7 +347,7 @@
       const replyTarget=form.querySelector('[data-reply-target]'),clearTarget=form.querySelector('[data-clear-reply]');
       const send=form.querySelector('[data-send-reply]'),reload=details.querySelector('[data-refresh-messages]');
       const canReply=()=>active()&&!completed()&&settings.published&&settings.portal_enabled;
-      let messages=[],target=null,pending=false,loaded=false;
+      let messages=[],target=null,pending=false,loaded=false,replyDraft=null;
       function invoiceLabel(invoiceId){
         const invoice=state.invoices?.find(row=>row.id===invoiceId&&row.project_id===project.id);
         return invoice?.number?'Накладная № '+invoice.number:'Накладная';
@@ -321,13 +396,17 @@
         if(pending||!canReply())return;
         const message=body.value.trim();
         if(!message||[...message].length>2000){status.textContent='Введите ответ до 2 000 символов.';body.focus();return;}
+        const targetId=target?.id??null,invoiceId=target?.invoice_id??null;
+        if(replyDraft?.message!==message||replyDraft?.targetId!==targetId){
+          replyDraft={message,targetId,id:crypto.randomUUID()};
+        }
         pending=true;status.textContent='Отправляем ответ…';sync();
         try{
           const reply=await portalRpc('post_construction_client_reply',{
-            p_project_id:project.id,p_message_id:target?.id??null,p_body:message,p_invoice_id:target?.invoice_id??null
+            p_project_id:project.id,p_message_id:replyDraft.id,p_body:message,p_invoice_id:invoiceId
           });
           if(!active())return;
-          messages.push(reply);body.value='';selectTarget(null);render();status.textContent='Ответ сохранён в кабинете заказчика.';
+          replyDraft=null;messages.push(reply);body.value='';selectTarget(null);render();status.textContent='Ответ сохранён в кабинете заказчика.';
         }catch(error){if(active())status.textContent=error.message;}
         finally{pending=false;if(active())sync();}
       };
@@ -340,6 +419,7 @@
     }
     function draw(){
       if(!active())return;
+      maskAccount?.();maskAccount=null;
       if(completed()){
         customerLink=null;previewLink=null;
         panel.innerHTML='<h3>Доступ заказчика</h3><p class="note" role="status">Объект завершён. Доступ заказчика закрыт.</p>';
@@ -348,7 +428,8 @@
       }
       const rate=settings.saved_markup_percent??project.fee_percent;
       const account=settings.account,customTerm=accountAvailable(account)&&account.expires_at!==null;
-      const showAccount=settings.published&&Object.hasOwn(settings,'account');
+      const showAccount=isOwner()&&settings.published&&Object.hasOwn(settings,'account');
+      const editAccount=!account||editingAccount;
       if(linkTerm===null||(linkTerm==='current'&&!customTerm))linkTerm=customTerm?'current':'completion';
       if(!settings.published){customerLink=null;previewLink=null;}
       panel.innerHTML='<h3>Доступ заказчика</h3><p class="note">Заказчик увидит этот объект в режиме просмотра. В кабинете доступны поступления, расходы по накладным и работам, остаток бюджета, выплаченный и оставшийся гонорар, этапы и опубликованные документы. Данные команды и общий баланс компании скрыты.</p>'+
@@ -361,10 +442,12 @@
           '<p class="note">Доступ закрывается при завершении объекта.</p>':'')+
         (showAccount?'<form data-client-account autocomplete="off" novalidate><h4>Приложение заказчика</h4>'+
           '<p class="note" data-account-state></p><div class="field-row">'+
-          '<div class="field"><label for="client-account-login">Логин заказчика</label><input id="client-account-login" name="login" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="48" required></div>'+
-          '<div class="field"><label for="client-account-password">'+(account?'Новый пароль заказчика':'Пароль заказчика')+'</label><input id="client-account-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required></div></div>'+
-          (account?'<p class="note">При сохранении новых данных заказчик войдёт на телефоне повторно.</p>':'')+
-          '<div class="btn-row"><button type="submit" class="btn btn-secondary">'+(account?'Обновить логин и пароль':'Сохранить логин и пароль')+'</button>'+
+          '<div class="field"><label for="client-account-login">Логин заказчика</label><input id="client-account-login" name="login" type="text" style="min-height:44px;font-size:16px" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="48" '+(editAccount?'required enterkeyhint="next"':'readonly')+'></div>'+
+          accountPasswordField(editAccount,!!account)+'</div>'+
+          (editAccount?'<p class="note">'+(account?'Оставьте поле пароля пустым, чтобы сохранить текущий пароль. После смены данных заказчик войдёт заново.':'Пароль от 8 символов.')+'</p>':'')+
+          '<div class="btn-row">'+(editAccount?'<button type="submit" class="btn btn-secondary">'+(account?'Сохранить изменения':'Сохранить логин и пароль')+'</button>':
+            '<button type="button" class="btn btn-secondary" data-edit-account>Изменить логин или пароль</button>')+
+          (account&&editAccount?'<button type="button" class="btn btn-secondary" data-cancel-account>Отмена</button>':'')+
           (account?'<button type="button" class="btn btn-secondary" data-revoke-account>Закрыть вход по паролю</button>':'')+'</div>'+
           (accountAvailable(account)?'<div class="field" style="margin-top:10px"><input type="text" readonly hidden data-install-url aria-label="Ссылка для установки приложения заказчика">'+
             '<button type="button" class="btn btn-secondary" data-copy-installer>Скопировать ссылку для установки</button></div>':'')+'</form>':'')+
@@ -441,7 +524,7 @@
     refresh().catch(error=>notice(error.message));
   }
   const renderSummary=window.renderObjectSummary;
-  window.renderObjectSummary=function(project){const result=renderSummary.apply(this,arguments);mountPortal(project);return result;};
+  window.renderObjectSummary=function(project){maskPortalSecrets();maskPortalAccount=null;const result=renderSummary.apply(this,arguments);mountPortal(project);return result;};
 
   // Canonical private paths stay in records; short-lived URLs only reach images.
   const signed=new Map(), signing=new Map();

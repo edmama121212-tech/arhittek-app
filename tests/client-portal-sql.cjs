@@ -4,7 +4,7 @@ const ROOT=path.resolve(__dirname,'..'),ID=n=>'00000000-0000-4000-8000-'+String(
 const checks=[];async function check(name,fn){try{await fn();checks.push({name,pass:true});}catch(e){checks.push({name,pass:false,error:e.message});}}
 (async()=>{
  const db=new PGlite();
- await db.exec(`create role anon; create role authenticated;create role service_role bypassrls;create schema extensions;create schema storage;
+ await db.exec(`create role anon; create role authenticated;create role service_role bypassrls;create schema extensions;create schema storage;create schema arhittek_security;create schema vault;
  create function extensions.gen_random_bytes(n integer) returns bytea language sql volatile as $$select decode(left(repeat(md5(random()::text),10),n*2),'hex')$$;
  create function extensions.digest(v text,a text) returns bytea language sql immutable as $$select decode(md5(v)||md5(v),'hex')$$;
  create function extensions.gen_salt(a text,c integer) returns text language sql volatile as $$select md5(random()::text)$$;
@@ -16,7 +16,23 @@ const checks=[];async function check(name,fn){try{await fn();checks.push({name,p
  create table public.project_stages(id uuid primary key,project_id uuid,name text,due_date date,done boolean,done_at timestamptz,sort_order integer,created_at timestamptz default now());
  create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
  create table storage.objects(id uuid primary key,bucket_id text,name text,version text,metadata jsonb,is_delete_marker boolean,archived_at timestamptz);
- create function public.current_session_employee() returns table(employee_id uuid,is_admin boolean) language sql stable as $$select '${ID(9)}'::uuid,true where current_setting('test.employee_session',true)='admin'$$;
+ create function public.current_session_employee() returns table(employee_id uuid,is_admin boolean) language sql stable as $$
+  select case current_setting('test.employee_session',true) when 'admin' then '${ID(9)}'::uuid else '${ID(105)}'::uuid end,true
+  where current_setting('test.employee_session',true) in ('admin','legacy-admin')
+ $$;
+ create function arhittek_security.session_employee()
+ returns table(employee_id uuid,is_admin boolean) language sql stable as $$select * from public.current_session_employee()$$;
+ create table arhittek_security.app_owner(singleton boolean primary key,employee_id uuid not null);
+ insert into arhittek_security.app_owner values(true,'${ID(9)}');
+ -- Fixture only: exercise the Vault API contract and privilege boundaries.
+ create table vault.secrets(id uuid primary key default gen_random_uuid(),secret text not null);
+ create view vault.decrypted_secrets as select id,reverse(secret) decrypted_secret from vault.secrets;
+ create function vault.create_secret(new_secret text) returns uuid language sql as $$
+   insert into vault.secrets(secret) values(reverse(new_secret)) returning id
+ $$;
+ create function vault.update_secret(secret_id uuid,new_secret text) returns void language sql as $$
+   update vault.secrets set secret=reverse(new_secret) where id=secret_id
+ $$;
  create function public.has_session() returns boolean language sql stable as $$select current_setting('test.employee_session',true) in ('admin','staff')$$;
  create function public.has_admin_session() returns boolean language sql stable as $$select coalesce(current_setting('test.employee_session',true)='admin',false)$$;
  grant usage on schema storage,extensions to anon,authenticated,service_role;
@@ -64,6 +80,8 @@ const checks=[];async function check(name,fn){try{await fn();checks.push({name,p
  await check('Customer credential schema installs alongside existing object links',()=>db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations',accountMigration),'utf8')));
  const discussionMigration=fs.readdirSync(path.join(ROOT,'supabase/migrations')).find(name=>name.endsWith('_construction_customer_discussion.sql'));
  await check('Customer discussion schema installs over the account-scoped grant schema',()=>db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations',discussionMigration),'utf8')));
+ const ownerCredentials=fs.readdirSync(path.join(ROOT,'supabase/migrations')).find(name=>name.endsWith('_construction_customer_owner_credentials.sql'));
+ await check('Owner credential recovery installs on the account and owner registry schema',()=>db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations',ownerCredentials),'utf8')));
  await db.exec(`grant all on all tables in schema storage to service_role;set test.employee_session='admin';`);
  let config;
  await check('Admin sees initial unpublished project, no raw tokens',async()=>{const r=await db.query(`select public.get_construction_client_settings('${ID(1)}') cfg`);config=r.rows[0].cfg;assert.equal(config.revision,0);assert.equal(config.published,false);assert.deepEqual(config.grants,[]);});
@@ -199,7 +217,7 @@ const checks=[];async function check(name,fn){try{await fn();checks.push({name,p
  const updatedPassword='Fixture-password-456';
  await check('Only the owner can configure credentials and login RPC is restricted to the gateway',async()=>{
   await db.exec("set test.employee_session='staff';set role anon");
-  await assert.rejects(createAccount(ID(1),'project.a',originalPassword),/Administrator session required/);
+  await assert.rejects(createAccount(ID(1),'project.a',originalPassword),/владельцу приложения/);
   await assert.rejects(signIn('project.a',originalPassword),/permission denied/);
   await assert.rejects(db.query("select public.construction_client_logout($1)",['2'.repeat(64)]),/permission denied/);
   await assert.rejects(db.query('select * from arhittek_client_private.customer_accounts'),/permission denied/);
@@ -379,6 +397,104 @@ const checks=[];async function check(name,fn){try{await fn();checks.push({name,p
   const posted=await postDiscussion(replacement,ID(43),'Вопрос нового заказчика');
   assert.deepEqual(await discussion(replacement),[posted]);
   assert.deepEqual((await discussion(discussionB)).map(m=>m.id),[ID(40)]);
+ });
+ const credentials=async project=>(await db.query('select public.get_construction_client_credentials($1) account',[project])).rows[0].account;
+ const secretFor=async project=>(await db.query('select password_secret_id from arhittek_client_private.customer_accounts where project_id=$1',[project])).rows[0].password_secret_id;
+ const revokeAccount=project=>db.query('select public.revoke_construction_client_account($1)',[project]);
+ await check('Only the registered owner can reveal configured credentials, without exposing password or Vault ID in settings',async()=>{
+  await ownerMode();
+  const secret=await secretFor(ID(1));
+  assert.ok(secret);
+  const {rows:[{account,headers}]}=await db.query(`
+    with response as materialized (select public.get_construction_client_credentials($1) account)
+    select account,current_setting('response.headers',true)::jsonb headers from response
+  `,[ID(1)]);
+  assert.deepEqual(account,{login:'discussion.replacement',password:updatedPassword,expires_at:null});
+  assert.ok(headers.some(header=>header['Cache-Control']==='private, no-store'));
+  assert.deepEqual((await settingsFor(ID(1))).account,{login:'discussion.replacement',expires_at:null});
+  assert.equal(JSON.stringify(await settingsFor(ID(1))).includes(secret),false);
+  assert.equal(await credentials(ID(999)),null);
+  await db.exec("set test.employee_session='legacy-admin';set role anon");
+  assert.equal((await settingsFor(ID(1))).account,null);
+  for(const mode of ['legacy-admin','staff','']){
+   await db.exec("set test.employee_session='"+mode+"'");
+   await assert.rejects(credentials(ID(1)),/владельцу приложения/);
+   await assert.rejects(createAccount(ID(1),'unauthorized',originalPassword),/владельцу приложения/);
+   await assert.rejects(revokeAccount(ID(1)),/владельцу приложения/);
+   await assert.rejects(db.query('select * from vault.decrypted_secrets'),/permission denied/);
+  }
+  await serviceMode();
+  await assert.rejects(credentials(ID(1)),/permission denied/);
+  await ownerMode();
+  assert.equal((await credentials(ID(2))).password,originalPassword);
+ });
+ await check('The owner can edit just the login, replace the password and retry a conflicting change atomically',async()=>{
+  const secret=await secretFor(ID(1));
+  assert.deepEqual(await createAccount(ID(1),'customer.renamed',null),{login:'customer.renamed',expires_at:null});
+  assert.equal(await secretFor(ID(1)),secret);
+  assert.equal((await credentials(ID(1))).password,updatedPassword);
+  await assert.rejects(createAccount(ID(1),'discussion.b',originalPassword),/Логин уже используется/);
+  assert.deepEqual(await credentials(ID(1)),{login:'customer.renamed',password:updatedPassword,expires_at:null});
+  await serviceMode();
+  assert.deepEqual(await signIn('discussion.replacement',updatedPassword),{error:'access_denied'});
+  const first=await signIn('customer.renamed',updatedPassword);
+  assert.equal((await clientSource(await hashOf(first.access))).project.id,ID(1));
+  await ownerMode();
+  assert.deepEqual(await createAccount(ID(1),'customer.renamed',originalPassword),{login:'customer.renamed',expires_at:null});
+  assert.equal((await credentials(ID(1))).password,originalPassword);
+  assert.equal(await secretFor(ID(1)),secret);
+  assert.equal((await credentials(ID(2))).password,originalPassword);
+  await serviceMode();
+  await assert.rejects(clientSource(await hashOf(first.access)),/Access denied/);
+  assert.deepEqual(await signIn('customer.renamed',updatedPassword),{error:'access_denied'});
+  assert.ok((await signIn('customer.renamed',originalPassword)).access);
+  await ownerMode();
+ });
+ await check('Historic hash-only accounts remain usable and can be changed to a revealable password',async()=>{
+  const secret=await secretFor(ID(1));
+  await db.query('update arhittek_client_private.customer_accounts set password_secret_id=null where project_id=$1',[ID(1)]);
+  await db.query('delete from vault.secrets where id=$1',[secret]);
+  assert.deepEqual(await credentials(ID(1)),{login:'customer.renamed',password:null,expires_at:null});
+  assert.deepEqual(await createAccount(ID(1),'customer.legacy',null),{login:'customer.legacy',expires_at:null});
+  assert.equal((await credentials(ID(1))).password,null);
+  await serviceMode();
+  assert.ok((await signIn('customer.legacy',originalPassword)).access);
+  await ownerMode();
+  await createAccount(ID(1),'customer.legacy',updatedPassword);
+  assert.equal((await credentials(ID(1))).password,updatedPassword);
+  assert.ok(await secretFor(ID(1)));
+ });
+ const dateMigration=fs.readdirSync(path.join(ROOT,'supabase/migrations')).find(name=>name.endsWith('_construction_client_document_entry_date.sql'));
+ await check('Invoice entry dates use the Moscow calendar for scoped rows',async()=>{
+  await db.exec("alter table public.invoices add column created_at timestamptz default now()");
+  await db.query("update public.invoices set created_at='2026-10-18 22:00:00+00',invoice_date=null where id=$1",[ID(4)]);
+  await db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations',dateMigration),'utf8'));
+  await serviceMode();
+  const scope=await hashOf((await signIn('customer.legacy',updatedPassword)).access);
+  const invoiceRows=(await clientSource(scope)).invoices;
+  assert.equal(invoiceRows.find(item=>item.id===ID(4)).created_on,'2026-10-19');
+  assert.equal(invoiceRows.find(item=>item.id===ID(4)).invoice_date,null);
+  assert.ok(invoiceRows.every(item=>item.project_id===ID(1)));
+  assert.equal(invoiceRows.some(item=>item.id===ID(20)),false);
+  assert.equal((await postDiscussion(scope,ID(106),'Вопрос по накладной без даты документа',ID(4))).invoice_id,ID(4));
+  await ownerMode();
+ });
+ await check('Access expiry, explicit revocation and completion preserve only the intended secrets',async()=>{
+  const ownSecret=await secretFor(ID(1)),otherSecret=await secretFor(ID(2));
+  await db.query("update arhittek_client_private.customer_accounts set expires_at=now()-interval '1 day' where project_id=$1",[ID(1)]);
+  assert.equal((await credentials(ID(1))).password,updatedPassword);
+  await serviceMode();
+  assert.deepEqual(await signIn('customer.legacy',updatedPassword),{error:'access_denied'});
+  await ownerMode();
+  await revokeAccount(ID(1));
+  assert.equal(await credentials(ID(1)),null);
+  assert.equal(await secretFor(ID(1)),null);
+  await assert.rejects(createAccount(ID(1),'customer.legacy',null),/Задайте пароль/);
+  assert.equal((await db.query('select exists(select 1 from vault.secrets where id=$1) present',[ownSecret])).rows[0].present,false);
+  assert.equal(await secretFor(ID(2)),otherSecret);
+  await db.query('update public.projects set status_id=$2 where id=$1',[ID(2),ID(25)]);
+  assert.equal(await credentials(ID(2)),null);
+  assert.equal((await db.query('select count(*)::int n from vault.secrets')).rows[0].n,0);
  });
  await db.close();for(const c of checks)console.log((c.pass?'PASS ':'FAIL ')+c.name+(c.pass?'':'\n'+c.error));console.log(JSON.stringify({passed:checks.filter(c=>c.pass).length,total:checks.length}));if(checks.some(c=>!c.pass))process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1;});
