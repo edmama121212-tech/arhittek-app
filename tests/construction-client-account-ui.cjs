@@ -8,6 +8,7 @@ const { JSDOM } = require('jsdom');
 const source = fs.readFileSync(path.join(__dirname,'../src/features/construction/construction-operations.js'),'utf8');
 const fixedNow = Date.parse('2026-12-04T13:00:00Z');
 const project = {id:'repair',status_id:'active'};
+const previewScope = '00000000-0000-4000-8000-000000000001';
 const invoice = {id:'invoice-a',project_id:project.id,number:'11'};
 const question = {id:'question-a',role:'customer',invoice_id:invoice.id,body:'Объясните <img src=x> по оплате.',created_at:new Date(fixedNow).toISOString()};
 const nextPaint = () => new Promise(resolve=>setImmediate(resolve));
@@ -52,11 +53,11 @@ function fixture({owner=true}={}){
       savedPassword=null;
       return {data:true};
     }
-    if(name==='issue_construction_client_grant'){
+    if(name==='issue_construction_client_preview'){
       const id=++previewCount,hold=holdPreview;holdPreview=null;
       if(hold)await hold;
       if(failPreview){failPreview=false;return {error:{message:'Связь прервалась'}};}
-      return {data:{grant_id:'preview-'+id,access:id.toString(16).padStart(64,'0'),expires_at:args.p_expires_at}};
+      return {data:{grant_id:'preview-'+id,access:id.toString(16).padStart(64,'0'),scope_ref:previewScope,expires_at:new Date(fixedNow+5*60000).toISOString()}};
     }
     if(name==='revoke_construction_client_grant')return {data:[]};
     if(name==='get_construction_client_messages')return {data:[...messages]};
@@ -87,6 +88,7 @@ function fixture({owner=true}={}){
   const f=fixture(),get=f.get;
   try{
     await f.mount();
+    assert.equal(get('[data-issue], [data-grants], [data-link-result]'),null);
     const form=()=>get('[data-client-account]');
     const login=()=>get('#client-account-login'),password=()=>get('#client-account-password');
     const eye=()=>get('[data-account-password-eye]');
@@ -213,7 +215,7 @@ function fixture({owner=true}={}){
 
   const owner=fixture(),ownerGet=owner.get;
   try{
-    const issueCalls=()=>owner.calls.filter(call=>call.name==='issue_construction_client_grant');
+    const issueCalls=()=>owner.calls.filter(call=>call.name==='issue_construction_client_preview');
     const revoked=()=>owner.calls.filter(call=>call.name==='revoke_construction_client_grant').map(call=>call.args.p_grant_id);
     const dialog=()=>ownerGet('#owner-customer-preview');
     const frame=()=>dialog()?.querySelector('iframe');
@@ -227,7 +229,7 @@ function fixture({owner=true}={}){
     assert.equal(dialog().open,true);
     assert.equal(frame(),null);
     assert.equal(issueCalls().length,1);
-    assert.deepEqual(issueCalls()[0].args,{p_project_id:project.id,p_expires_at:new Date(fixedNow+5*60000).toISOString()});
+    assert.deepEqual(issueCalls()[0].args,{p_project_id:project.id});
     assert.equal(owner.w.document.activeElement,back());
     back().click();
     assert.equal(dialog(),null);
@@ -239,13 +241,20 @@ function fixture({owner=true}={}){
     trigger().click();await nextPaint();
     const current=frame();
     assert.equal(new URL(current.src).pathname,'/arhittek-app/client-portal.html');
-    assert.equal(new URL(current.src).search,'');
-    assert.equal(new URL(current.src).hash,'#access='+String(2).padStart(64,'0'));
+    assert.equal(new URL(current.src).search,'?preview=1');
+    assert.equal(new URL(current.src).hash,'');
+    const posts=[];
+    current.contentWindow.postMessage=(data,origin)=>posts.push({data:{...data},origin});
+    current.dispatchEvent(new owner.w.Event('load'));
+    assert.deepEqual(posts,[{
+      data:{type:'arhittek-owner-preview',access:String(2).padStart(64,'0'),ownerSession:owner.w.session.token,scopeRef:previewScope},
+      origin:owner.w.location.origin
+    }]);
     pending();await nextPaint();
     assert.equal(frame(),current);
     assert.deepEqual(revoked(),['preview-1']);
     assert.equal(owner.w.localStorage.length+owner.w.sessionStorage.length,0);
-    assert.equal(ownerGet('[data-link-result]').childElementCount,0);
+    assert.equal(ownerGet('[data-link-result]'),null);
 
     owner.w.scrollTo({top:600});
     dialog().dispatchEvent(new owner.w.Event('cancel',{cancelable:true}));

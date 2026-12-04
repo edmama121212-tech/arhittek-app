@@ -54,6 +54,7 @@ await check('Payments and documents stay attached to their own invoice after ind
  ]);
 });
 const token='a'.repeat(64),origin='https://edmama121212-tech.github.io',base='https://chbkkoxwzpaghanofvqk.supabase.co';
+const ownerSession='9b648882-8af2-4e32-b9da-21ede60b131d',ownerPreviewHeaders={'x-owner-preview-session':ownerSession};
 let calls=[],revoked=false,wrongVersion=false,firstDocumentOverride=null,currentDocumentOverride=null;const PDF=new TextEncoder().encode('%PDF-1.4\nfixture\n');
 const doc=()=>({id:id(11),name:'Накладная.pdf',media_type:'application/pdf',size_bytes:PDF.length,bucket_id:'construction-documents',object_path:pid+'/invoices/'+id(11)+'.pdf',object_version:'v1',access_expires_at:new Date(Date.now()+3600000).toISOString()});
 const fetcher=async(url,opts)=>{calls.push({url:String(url),opts});const path=new URL(url).pathname;if(path.endsWith('/construction_client_sources'))return Response.json(fixture());if(path.endsWith('/construction_client_document')){if(revoked)return Response.json({error:'denied'},{status:403});const d=doc(),again=calls.filter(c=>c.url.endsWith('/construction_client_document')).length>1;if(wrongVersion&&again)d.object_version='v2';Object.assign(d,again?currentDocumentOverride:firstDocumentOverride);return Response.json(d);}if(path.includes('/storage/v1/object/authenticated/'))return new Response(PDF,{headers:{'Content-Type':'application/pdf'}});throw Error('unexpected request');};
@@ -61,8 +62,43 @@ const handler=createHandler({supabaseUrl:base,serviceKey:'SERVER_SECRET',finance
 const req=(endpoint='snapshot',body={},headers={},method='POST')=>new Request(base+'/functions/v1/construction-client-portal/'+endpoint,{method,headers:{origin,Authorization:'Bearer '+token,'Content-Type':'application/json',...headers},...(method==='POST'?{body:JSON.stringify(body)}:{})});
 await check('Valid custom bearer produces DTO, digest only is passed to SQL',async()=>{calls=[];const r=await handler(req());assert.equal(r.status,200);validateSnapshot(await r.json());const params=JSON.parse(calls[0].opts.body);assert(/^[0-9a-f]{64}$/.test(params.p_token_digest));assert.notEqual(params.p_token_digest,token);assert(!calls[0].opts.headers['x-session-token']);assert.equal(r.headers.get('cache-control'),'private, no-store, max-age=0');});
 await check('No/invalid token and employee session header are denied before data access',async()=>{for(const h of [{Authorization:''},{Authorization:'Bearer invalid'},{'x-session-token':'internal-token'}]){calls=[];assert.equal((await handler(req('snapshot',{},h))).status,403);assert.equal(calls.length,0);}});
+await check('Owner preview proof is forwarded only to scoped snapshot and document RPCs',async()=>{
+ calls=[];
+ const snapshot=await handler(req('snapshot',{},ownerPreviewHeaders));
+ assert.equal(snapshot.status,200);
+ assert.equal(calls.length,1);
+ assert.match(calls[0].url,/\/rest\/v1\/rpc\/construction_client_sources$/);
+ assert.equal(calls[0].opts.headers['x-session-token'],ownerSession);
+ assert.equal(calls[0].opts.headers['x-owner-preview-session'],undefined);
+ assert(!JSON.stringify(await snapshot.json()).includes(ownerSession));
+
+ calls=[];
+ const document=await handler(req('document',{document_id:id(11)},ownerPreviewHeaders));
+ assert.equal(document.status,200);
+ assert.deepEqual(calls.map(call=>call.opts.headers['x-session-token']),[ownerSession,undefined,ownerSession]);
+ assert.match(calls[1].url,/\/storage\/v1\/object\/authenticated\//);
+ assert(![...document.headers.values()].join().includes(ownerSession));
+});
+await check('Invalid preview headers and previews on account endpoints are denied before any RPC',async()=>{
+ for(const request of [
+  req('snapshot',{}, {...ownerPreviewHeaders,Authorization:''}),
+  req('snapshot',{}, {...ownerPreviewHeaders,'x-session-token':ownerSession}),
+  req('snapshot',{}, {'x-owner-preview-session':''}),
+  req('snapshot',{}, {'x-owner-preview-session':'short'}),
+  req('snapshot',{}, {'x-owner-preview-session':ownerSession+', '+ownerSession}),
+  req('snapshot',{}, {'x-owner-preview-session':'a'.repeat(513)}),
+  req('login',{login:'fixture-client',password:'fixture-password'},{...ownerPreviewHeaders,Authorization:''}),
+  req('logout',{},ownerPreviewHeaders),
+  req('discussion',{},ownerPreviewHeaders),
+  req('message',{message_id:id(50),body:'Question',invoice_id:null},ownerPreviewHeaders)
+ ]){
+  calls=[];
+  assert.equal((await handler(request)).status,403);
+  assert.equal(calls.length,0);
+ }
+});
 await check('CORS rejects another origin and missing origin',async()=>{for(const h of [{origin:'https://evil.example'},{origin:''}]){calls=[];const r=await handler(req('snapshot',{},h));assert.equal(r.status,403);assert.equal(r.headers.get('Access-Control-Allow-Origin'),null);assert.equal(calls.length,0);}});
-await check('Preflight is bounded to the known frontend origin',async()=>{const r=await handler(req('snapshot',{}, {},'OPTIONS'));assert.equal(r.status,204);assert.equal(r.headers.get('Access-Control-Allow-Origin'),origin);});
+await check('Preflight is bounded to the known frontend origin',async()=>{const r=await handler(req('snapshot',{}, {},'OPTIONS'));assert.equal(r.status,204);assert.equal(r.headers.get('Access-Control-Allow-Origin'),origin);assert.equal(r.headers.get('Access-Control-Allow-Headers'),'authorization, content-type, x-owner-preview-session');});
 await check('Project substitution, query tokens, unknown routes and writes rejected',async()=>{for(const request of [req('snapshot',{project_id:id(999)}),req('document',{document_id:id(11),project_id:id(999)}),req('save',{}),new Request(base+'/functions/v1/construction-client-portal/snapshot?access='+token,{method:'POST',headers:{origin,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}'}),req('snapshot',{}, {},'GET')]){calls=[];assert.notEqual((await handler(request)).status,200);assert.equal(calls.length,0);}});
 await check('Oversized request bodies are bounded before any RPC',async()=>{calls=[];const r=await handler(req('snapshot',{note:'x'.repeat(1100)}));assert.equal(r.status,503);assert.equal(calls.length,0);});
 await check('Scoped document delivered with no storage location or signed token exposed',async()=>{calls=[];const r=await handler(req('document',{document_id:id(11)}));assert.equal(r.status,200);assert.deepEqual(new Uint8Array(await r.arrayBuffer()),PDF);assert(r.headers.get('Content-Disposition').includes('attachment'));assert(![...r.headers.values()].join().includes('SERVER_SECRET'));assert.equal(calls.filter(c=>c.url.endsWith('/construction_client_document')).length,2);});

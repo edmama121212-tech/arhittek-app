@@ -9,6 +9,7 @@
  const TYPES=new Set(['application/pdf','image/jpeg','image/png','image/webp']);
  const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  const TOKEN=/^[a-f0-9]{64}$/;
+ const OWNER_SESSION=/^[A-Za-z0-9._~+/=-]{32,512}$/;
  const INVOICE_ENTRY_DATE_ACCEPT='application/json; profile=invoice-entry-date';
  const INPUT_FIELDS=new Map([
   ['login',['login','password']],['logout',[]],['snapshot',[]],['document',['document_id']],
@@ -127,7 +128,7 @@
   let loginHmacKey;
   return async function handler(req){
    const origin=req.headers.get('origin'),allowed=origins.has(origin),headers={'Cache-Control':'private, no-store, max-age=0','Pragma':'no-cache','Vary':'Origin','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
-   if(allowed){headers['Access-Control-Allow-Origin']=origin;headers['Access-Control-Allow-Methods']='POST, OPTIONS';headers['Access-Control-Allow-Headers']='authorization, content-type';}
+   if(allowed){headers['Access-Control-Allow-Origin']=origin;headers['Access-Control-Allow-Methods']='POST, OPTIONS';headers['Access-Control-Allow-Headers']='authorization, content-type, x-owner-preview-session';}
    const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{...headers,'Content-Type':'application/json; charset=utf-8'}});
    try{
     if(!allowed)throw new Denied();
@@ -137,13 +138,17 @@
     const fields=INPUT_FIELDS.get(endpoint);if(!fields||url.search||url.hash)throw new Denied(404);
     const auth=req.headers.get('authorization');
     if(req.headers.has('x-session-token')||(endpoint==='login'?auth!==null:!/^Bearer [a-f0-9]{64}$/.test(auth||'')))throw new Denied();
+    const ownerSession=req.headers.get('x-owner-preview-session');
+    if(ownerSession!==null&&((endpoint!=='snapshot'&&endpoint!=='document')||!OWNER_SESSION.test(ownerSession)))throw new Denied();
     if(!/^application\/json(?:;|$)/i.test(req.headers.get('content-type')||''))throw new Denied(400);
     const bodyBytes=await bounded(req,endpoint==='message'?9216:1024);let body;try{body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bodyBytes));}catch(e){throw new Denied(400);}
     if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length!==fields.length||!fields.every(field=>Object.hasOwn(body,field)))throw new Denied(400);
     if(endpoint==='document'&&!isUuid(body.document_id))throw new Denied(400);
     if(endpoint==='message'&&(!isUuid(body.message_id)||(body.invoice_id!==null&&!isUuid(body.invoice_id))||!messageText(body.body)))throw new Denied(400);
-    const rpc=async(name,params)=>{
-     const response=await fetcher(new URL('rest/v1/rpc/'+name,base),{method:'POST',headers:{apikey:serviceKey,Authorization:'Bearer '+serviceKey,'Content-Type':'application/json'},body:JSON.stringify(params),redirect:'error',signal:AbortSignal.timeout(12000)});
+    const rpc=async(name,params,sessionProof=null)=>{
+     const rpcHeaders={apikey:serviceKey,Authorization:'Bearer '+serviceKey,'Content-Type':'application/json'};
+     if(sessionProof!==null)rpcHeaders['x-session-token']=sessionProof;
+     const response=await fetcher(new URL('rest/v1/rpc/'+name,base),{method:'POST',headers:rpcHeaders,body:JSON.stringify(params),redirect:'error',signal:AbortSignal.timeout(12000)});
      if(!response.ok)throw new Denied([401,403,404,409,429].includes(response.status)?response.status:503);
      const bytes=await bounded(response,MAX_JSON);try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch(e){throw new Denied(503);}
     };
@@ -168,7 +173,7 @@
     const params={p_token_digest:digest,p_origin:origin};
     if(endpoint==='snapshot'){
      headers.Vary='Origin, Accept';
-     const raw=await rpc('construction_client_sources',params);
+     const raw=await rpc('construction_client_sources',params,ownerSession);
      return reply(200,toSnapshot(raw,finance,validate,Date.now(),req.headers.get('accept')===INVOICE_ENTRY_DATE_ACCEPT));
     }
     if(endpoint==='discussion'){
@@ -184,13 +189,13 @@
      if(row.id!==body.message_id.toLowerCase()||row.invoice_id!==(body.invoice_id?.toLowerCase()??null)||row.role!=='customer')throw new Denied(503);
      return reply(200,row);
     }
-    const doc=await rpc('construction_client_document',{...params,p_document_id:body.document_id});
+    const doc=await rpc('construction_client_document',{...params,p_document_id:body.document_id},ownerSession);
     if(!doc||!UUID.test(doc.id)||doc.id!==body.document_id||!TYPES.has(doc.media_type)||!Number.isSafeInteger(doc.size_bytes)||doc.size_bytes<1||doc.size_bytes>MAX_FILE||typeof doc.bucket_id!=='string'||!/^[-a-z0-9]+$/.test(doc.bucket_id)||typeof doc.object_path!=='string'||doc.object_path.split('/').some(p=>!p||p==='.'||p==='..')||typeof doc.object_version!=='string'||!doc.object_version||typeof doc.name!=='string'||/[\\/\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(doc.name)||!grantIsCurrent(doc.access_expires_at))throw new Denied(503);
     const path='storage/v1/object/authenticated/'+encodeURIComponent(doc.bucket_id)+'/'+doc.object_path.split('/').map(encodeURIComponent).join('/');
     const stored=await fetcher(new URL(path,base),{method:'GET',headers:{apikey:serviceKey,Authorization:'Bearer '+serviceKey},redirect:'error',signal:AbortSignal.timeout(15000)});
     if(!stored.ok||(stored.headers.get('content-type')||'').split(';')[0].trim().toLowerCase()!==doc.media_type)throw new Denied(503);
     const bytes=await bounded(stored,doc.size_bytes);if(bytes.length!==doc.size_bytes||!signature(bytes,doc.media_type))throw new Denied(503);
-    const current=await rpc('construction_client_document',{...params,p_document_id:body.document_id});if(!current||current.id!==doc.id||current.bucket_id!==doc.bucket_id||current.object_path!==doc.object_path||current.object_version!==doc.object_version||current.size_bytes!==doc.size_bytes||current.media_type!==doc.media_type||!grantIsCurrent(current.access_expires_at))throw new Denied();
+    const current=await rpc('construction_client_document',{...params,p_document_id:body.document_id},ownerSession);if(!current||current.id!==doc.id||current.bucket_id!==doc.bucket_id||current.object_path!==doc.object_path||current.object_version!==doc.object_version||current.size_bytes!==doc.size_bytes||current.media_type!==doc.media_type||!grantIsCurrent(current.access_expires_at))throw new Denied();
     return new Response(bytes,{status:200,headers:{...headers,'Content-Type':doc.media_type,'Content-Length':String(bytes.length),'Content-Disposition':"attachment; filename=\"document\"; filename*=UTF-8''"+encodeURIComponent(doc.name)}});
    }catch(error){const status=error instanceof Denied?error.status:503;return reply(status,{error:status===429?'rate_limited':status>=500?'unavailable':'access_denied'});}
   };

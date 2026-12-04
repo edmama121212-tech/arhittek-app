@@ -69,6 +69,7 @@ async function startPage(browser, profile, events) {
     reducedMotion: 'reduce', serviceWorkers: 'block', timezoneId: 'Europe/Moscow'
   });
   const page = await context.newPage();
+  let authorized = false;
   page.setDefaultTimeout(6000);
   page.on('pageerror', error => events.errors.push(error.message));
   await page.route('**/*', route => {
@@ -78,8 +79,15 @@ async function startPage(browser, profile, events) {
       if (request.method() === 'OPTIONS') return route.fulfill({status: 204, headers});
       const endpoint = path.basename(address.pathname);
       events.calls.push({endpoint, bearer: request.headers().authorization, body: request.postData()});
-      const authorized = endpoint === 'login' || request.headers().authorization === `Bearer ${token}`;
-      return route.fulfill({...replies[endpoint]?.(), status: authorized && replies[endpoint] ? 200 : 403, headers});
+      if (endpoint === 'login') {
+        const {login, password} = request.postDataJSON();
+        authorized = login === 'matrix-fixture' && password === 'matrix-password' && !request.headers().authorization;
+        return route.fulfill(authorized ? {...replies.login(), headers} : {status: 403, headers});
+      }
+      if (!authorized || request.headers().authorization !== `Bearer ${token}` || !replies[endpoint]) {
+        return route.fulfill({status: 403, headers});
+      }
+      return route.fulfill({...replies[endpoint](), headers});
     }
     if (address.origin !== portalOrigin) return route.abort();
     const name = path.basename(address.pathname);
@@ -126,15 +134,23 @@ async function checkProfile(browser, engine, profile) {
   const fit = scene => assertFit(page, profile.width, scene);
   try {
     await page.goto(portalUrl);
-    assert.equal(await page.locator('#state-title').textContent(), 'Нужна ссылка на ваш объект');
+    await page.locator('#login-panel').waitFor();
     assert.deepEqual(events.calls, []);
     assert.equal(await page.locator('#portal-content').isVisible(), false);
-    await fit('entry without scope');
+    await fit('entry without credentials');
+
+    await page.goto('about:blank');
+    await page.goto(`${portalUrl}#access=${token}`);
+    await page.locator('#login-panel').waitFor();
+    assert.equal(new URL(page.url()).hash, '');
+    assert.deepEqual(events.calls, []);
+    assert.equal(await page.locator('#portal-content').isVisible(), false);
 
     await page.goto(`${portalUrl}?install=1`);
-    await page.locator('#install-button').click();
-    assert.match(await page.locator('#install-help').textContent(), /Safari|Chrome|телефоне/);
-    await fit('installer instructions');
+    assert(await page.locator('#install-panel').isVisible());
+    assert.equal(await page.locator('#install-button').isVisible(), false);
+    assert.deepEqual(events.calls, []);
+    await fit('installer');
     await page.locator('#installer-login').click();
     await page.locator('#client-login-input').fill('matrix-fixture');
     await page.locator('#client-password-input').fill('matrix-password');

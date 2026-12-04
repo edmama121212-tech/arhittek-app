@@ -249,7 +249,7 @@
     if (invoice.overpaid_kopeks) item.append(el('p','warning','Переплата по документу: ' + rubles(invoice.overpaid_kopeks) + '. Уменьшение стоимости само по себе не возвращает деньги.'));
     item.append(el('div','item-meta','Оплачено компанией: ' + rubles(invoice.company_paid_kopeks)));
     if (invoice.direct_paid_kopeks) item.append(el('div','item-meta','Оплачено вами напрямую: ' + rubles(invoice.direct_paid_kopeks)));
-    if (invoice.documents.length) { const buttons = el('div','document-buttons'); for (const file of invoice.documents) { const button = el('button','document-button',accountMode ? 'Открыть файл · ' + file.name : '↓ ' + file.name); button.type = 'button'; button.dataset.document = file.id; buttons.append(button); } item.append(buttons); }
+    if (invoice.documents.length) { const buttons = el('div','document-buttons'); for (const file of invoice.documents) { const button = el('button','document-button','Открыть файл · ' + file.name); button.type = 'button'; button.dataset.document = file.id; buttons.append(button); } item.append(buttons); }
     else item.append(el('div','item-meta','Файл накладной пока не опубликован.'));
     if (accountMode) { const question = el('button','document-button','Задать вопрос'); question.type = 'button'; question.dataset.invoiceQuestion = invoice.id; item.append(question); }
     return item;
@@ -263,10 +263,9 @@
   function renderReceipts(s) { $('receipts-content').append(listPanel(s.receipts,receipt => { const item = el('div','item'), header = el('div','item-heading'); header.append(el('div','item-title',receipt.title),el('div','item-amount','+ ' + rubles(receipt.amount_kopeks))); item.append(header,el('div','item-meta',dayFormat(receipt.date))); return item; },'Переводов компании пока нет.')); }
   function renderRefunds(s) { $('refunds-section').hidden = !s.refunds.length; if (s.refunds.length) $('refunds-content').append(listPanel(s.refunds,refund => { const item = el('div','item'), header = el('div','item-heading'); header.append(el('div','item-title',refund.title),el('div','item-amount',rubles(refund.amount_kopeks))); item.append(header,el('div','item-meta',dayFormat(refund.date))); return item; },'')); }
   let access = null, boundScope = null, snapshot = null, epoch = 0, request = null, refreshTimer = null, expiryTimer = null;
-  let accountMode = false, remembered = false, loginAttempt = null, reportPending = false, activeSection = 'summary';
+  let accountMode = false, ownerSession = null, loginAttempt = null, reportPending = false, activeSection = 'summary';
   let documentPreview = null, discussion = null;
   const controllers = new Set(), downloading = new Set(), blobURLs = new Set();
-  const accountStorageKey = 'arhittek.customer.session.v1:' + root.location.pathname;
   const standalone = root.navigator.standalone === true || root.matchMedia?.('(display-mode: standalone)').matches === true;
   const enabled = doc.querySelector('meta[name="arhittek-client-portal-enabled"]')?.content === 'true';
   const API_ORIGIN = 'https://chbkkoxwzpaghanofvqk.supabase.co', API_PATH = '/functions/v1/construction-client-portal/';
@@ -292,25 +291,9 @@
     controllers.clear(); downloading.clear();
   }
   function stop(title,message) {
-    access = null; boundScope = null;
+    access = null; boundScope = null; ownerSession = null;
     cancelRequests();
     resetView(title,message);
-  }
-  function rememberAccount() {
-    if (!accountMode || !standalone || remembered) return;
-    try { root.localStorage.setItem(accountStorageKey,JSON.stringify({access,scope_ref:boundScope})); remembered = true; } catch { /* Continue without remembered access. */ }
-  }
-  function readDeviceAccount(value) {
-    if (!value) return null;
-    try {
-      const session = object(JSON.parse(value),['access','scope_ref']);
-      return typeof session.access === 'string' && TOKEN_PATTERN.test(session.access) && typeof session.scope_ref === 'string' && SCOPE_PATTERN.test(session.scope_ref) ? session : null;
-    } catch { return null; }
-  }
-  function forgetAccount(token) {
-    if (!accountMode) return;
-    remembered = false;
-    try { if (readDeviceAccount(root.localStorage.getItem(accountStorageKey))?.access === token) root.localStorage.removeItem(accountStorageKey); } catch { /* Access is still cleared from memory. */ }
   }
   function showLogin(message = '') {
     resetView('Вход в кабинет','Введите логин и пароль, которые вы получили от ARHITTEK.');
@@ -319,9 +302,8 @@
     $('client-login-status').textContent = message;
   }
   function expire() {
-    forgetAccount(access);
     const message = 'За уточнением доступа к объекту обратитесь в ARHITTEK.';
-    stop(accountMode ? 'Доступ закрыт' : 'Ссылка больше не действует',message);
+    stop(accountMode ? 'Доступ закрыт' : 'Предпросмотр закрыт',message);
     if (accountMode) showLogin('Доступ закрыт. ' + message);
   }
   function expired(s) { return s.access_expires_at !== null && Date.parse(s.access_expires_at) <= Date.now(); }
@@ -370,10 +352,10 @@
       const questionsTab = doc.querySelector('[data-portal-view="questions"]');
       if (questionsTab && root.ARHITTEKCustomerDiscussion) questionsTab.hidden = false;
       discussion?.update?.(s);
-      showSection(activeSection);
       $('close-portal').textContent = 'Выйти';
-      rememberAccount();
     }
+    $('close-portal').hidden = !accountMode;
+    showSection(activeSection);
     if (documentPreview && !s.invoices.some(invoice => invoice.documents.some(file => file.id === documentPreview.id))) closeDocumentViewer();
     $('portal-state').hidden = true; $('portal-content').hidden = false;
     doc.title = s.project.name + ' · ARHITTEK'; schedule(s);
@@ -393,6 +375,7 @@
       endpoint === 'document' ? 'application/pdf,image/jpeg,image/png,image/webp' : 'application/json';
     const headers = {'Content-Type':'application/json',Accept:accept};
     if (token) headers.Authorization = 'Bearer ' + token;
+    if (ownerSession && (endpoint === 'snapshot' || endpoint === 'document')) headers['X-Owner-Preview-Session'] = ownerSession;
     const response = await root.fetch(new URL(endpoint,apiBase),{method:'POST',headers,body:JSON.stringify(body),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});
     if (!response.ok) {
       const error = new Error('Portal request unsuccessful');
@@ -425,12 +408,10 @@
         const response = await call('snapshot',{},controller);
         const valid = validateSnapshot(await responseJson(response,MAX_JSON_BYTES));
         if (currentEpoch !== epoch || !access) return;
-        if(boundScope !== null && valid.project.reference !== boundScope){
-          if (accountMode) expire();
-          else stop('Доступ закрыт','Привязка объекта изменилась. Запросите новую ссылку у ARHITTEK.');
+        if(valid.project.reference !== boundScope){
+          expire();
           return;
         }
-        boundScope = valid.project.reference;
         snapshot = valid; render(valid);
         return valid;
       } catch (error) {
@@ -474,12 +455,9 @@
     }
   }
   async function signOut() {
-    if (!accountMode) {
-      stop('Доступ на устройстве закрыт','Чтобы вернуться к объекту, откройте исходную ссылку ещё раз.');
-      return;
-    }
+    if (!accountMode) return;
     const token = access;
-    forgetAccount(token); stop('Вход в кабинет',''); showLogin();
+    stop('Вход в кабинет',''); showLogin();
     if (!token) return;
     try { await call('logout',{},new AbortController(),token); } catch { /* The local session has already been cleared. */ }
   }
@@ -533,7 +511,7 @@
     if (expired(snapshot)) { expire(); return; }
     const file = snapshot.invoices.flatMap(invoice => invoice.documents).find(candidate => candidate.id === documentId);
     if (!file) return;
-    const useViewer = accountMode && typeof $('document-viewer')?.showModal === 'function';
+    const useViewer = typeof $('document-viewer')?.showModal === 'function';
     if (useViewer && documentPreview) closeDocumentViewer();
     const currentEpoch = epoch, controller = new AbortController(); controllers.add(controller); downloading.add(documentId); button.disabled = true; $('document-status').textContent = 'Проверяем документ…';
     try {
@@ -562,30 +540,35 @@
     } finally { controllers.delete(controller); downloading.delete(documentId); button.disabled = false; }
   }
   function init() {
-    const initial = new URL(root.location.href), params = new URLSearchParams(initial.hash.slice(1));
-    const candidate = params.get('access');
-    const appEntry = !initial.hash && (initial.search === '?app=1' || initial.search === '?install=1');
-    // Fragment secrets never become query strings, persisted browser storage, or future referrers.
-    root.history.replaceState(null,'',initial.pathname + (appEntry ? initial.search : ''));
+    const initial = new URL(root.location.href);
+    const preview = root.parent !== root && !initial.hash && initial.search === '?preview=1';
+    const installer = initial.search === '?install=1' && !initial.hash;
+    // Strip old access fragments and discard sessions from earlier installed versions.
+    const entry = preview ? '?preview=1' : installer ? '?install=1' : initial.search === '?app=1' ? '?app=1' : '';
+    root.history.replaceState(null,'',initial.pathname + entry);
+    try { root.localStorage.removeItem('arhittek.customer.session.v1:' + initial.pathname); } catch { /* Storage may be disabled. */ }
     if (!enabled || !apiAllowed) { resetView('Кабинет ещё не подключён','ARHITTEK подготовит защищённый доступ к вашему объекту и передаст вам ссылку.'); return; }
-    if (appEntry && root.location.protocol === 'https:') {
-      accountMode = true;
-      if (initial.search === '?install=1' && !standalone && $('install-panel')) {
-        $('portal-state').hidden = true; $('install-panel').hidden = false;
-        return;
-      }
-      if (standalone) {
-        let session = null;
-        try { session = readDeviceAccount(root.localStorage.getItem(accountStorageKey)); } catch { /* The customer can still sign in. */ }
-        if (session) { access = session.access; boundScope = session.scope_ref; remembered = true; refresh(); return; }
-      }
-      showLogin();
+    if (root.location.protocol !== 'https:') { resetView('Кабинет недоступен','Откройте защищённую ссылку ARHITTEK.'); return; }
+    if (preview) {
+      resetView('Открываем предпросмотр','Проверяем доступ владельца.');
+      const receivePreview = event => {
+        if (event.source !== root.parent || event.origin !== root.location.origin) return;
+        const grant = event.data;
+        if (grant?.type !== 'arhittek-owner-preview' || typeof grant.access !== 'string' ||
+            !TOKEN_PATTERN.test(grant.access) || typeof grant.scopeRef !== 'string' ||
+            !SCOPE_PATTERN.test(grant.scopeRef) || typeof grant.ownerSession !== 'string' ||
+            grant.ownerSession.length < 32 || grant.ownerSession.length > 512) return;
+        root.removeEventListener('message',receivePreview);
+        access = grant.access; boundScope = grant.scopeRef; ownerSession = grant.ownerSession;
+        refresh();
+      };
+      root.addEventListener('message',receivePreview);
       return;
     }
-    if (initial.search || Array.from(params.keys()).some(key => key !== 'access') || params.getAll('access').length !== 1 || !TOKEN_PATTERN.test(candidate || '') || root.location.protocol !== 'https:') {
-      resetView('Нужна ссылка на ваш объект','Откройте персональную ссылку, которую вам передали в ARHITTEK.'); return;
-    }
-    access = candidate; refresh();
+    accountMode = true;
+    if (installer && !standalone && $('install-panel')) {
+      $('portal-state').hidden = true; $('install-panel').hidden = false;
+    } else showLogin();
   }
   $('refresh-portal').addEventListener('click',refresh); $('state-retry').addEventListener('click',refresh);
   $('close-portal').addEventListener('click',signOut);
@@ -605,7 +588,7 @@
     }
   });
   for (const tab of doc.querySelectorAll('[data-portal-view]')) tab.addEventListener('click',event => {
-    if (!accountMode || !snapshot) return;
+    if (!snapshot) return;
     event.preventDefault(); showSection(tab.dataset.portalView);
     tab.closest('nav')?.scrollIntoView?.({block:'start'});
   });
@@ -623,17 +606,9 @@
     else if (access) refresh();
   });
   root.addEventListener('pagehide',() => {
-    if (!accountMode) { stop('Откройте ссылку ещё раз','Для доступа к объекту нужна ваша персональная ссылка.'); return; }
-    cancelRequests();
-    if (access) resetView('Информация скрыта','Обновим кабинет после возвращения на страницу.');
-  });
-  root.addEventListener('pageshow',event => { if (event.persisted && accountMode && access) refresh(); });
-  root.addEventListener('storage',event => {
-    if (!accountMode || !remembered || !access || (event.key !== accountStorageKey && event.key !== null)) return;
-    const updated = readDeviceAccount(event.newValue);
-    if (updated?.access !== access || updated.scope_ref !== boundScope) {
-      stop('Доступ на устройстве закрыт',''); remembered = false; showLogin('Войдите в кабинет снова.');
-    }
+    if (!access && !loginAttempt) return;
+    stop('Доступ закрыт','Войдите в кабинет снова.');
+    if (accountMode) showLogin();
   });
   init();
 })(typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : null);

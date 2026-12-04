@@ -137,7 +137,7 @@
   const renderTabs=window.renderObjTabContent;
   window.renderObjTabContent=function(){const result=renderTabs.apply(this,arguments);restoreInvoiceDraft();return result;};
 
-  // The owner publishes the existing card; links never create a second object.
+  // The owner publishes the existing card for the customer's account.
   let portalGeneration=0;
   let maskPortalAccount=null;
   let portalPreview=null;
@@ -172,7 +172,7 @@
     }
   }
 
-  async function openPortalPreview(projectId,token,issueLink){
+  async function openPortalPreview(projectId,token){
     if(portalPreview)return;
     maskPortalSecrets();
     const dialog=document.createElement('dialog');
@@ -204,19 +204,31 @@
     else dialog.setAttribute('open','');
     back.focus({preventScroll:true});
     try{
-      const link=await issueLink(new Date(Date.now()+5*60000).toISOString());
+      const grant=await portalRpc('issue_construction_client_preview',{p_project_id:projectId});
       if(portalPreview!==preview||!preview.isCurrent()){
         if(portalPreview===preview)closePortalPreview(false);
-        void revokePreviewGrant(preview.client,link.id);
+        if(grant.grant_id)void revokePreviewGrant(preview.client,grant.grant_id);
         return;
       }
-      preview.grantId=link.id;
+      preview.grantId=grant.grant_id;
+      if(!preview.grantId||typeof grant.access!=='string'||!/^[a-f0-9]{64}$/.test(grant.access)
+        ||typeof grant.scope_ref!=='string'||!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(grant.scope_ref)){
+        throw new Error('Invalid customer preview grant');
+      }
+      const url=new URL('client-portal.html?preview=1',location.href);
       const frame=document.createElement('iframe');
       frame.title='Кабинет заказчика';
       frame.referrerPolicy='no-referrer';
       frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-downloads');
-      frame.addEventListener('load',()=>frame.contentDocument?.addEventListener('keydown',escape));
-      frame.src=link.url;
+      frame.addEventListener('load',()=>{
+        const frameDocument=frame.contentDocument;
+        if(portalPreview!==preview||!preview.isCurrent()||frameDocument?.URL!==url.href)return;
+        frameDocument.addEventListener('keydown',escape);
+        frame.contentWindow.postMessage({
+          type:'arhittek-owner-preview',access:grant.access,ownerSession:token,scopeRef:grant.scope_ref
+        },url.origin);
+      },{once:true});
+      frame.src=url.href;
       content.replaceChildren(frame);
     }catch(_){
       if(portalPreview===preview){
@@ -269,7 +281,7 @@
     document.getElementById('objSummary')?.append(panel);
     const active=()=>generation===portalGeneration&&session?.token===token&&session?.isAdmin&&currentObjectId===project.id&&panel.isConnected;
     const ownerActive=()=>active()&&isOwner()&&!document.hidden&&(!objectView||objectView.classList.contains('active'));
-    let settings=null,busy=false,customerLink=null;
+    let settings=null,busy=false;
     let linkTerm=null,linkDate='',messagesPanel=null,editingAccount=false,maskAccount=null;
     maskPortalAccount=()=>maskAccount?.();
     const completed=()=>settings?.completed??(findStatus(project.status_id)?.name==='Завершён');
@@ -279,20 +291,10 @@
       try{await navigator.clipboard.writeText(input.value);notice(message);}
       catch(_){input.hidden=false;input.focus();input.select();notice('Ссылка выделена для копирования');}
     }
-    function showLinks(){
-      const result=panel.querySelector('[data-link-result]');
-      result.replaceChildren();
-      if(customerLink){
-        const input=document.createElement('textarea');input.readOnly=true;input.value=customerLink.url;input.setAttribute('aria-label','Ссылка для заказчика');input.rows=2;
-        const copy=document.createElement('button');copy.type='button';copy.className='client-access-action';copy.textContent='Копировать ссылку';
-        copy.onclick=()=>copyPortalLink(input,'Ссылка скопирована');
-        result.append(input,copy);
-      }
-    }
     function syncButtons(){
       panel.querySelectorAll('button,[data-link-term],[data-link-date],[data-client-account] input').forEach(control=>{
-        if(control.closest('[data-link-result],[data-client-messages]'))return;
-        const requiresPortal=control.matches('[data-issue],[data-preview],[data-link-term],[data-link-date]')||(control.closest('[data-client-account]')&&!control.matches('[data-revoke-account]'));
+        if(control.closest('[data-client-messages]'))return;
+        const requiresPortal=control.matches('[data-preview],[data-link-term],[data-link-date]')||(control.closest('[data-client-account]')&&!control.matches('[data-revoke-account]'));
         control.disabled=busy||!!(requiresPortal&&!settings?.portal_enabled);
       });
     }
@@ -307,15 +309,7 @@
       if(['7','30','90'].includes(term.value))return new Date(Date.now()+Number(term.value)*86400000).toISOString();
       notice('Выберите срок доступа.');term.focus();return undefined;
     }
-    async function issueLink(expiresAt){
-      const args={p_project_id:project.id};
-      if(expiresAt)args.p_expires_at=expiresAt;
-      const grant=await portalRpc('issue_construction_client_grant',args);
-      if(!/^[a-f0-9]{64}$/.test(grant.access)||!grant.grant_id)throw new Error('Сервер не вернул ссылку. Проверьте список доступов.');
-      const url=new URL('client-portal.html',location.href);url.hash='access='+grant.access;
-      return {id:grant.grant_id,url:url.href,expiresAt:grant.expires_at};
-    }
-    async function refreshAfterIssue(message){
+    async function noticeAfterRefresh(message){
       try{await refresh();}catch(_){message+=' Настройки доступа пока не обновились.';}
       if(!completed())notice(message);
     }
@@ -375,7 +369,7 @@
           await portalRpc('revoke_construction_client_account',{p_project_id:project.id});
           if(!active()||!isOwner())return;
           settings={...settings,account:null};linkTerm='completion';editingAccount=false;draw();
-          await refreshAfterIssue('Вход по логину и паролю закрыт.');
+          await noticeAfterRefresh('Вход по логину и паролю закрыт.');
         });
       });
       form.onsubmit=event=>{
@@ -398,7 +392,7 @@
           password.value='';
           if(!active()||!isOwner())return;
           settings={...settings,account:saved};linkTerm=saved.expires_at===null?'completion':'current';editingAccount=false;draw();
-          await refreshAfterIssue('Данные входа сохранены.');
+          await noticeAfterRefresh('Данные входа сохранены.');
         });
       };
     }
@@ -494,7 +488,6 @@
       maskAccount?.();maskAccount=null;
       if(portalPreview?.projectId===project.id&&(!settings.published||!settings.portal_enabled||completed()))closePortalPreview(false);
       if(completed()){
-        customerLink=null;
         panel.innerHTML='<h3>Доступ заказчика</h3><p class="note" role="status">Объект завершён. Доступ заказчика закрыт.</p>';
         showMessages();
         return;
@@ -504,12 +497,11 @@
       const showAccount=isOwner()&&settings.published&&Object.hasOwn(settings,'account');
       const editAccount=!account||editingAccount;
       if(linkTerm===null||(linkTerm==='current'&&!customTerm))linkTerm=customTerm?'current':'completion';
-      if(!settings.published)customerLink=null;
       panel.innerHTML='<h3>Доступ заказчика</h3><p class="note">Заказчик увидит этот объект в режиме просмотра. В кабинете доступны поступления, расходы по накладным и работам, остаток бюджета, выплаченный и оставшийся гонорар, этапы и опубликованные документы. Данные команды и общий баланс компании скрыты.</p>'+
-        (!settings.portal_enabled?'<p class="note">Клиентский доступ ещё не включён. Новые ссылки пока недоступны.</p>':'')+
+        (!settings.portal_enabled?'<p class="note">Кабинет заказчика ещё не включён.</p>':'')+
         '<label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0"><input type="checkbox" role="switch" data-confirm-markup><span>Расходы по документам и ставка наценки '+escapeHtml(rate===null||rate===undefined?'не указана':rate+'%')+' проверены</span></label>'+
         '<label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0"><input type="checkbox" role="switch" data-confirm-cash><span>История поступлений и выплат объекта сверена</span></label>'+
-        (settings.published?'<div class="field" style="margin:12px 0"><label for="client-link-term">'+(showAccount?'Срок доступа':'Срок ссылки')+'</label><select id="client-link-term" data-link-term>'+
+        (showAccount?'<div class="field" style="margin:12px 0"><label for="client-link-term">Срок доступа</label><select id="client-link-term" data-link-term>'+
           (customTerm?'<option value="current">Текущий срок</option>':'')+'<option value="completion">До завершения объекта</option><option value="7">7 дней</option><option value="30">30 дней</option><option value="90">90 дней</option><option value="date">До даты</option></select></div>'+
           '<div class="field" style="margin:12px 0" data-link-date-field hidden><label for="client-link-date">Последний день доступа (МСК)</label><input id="client-link-date" data-link-date type="date" required></div>'+
           '<p class="note">Доступ закрывается при завершении объекта.</p>':'')+
@@ -523,14 +515,13 @@
           (account&&editAccount?'<button type="button" class="client-access-action" data-cancel-account>Отмена</button>':'')+
           (account?'<button type="button" class="client-access-action client-access-danger" data-revoke-account>Закрыть вход по паролю</button>':'')+'</div>'+
           (accountAvailable(account)?'<div class="field client-access-install"><input type="text" readonly hidden data-install-url aria-label="Ссылка для установки приложения заказчика">'+
-            '<button type="button" class="client-access-action" data-copy-installer>Копировать ссылку для установки</button></div>':'')+'</form>':'')+
+            '<button type="button" class="client-access-action client-access-primary" data-copy-installer>Копировать ссылку для установки</button></div>':'')+'</form>':'')+
         '<div class="client-access-actions client-access-publication">'+
-        (settings.published?'<button type="button" class="client-access-action client-access-primary" data-issue>Создать ссылку</button>'+
-          (isOwner()?'<button type="button" class="client-access-action" data-preview>Вид заказчика</button>':'')+
+        (settings.published?(isOwner()?'<button type="button" class="client-access-action" data-preview>Вид заказчика</button>':'')+
           '<button type="button" class="client-access-action" data-publish>Обновить данные</button>'+
           '<button type="button" class="client-access-action client-access-danger" data-unpublish>Закрыть доступ</button>':
           '<button type="button" class="client-access-action client-access-primary" data-publish>Подготовить доступ</button>')+'</div>'+
-        '<div data-grants></div><div data-link-result></div><p class="note" data-access-status role="status"></p>';
+        '<p class="note" data-access-status role="status"></p>';
       panel.querySelector('[data-confirm-cash]').checked=!!settings.cash_history_complete;
       const term=panel.querySelector('[data-link-term]'),date=panel.querySelector('[data-link-date]');
       if(term){
@@ -541,24 +532,6 @@
         date.oninput=()=>{linkDate=date.value;};
       }
       bindAccount(panel.querySelector('[data-client-account]'),term,date);
-      const grants=panel.querySelector('[data-grants]');
-      (settings.grants||[]).forEach(grant=>{
-        const untilCompletion=grant.expires_at===null;
-        if(grant.id===portalPreview?.grantId||grant.revoked_at||(!untilCompletion&&!(Date.parse(grant.expires_at)>Date.now())))return;
-        const row=document.createElement('div');row.className='client-access-entry';
-        const label=document.createElement('div');label.className='client-access-link-label';
-        const title=document.createElement('strong');title.textContent='Ссылка для заказчика';
-        const deadline=document.createElement('div');deadline.textContent=untilCompletion?'До завершения объекта':
-          'До '+expiryLabel(grant.expires_at)+' (МСК)';
-        label.append(title,deadline);row.append(label);
-        const button=document.createElement('button');button.type='button';button.className='client-access-action client-access-danger';button.textContent='Отозвать';
-        button.onclick=()=>perform(async()=>{
-          await portalRpc('revoke_construction_client_grant',{p_grant_id:grant.id});
-          if(!active())return;
-          if(customerLink?.id===grant.id)customerLink=null;
-          showLinks();await refreshAfterIssue('Ссылка отозвана.');
-        });row.append(button);grants.append(row);
-      });
       panel.querySelector('[data-publish]').onclick=()=>{
         if(!panel.querySelector('[data-confirm-markup]').checked){notice('Подтвердите проверку расходов и ставки наценки');return;}
         perform(async()=>{
@@ -566,27 +539,14 @@
           draw();notice('Данные объекта подготовлены для заказчика');
         });
       };
-      panel.querySelector('[data-issue]')?.addEventListener('click',()=>{
-        if(busy||!active()||!settings.portal_enabled)return;
-        const expiresAt=selectedDeadline(term,date);
-        if(expiresAt===undefined)return;
-        perform(async()=>{
-          const link=await issueLink(expiresAt);
-          if(!active())return;
-          const message=link.expiresAt===null?'Ссылка создана и действует до завершения объекта.':
-            'Ссылка создана. Доступ до '+expiryLabel(link.expiresAt)+' (МСК).';
-          customerLink=link;showLinks();notice(message);
-          await refreshAfterIssue(message);
-        });
-      });
       panel.querySelector('[data-preview]')?.addEventListener('click',()=>{
         if(busy||!ownerActive()||!settings.portal_enabled)return;
-        void openPortalPreview(project.id,token,issueLink);
+        void openPortalPreview(project.id,token);
       });
       panel.querySelector('[data-unpublish]')?.addEventListener('click',()=>perform(async()=>{
         settings=await portalRpc('configure_construction_client_project',{p_project_id:project.id,p_published:false,p_confirm_history:false,p_confirm_markup:false,p_expected_revision:settings.revision});draw();notice('Доступ к объекту закрыт');
       }));
-      showLinks();showMessages();syncButtons();
+      showMessages();syncButtons();
     }
     async function refresh(){const result=await portalRpc('get_construction_client_settings',{p_project_id:project.id});if(active()){settings=result;draw();}}
     async function perform(operation){if(busy||!active())return;busy=true;syncButtons();try{await operation();}catch(error){notice(error.message);}finally{busy=false;if(active())syncButtons();}}

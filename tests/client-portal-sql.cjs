@@ -496,5 +496,94 @@ const checks=[];async function check(name,fn){try{await fn();checks.push({name,p
   assert.equal(await credentials(ID(2)),null);
   assert.equal((await db.query('select count(*)::int n from vault.secrets')).rows[0].n,0);
  });
+ const loginOnly=fs.readdirSync(path.join(ROOT,'supabase/migrations')).find(name=>name.endsWith('_construction_customer_login_only.sql'));
+ const clientDocument=(hash,id=documentId)=>db.query('select public.construction_client_document($1,$2,$3) d',[hash,allowedOrigin,id]);
+ const previewFor=async project=>(await db.query('select public.issue_construction_client_preview($1) p',[project])).rows[0].p;
+ const setStaffHeader=token=>db.query("select set_config('request.headers',$1,false)",[JSON.stringify(token?{'x-session-token':token}:{})]);
+ const ownerSession='a'.repeat(64);
+ let oldLinkHash,oldSessionHash,activeAccountHash;
+ await check('Login-only migration ends prior sessions and removes the public link mint',async()=>{
+  await ownerMode();
+  await createAccount(ID(1),'customer.login-only',originalPassword);
+  const previous=(await db.query('select public.issue_construction_client_grant($1) g',[ID(1)])).rows[0].g;
+  oldLinkHash=await hashOf(previous.access);
+  await serviceMode();
+  oldSessionHash=await hashOf((await signIn('customer.login-only',originalPassword)).access);
+  assert.equal((await clientSource(oldLinkHash)).project.id,ID(1));
+  assert.equal((await clientSource(oldSessionHash)).project.id,ID(1));
+  await ownerMode();
+  await db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations',loginOnly),'utf8'));
+  for(const role of ['anon','authenticated','service_role']){
+    const {rows:[{allowed}]}=await db.query("select has_function_privilege($1,'public.issue_construction_client_grant(uuid,timestamptz)','execute') allowed",[role]);
+    assert.equal(allowed,false);
+  }
+  assert.deepEqual((await settingsFor(ID(1))).account,{login:'customer.login-only',expires_at:null});
+  await serviceMode();
+  for(const hash of [oldLinkHash,oldSessionHash]){
+    await assert.rejects(clientSource(hash),/Access denied/);
+    await assert.rejects(clientDocument(hash),/Access denied/);
+    await assert.rejects(discussion(hash),/Access denied/);
+  }
+  assert.deepEqual(await signIn('customer.login-only',updatedPassword),{error:'access_denied'});
+  const access=await signIn('customer.login-only',originalPassword);
+  activeAccountHash=await hashOf(access.access);
+  assert.equal((await clientSource(activeAccountHash)).scope_ref,access.scope_ref);
+  assert.equal((await clientDocument(activeAccountHash)).rows[0].d.id,documentId);
+ });
+ await check('The grant gate rejects legacy links even if a privileged writer could still mint one',async()=>{
+  await ownerMode();
+  const legacy=(await db.query('select public.issue_construction_client_grant($1) g',[ID(1)])).rows[0].g;
+  const hash=await hashOf(legacy.access);
+  await serviceMode();
+  await assert.rejects(clientSource(hash),/Access denied/);
+  await assert.rejects(clientDocument(hash),/Access denied/);
+ });
+ await check('Preview issuance and reads require the same live owner session',async()=>{
+  await ownerMode();
+  await setStaffHeader(null);
+  await assert.rejects(previewFor(ID(1)),/Access denied/);
+  await setStaffHeader(ownerSession);
+  await db.exec("set test.employee_session='legacy-admin';set role anon");
+  await assert.rejects(previewFor(ID(1)),/владельцу приложения/);
+  await db.exec("set test.employee_session='admin'");
+  await assert.rejects(previewFor(ID(2)),/Project is not published/);
+  const preview=await previewFor(ID(1));
+  assert.deepEqual(Object.keys(preview).sort(),['access','expires_at','grant_id','scope_ref']);
+  const hash=await hashOf(preview.access);
+  await serviceMode();
+  await setStaffHeader(null);
+  await assert.rejects(clientSource(hash),/Access denied/);
+  await assert.rejects(clientDocument(hash),/Access denied/);
+  await db.exec("set test.employee_session='admin'");
+  await setStaffHeader('b'.repeat(64));
+  await assert.rejects(clientSource(hash),/Access denied/);
+  await setStaffHeader(ownerSession);
+  const source=await clientSource(hash);
+  assert.equal(source.project.id,ID(1));
+  assert.equal(source.scope_ref,preview.scope_ref);
+  assert.equal((await clientDocument(hash)).rows[0].d.id,documentId);
+  await assert.rejects(clientDocument(hash,ID(999)),/Access denied/);
+  await assert.rejects(clientSource(activeAccountHash),/Access denied/);
+  await assert.rejects(discussion(hash),/Access denied/);
+  await assert.rejects(postDiscussion(hash,ID(108),'Предпросмотр доступен только для чтения'),/Access denied/);
+  await db.exec("set test.employee_session='legacy-admin'");
+  await assert.rejects(clientSource(hash),/владельцу приложения/);
+  await db.exec("set test.employee_session=''");
+  await assert.rejects(clientSource(hash),/владельцу приложения/);
+  await setStaffHeader(null);
+  assert.equal((await clientSource(activeAccountHash)).project.id,ID(1));
+  await ownerMode();
+  const ticket=(await db.query(
+    'select account_project_id,preview_session_digest,expires_at-created_at=interval \'5 minutes\' as expires_in_five from arhittek_client_private.grants where id=$1',
+    [preview.grant_id]
+  )).rows[0];
+  assert.deepEqual(ticket,{account_project_id:null,preview_session_digest:await hashOf(ownerSession),expires_in_five:true});
+  await db.query('select public.revoke_construction_client_grant($1)',[preview.grant_id]);
+  await serviceMode();
+  await setStaffHeader(ownerSession);
+  await db.exec("set test.employee_session='admin'");
+  await assert.rejects(clientSource(hash),/Access denied/);
+  await setStaffHeader(null);
+ });
  await db.close();for(const c of checks)console.log((c.pass?'PASS ':'FAIL ')+c.name+(c.pass?'':'\n'+c.error));console.log(JSON.stringify({passed:checks.filter(c=>c.pass).length,total:checks.length}));if(checks.some(c=>!c.pass))process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1;});

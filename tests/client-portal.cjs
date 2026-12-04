@@ -2,8 +2,8 @@ const fs = require('fs'), path = require('path'), assert = require('node:assert/
 const {chromium, devices} = require('playwright');
 const root = path.resolve(process.env.TEST_APP_ROOT || path.join(__dirname,'..'));
 const {validateSnapshot,exactFee,quantityAmount} = require(path.join(root,'client-portal.js'));
-const TOKEN = 'a'.repeat(64), SCOPE = 'scope-project-a', FILE = Buffer.from('%PDF-1.4\nfixture\n');
-const ACCOUNT_SCOPE = '10000000-0000-4000-8000-000000000001';
+const TOKEN = 'a'.repeat(64), SCOPE = '10000000-0000-4000-8000-000000000001', FILE = Buffer.from('%PDF-1.4\nfixture\n');
+const FOREIGN_SCOPE = '10000000-0000-4000-8000-000000000002';
 const results = [], errors = [];
 const clone = value => JSON.parse(JSON.stringify(value));
 function fixture() {
@@ -20,7 +20,25 @@ function fixture() {
   row_counts:{stages:1,work_items:1,invoices:1,documents:1,other_costs:0,receipts:1,refunds:0}
  };
 }
-function accountFixture(scope=ACCOUNT_SCOPE){return JSON.parse(JSON.stringify(fixture()).replaceAll(SCOPE,scope));}
+function driveFixtureLogin(window,snapshot){
+ window.fetch=async (url,options)=>{
+  if(new URL(url).pathname.endsWith('/login')){
+   assert.equal(options.headers.Authorization,undefined);
+   assert.deepEqual(JSON.parse(options.body),{login:'client-fixture',password:'fixture-password'});
+   return Response.json({access:TOKEN,expires_at:null,scope_ref:SCOPE});
+  }
+  assert.equal(options.headers.Authorization,'Bearer '+TOKEN);
+  return Response.json(snapshot);
+ };
+ window.TextDecoder=TextDecoder;
+ window.TextEncoder=TextEncoder;
+}
+function submitFixtureLogin(window){
+ const form=window.document.getElementById('client-login-form');
+ form.elements.username.value='client-fixture';
+ form.elements.password.value='fixture-password';
+ form.dispatchEvent(new window.Event('submit',{cancelable:true}));
+}
 async function check(name,fn) { try { await fn(); results.push({name,pass:true}); } catch (error) { results.push({name,pass:false,error:error.message}); } }
 function rejected(mutate) { const s = fixture(); mutate(s); assert.throws(()=>validateSnapshot(s)); }
 async function units() {
@@ -28,7 +46,7 @@ async function units() {
   const { JSDOM } = require('jsdom');
   const html = fs.readFileSync(path.join(root, 'client-portal.html'), 'utf8')
     .replace(/name="arhittek-client-portal-enabled" content="(?:true|false)"/, 'name="arhittek-client-portal-enabled" content="true"');
-  const dom = new JSDOM(html, { url: 'https://portal.test/client-portal.html#access=' + TOKEN, runScripts: 'outside-only', pretendToBeVisual: true });
+  const dom = new JSDOM(html, { url: 'https://portal.test/client-portal.html?app=1', runScripts: 'outside-only', pretendToBeVisual: true });
   try {
    const s = fixture();
    const invoice = s.invoices[0];
@@ -37,8 +55,7 @@ async function units() {
    s.cash.direct_paid_kopeks = invoice.direct_paid_kopeks;
    validateSnapshot(s);
    const w = dom.window;
-   w.fetch = async () => Response.json(s);
-   w.TextDecoder = TextDecoder;
+   driveFixtureLogin(w,s);
    const rendered = new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error(w.document.getElementById('state-title').textContent)), 2000);
     const observer = new w.MutationObserver(() => {
@@ -49,6 +66,7 @@ async function units() {
     observer.observe(w.document.getElementById('documents-content'), { childList: true, subtree: true });
    });
    w.eval(fs.readFileSync(path.join(root, 'client-portal.js'), 'utf8'));
+   submitFixtureLogin(w);
    await rendered;
    const badge = w.document.querySelector('#documents-content .badge');
    assert.equal(badge.textContent, 'Оплачена');
@@ -65,11 +83,10 @@ async function units() {
   assert.throws(()=>validateSnapshot({...s,accounting:{...s.accounting,fee_remaining_kopeks:0}}));
   assert.throws(()=>validateSnapshot({...s,accounting:{...s.accounting,other_balance_kopeks:100}}));
   const html=fs.readFileSync(path.join(root,'client-portal.html'),'utf8');
-  const dom=new JSDOM(html,{url:'https://portal.test/client-portal.html#access='+TOKEN,runScripts:'outside-only',pretendToBeVisual:true});
+  const dom=new JSDOM(html,{url:'https://portal.test/client-portal.html?app=1',runScripts:'outside-only',pretendToBeVisual:true});
   try{
    const w=dom.window;
-   w.fetch=async()=>Response.json(s);
-   w.TextDecoder=TextDecoder;
+   driveFixtureLogin(w,s);
    const rendered=new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>reject(new Error(w.document.getElementById('state-title').textContent)),2000);
     const observer=new w.MutationObserver(()=>{
@@ -79,6 +96,7 @@ async function units() {
     observer.observe(w.document.getElementById('portal-content'),{attributes:true,attributeFilter:['hidden']});
    });
    w.eval(fs.readFileSync(path.join(root,'client-portal.js'),'utf8'));
+   submitFixtureLogin(w);
    await rendered;
    const money=w.document.getElementById('money-content').textContent;
    assert.match(money,/Остаток бюджета235\s000/);
@@ -155,13 +173,15 @@ async function units() {
 async function browsers() {
  const browser=await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE||undefined,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu'],headless:true});
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,timezoneId:'Europe/Moscow',serviceWorkers:'block',acceptDownloads:true});
+ context.setDefaultTimeout(7000);
  let page, calls=[], extraRequests=[];
  async function open(options={}) {
   if(page)await page.close();page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));calls=[];extraRequests=[];
   if(options.standalone)await page.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true}));
   if(options.userAgent)await page.addInitScript(userAgent=>Object.defineProperty(navigator,'userAgent',{value:userAgent}),options.userAgent);
   if(options.clock)await page.clock.install();
-  const enabled=options.enabled!==false, access=options.access===undefined?TOKEN:options.access;
+  const enabled=options.enabled!==false;
+  let authenticated=false;
   await page.route('**/*',async route=>{
    const request=route.request(),url=new URL(request.url());
    const api=url.origin==='https://chbkkoxwzpaghanofvqk.supabase.co'&&url.pathname.startsWith('/functions/v1/construction-client-portal/');
@@ -169,17 +189,27 @@ async function browsers() {
    const apiRoute={fulfill:options=>route.fulfill({...options,headers:{...options.headers,...cors}})};
    if(api&&request.method()==='OPTIONS')return apiRoute.fulfill({status:204,body:''});
    if(url.origin!=='https://portal.test'&&!api){extraRequests.push(url.href);return route.abort();}
+   if(api&&!url.pathname.endsWith('/login')&&(!authenticated||request.headers().authorization!=='Bearer '+TOKEN)){
+    calls.push({endpoint:path.basename(url.pathname),headers:request.headers()});
+    return apiRoute.fulfill({status:403,body:''});
+   }
    if(api&&['/login','/logout','/discussion'].some(endpoint=>url.pathname.endsWith(endpoint))){
     const endpoint=path.basename(url.pathname);
     calls.push({endpoint,url:url.href,method:request.method(),headers:request.headers(),body:request.postData()});
-    if(endpoint==='login')return apiRoute.fulfill({status:options.loginStatus||200,json:{access:TOKEN,expires_at:null,scope_ref:ACCOUNT_SCOPE}});
+    if(endpoint==='login'){
+     const {login,password}=request.postDataJSON();
+     const valid=login==='client-fixture'&&password==='fixture-password'&&!request.headers().authorization;
+     const status=valid?(options.loginStatus||200):403;
+     authenticated=status===200;
+     return apiRoute.fulfill(authenticated?{json:{access:TOKEN,expires_at:null,scope_ref:SCOPE}}:{status,body:''});
+    }
     if(endpoint==='logout')return apiRoute.fulfill({json:{ok:true}});
     return apiRoute.fulfill({json:[]});
    }
    if(api&&url.pathname.endsWith('/snapshot')){
     calls.push({endpoint:'snapshot',url:url.href,method:request.method(),headers:request.headers(),body:request.postData()});
     if(options.snapshotHandler)return options.snapshotHandler(apiRoute);
-    const snapshot=options.snapshot||(options.query==='?app=1'?accountFixture():fixture());
+    const snapshot=options.snapshot||fixture();
     return apiRoute.fulfill({status:options.status||200,contentType:options.contentType||'application/json',body:options.rawBody===undefined?JSON.stringify(snapshot):options.rawBody,headers:{'Cache-Control':'no-store'}});
    }
    if(api&&url.pathname.endsWith('/document')){
@@ -195,17 +225,50 @@ async function browsers() {
    }
    extraRequests.push(url.href);return route.fulfill({status:404,body:''});
   });
-  const fragment=access===null?'':'#access='+access;
+  const fragment=options.access?'#access='+options.access:'';
   await page.goto('https://portal.test/arhittek-app/client-portal.html'+(options.query||'')+fragment,{waitUntil:'domcontentloaded'});
-  if(options.wait!==false)await page.waitForFunction(()=>!document.getElementById('portal-content').hidden||!['Проверяем доступ','Обновляем данные'].includes(document.getElementById('state-title').textContent));
+  if(enabled&&options.signIn!==false){
+   await enterCredentials();
+   if(options.wait!==false)await page.waitForFunction(()=>!document.getElementById('portal-content').hidden||
+    ['Данные недоступны','Доступ закрыт'].includes(document.getElementById('state-title').textContent)||
+    document.getElementById('client-login-status').textContent.startsWith('Доступ закрыт.'));
+  }
+ }
+ async function enterCredentials(){
+  await page.locator('#client-login-input').fill('client-fixture');
+  await page.locator('#client-password-input').fill('fixture-password');
+  await page.locator('#client-login-form button[type=submit]').click();
+ }
+ async function clickDocument(){
+  await page.locator('[data-portal-view=documents]').click();
+  await page.locator('[data-document=document-1]').click();
+ }
+ async function downloadOpenDocument(){
+  await clickDocument();
+  const link=page.locator('#document-viewer-download');
+  await link.waitFor();
+  assert.equal(await link.getAttribute('download'),'Накладная.pdf');
+  const [download]=await Promise.all([
+   page.waitForEvent('download',{predicate:event=>event.suggestedFilename()==='Накладная.pdf'}),
+   link.click()
+  ]);
+  return download;
  }
  try {
-  await check('Published default is fail-closed and makes no API request even with a token',async()=>{await open({enabled:false});assert.equal(calls.length,0);assert.equal(await page.locator('#state-title').textContent(),'Кабинет ещё не подключён');assert.equal(new URL(page.url()).hash,'');});
-  await check('Missing token and query-string secrets cannot request project data',async()=>{await open({access:null});assert.equal(calls.length,0);await open({query:'?access='+TOKEN,access:null});assert.equal(calls.length,0);assert.equal(new URL(page.url()).search,'');});
-  await check('Short or duplicate fragment secrets are rejected without a request',async()=>{await open({access:'short'});assert.equal(calls.length,0);await open({access:TOKEN+'&access='+TOKEN});assert.equal(calls.length,0);});
+  await check('Disabled portal makes no API request even with a legacy token',async()=>{await open({enabled:false,access:TOKEN});assert.equal(calls.length,0);assert.equal(await page.locator('#state-title').textContent(),'Кабинет ещё не подключён');assert.equal(new URL(page.url()).hash,'');});
+  await check('Entry, query-string tokens and legacy links all require account sign-in',async()=>{
+   for(const options of [{},{query:'?access='+TOKEN},{query:'?preview=1'},{access:TOKEN},{access:'short'},{access:TOKEN+'&access='+TOKEN}]){
+    await open({...options,signIn:false});
+    assert(await page.locator('#login-panel').isVisible());
+    assert.equal(await page.locator('#portal-content').isVisible(),false);
+    assert.equal(await page.locator('#project-name').textContent(),'');
+    assert.deepEqual(calls,[]);
+    assert(!page.url().includes('access='));
+   }
+  });
   await check('An approved fixture renders company cash and fee independently',async()=>{await open();assert.equal(await page.locator('#portal-content').isVisible(),true);const text=await page.locator('#money-content').textContent();for(const value of ['220','400','150','50'])assert(text.includes(value));assert(text.includes('15% услуг ARHITTEK'));assert(text.includes('сверху'));assert(text.includes('Поступление аванса само по себе не создаёт гонорар'));});
   await check('The saved twenty percent rate is visible in the portal without becoming fifteen',async()=>{const s=fixture();s.pricing.fee_rate_bps=2000;s.pricing.fee_total_kopeks=6000000;s.pricing.chargeable_cost_total_kopeks=36000000;await open({snapshot:s});const text=await page.locator('#money-content').textContent();assert(text.includes('20% услуг ARHITTEK'));assert(!text.includes('15% услуг ARHITTEK'));await open();});
-  await check('Only the pinned read-only Supabase Edge API sees the secret in Authorization',async()=>{assert.equal(calls.length,1);const request=calls[0];assert.equal(request.method,'POST');assert.equal(request.body,'{}');assert.equal(request.headers.authorization,'Bearer '+TOKEN);assert(!request.url.includes(TOKEN));assert.equal(request.headers.referer,undefined);assert.equal(new URL(page.url()).hash,'');assert.equal(extraRequests.filter(x=>!x.endsWith('favicon.ico')).length,0);});
+  await check('Only the pinned read-only Supabase Edge API sees the secret in Authorization',async()=>{assert.deepEqual(calls.map(call=>call.endpoint),['login','snapshot']);const request=calls[1];assert.equal(request.method,'POST');assert.equal(request.body,'{}');assert.equal(request.headers.authorization,'Bearer '+TOKEN);assert(!request.url.includes(TOKEN));assert.equal(request.headers.referer,undefined);assert.equal(new URL(page.url()).hash,'');assert.equal(extraRequests.filter(x=>!x.endsWith('favicon.ico')).length,0);});
   await check('A client cannot edit staff, project money, work status or documents',async()=>{assert.equal(await page.locator('#portal-content input,#portal-content textarea,#portal-content select,#portal-content form').count(),0);assert.equal(await page.locator('#login-panel').isVisible(),false);assert.equal(await page.evaluate(()=>window.sb||window.supabase||null),null);});
   await check('Secrets are absent from all browser key-value storage',async()=>{assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);assert(!await page.content().then(text=>text.includes(TOKEN)));});
   await check('An unconfirmed mode shows no made-up full contract price',async()=>{const s=fixture();s.pricing.terms_confirmed=false;for(const k of ['fee_total_kopeks','chargeable_cost_total_kopeks'])s.pricing[k]=null;s.cash.fee_allocated_kopeks=0;s.cash.held_kopeks=25000000;await open({snapshot:s});assert((await page.locator('#money-content').textContent()).includes('ещё не подтверждены'));assert(!(await page.locator('#money-content').textContent()).includes('Полная сумма по договорённости'));});
@@ -221,14 +284,14 @@ async function browsers() {
    let count=0;
    await open({snapshotHandler:route=>{
     const s=fixture();
-    if(++count>1){s.project.reference='scope-project-b';s.project.name='FOREIGN_CUSTOMER_SECRET';
+    if(++count>1){s.project.reference=FOREIGN_SCOPE;s.project.name='FOREIGN_CUSTOMER_SECRET';
      for(const rows of [s.stages,s.work_items,s.invoices,s.receipts,s.refunds,s.other_costs,...s.invoices.map(i=>i.documents)])
-      for(const row of rows)row.scope_ref='scope-project-b';
+      for(const row of rows)row.scope_ref=FOREIGN_SCOPE;
     }
     return route.fulfill({contentType:'application/json',body:JSON.stringify(s)});
    }});
    await page.locator('#refresh-portal').click();
-   await page.waitForFunction(()=>document.getElementById('state-title').textContent==='Доступ закрыт');
+   await page.locator('#login-panel').waitFor();
    assert.equal(await page.locator('#portal-content').isVisible(),false);
    assert.equal(await page.locator('#project-name').textContent(),'');
    assert(!(await page.content()).includes('FOREIGN_CUSTOMER_SECRET'));
@@ -236,16 +299,16 @@ async function browsers() {
   await check('Mixed project documents fail closed without showing any project data',async()=>{const s=fixture();s.invoices[0].documents[0].scope_ref='other-project';await open({snapshot:s});assert.equal(await page.locator('#portal-content').isVisible(),false);assert.equal(await page.locator('#project-name').textContent(),'');assert.equal(await page.locator('#state-title').textContent(),'Данные недоступны');});
   await check('Unknown internal response fields are rejected and never rendered',async()=>{const s=fixture();s.project.internal_note='DO NOT SHOW PRIVATE PAYROLL';await open({snapshot:s});assert.equal(await page.locator('#portal-content').isVisible(),false);assert(!(await page.locator('body').textContent()).includes('PRIVATE PAYROLL'));});
   await check('HTML, broken JSON and truncated snapshots never become financial zeroes',async()=>{for(const options of [{contentType:'text/html',rawBody:'<h1>Not API</h1>'},{rawBody:'{"broken"'},{snapshot:{...fixture(),complete:false}}]){await open(options);assert.equal(await page.locator('#portal-content').isVisible(),false);assert.equal(await page.locator('#money-content').textContent(),'');}});
-  await check('Revoked and missing backend responses display a closed access screen',async()=>{for(const status of [401,403,404]){await open({status});assert.equal(await page.locator('#state-title').textContent(),'Ссылка больше не действует');assert.equal(await page.locator('#state-retry').isVisible(),false);}});
+  await check('Revoked and missing backend responses display a closed access screen',async()=>{for(const status of [401,403,404]){await open({status});assert(await page.locator('#login-panel').isVisible());assert.equal(await page.locator('#state-retry').isVisible(),false);}});
   await check('Project-duration access downloads documents and checks closure on the scheduled refresh',async()=>{
    let count=0;
    await open({clock:true,snapshotHandler:route=>++count===1
     ?route.fulfill({contentType:'application/json',body:JSON.stringify({...fixture(),access_expires_at:null})})
     :route.fulfill({status:403,body:''})});
-   const [download]=await Promise.all([page.waitForEvent('download'),page.locator('button[data-document]').click()]);
+   const download=await downloadOpenDocument();
    assert.equal(download.suggestedFilename(),'Накладная.pdf');
    await page.clock.fastForward(60000);
-   await page.waitForFunction(()=>document.getElementById('state-title').textContent==='Ссылка больше не действует');
+   await page.locator('#login-panel').waitFor();
    assert.equal(count,2);
    assert.equal(await page.locator('#portal-content').isVisible(),false);
    assert.equal(await page.locator('#money-content').textContent(),'');
@@ -269,17 +332,17 @@ async function browsers() {
    }
   });
   await check('No private file URL appears in a document link',async()=>{assert.equal(await page.locator('#documents-content a[href]').count(),0);assert.equal(await page.locator('button[data-document]').count(),1);});
-  await check('A known document downloads only through the scoped gateway',async()=>{const [download]=await Promise.all([page.waitForEvent('download'),page.locator('[data-document="document-1"]').click()]);assert.equal(download.suggestedFilename(),'Накладная.pdf');const request=calls.find(call=>call.endpoint==='document');assert.equal(request.body,'{"document_id":"document-1"}');assert.equal(request.headers.authorization,'Bearer '+TOKEN);assert(!request.url.includes(TOKEN));});
+  await check('A known document downloads only through the scoped gateway',async()=>{const download=await downloadOpenDocument();assert.equal(download.suggestedFilename(),'Накладная.pdf');const request=calls.find(call=>call.endpoint==='document');assert.equal(request.body,'{"document_id":"document-1"}');assert.equal(request.headers.authorization,'Bearer '+TOKEN);assert(!request.url.includes(TOKEN));});
   await check('A tampered document ID cannot trigger a network request',async()=>{const before=calls.length;await page.evaluate(()=>{const b=document.querySelector('button[data-document]');b.dataset.document='document-from-other-project';b.click();});await page.waitForTimeout(30);assert.equal(calls.length,before);});
-  await check('HTML pretending to be a document is never downloaded',async()=>{await open({documentType:'text/html',documentBody:'<h1>PRIVATE</h1>'});let count=0;page.on('download',()=>count++);await page.locator('button[data-document]').click();await page.waitForFunction(()=>document.getElementById('document-status').textContent.includes('не загружен'));assert.equal(count,0);});
-  await check('A truncated file is rejected even with a permitted media type',async()=>{await open({documentBody:Buffer.from('bad')});await page.locator('button[data-document]').click();await page.waitForFunction(()=>document.getElementById('document-status').textContent.includes('не загружен'));});
-  await check('A falsely labelled binary file is rejected before downloading',async()=>{await open({documentBody:Buffer.alloc(FILE.length,65)});let count=0;page.on('download',()=>count++);await page.locator('button[data-document]').click();await page.waitForFunction(()=>document.getElementById('document-status').textContent.includes('не загружен'));assert.equal(count,0);});
-  await check('Revocation during document access clears the entire snapshot',async()=>{await open({documentStatus:403});await page.locator('button[data-document]').click();await page.waitForFunction(()=>document.getElementById('state-title').textContent==='Ссылка больше не действует');assert.equal(await page.locator('#money-content').textContent(),'');});
+  await check('HTML pretending to be a document is never downloaded',async()=>{await open({documentType:'text/html',documentBody:'<h1>PRIVATE</h1>'});let count=0;page.on('download',()=>count++);await clickDocument();await page.waitForFunction(()=>document.getElementById('document-status').textContent.includes('не загружен'));assert.equal(count,0);});
+  await check('A truncated file is rejected even with a permitted media type',async()=>{await open({documentBody:Buffer.from('bad')});await clickDocument();await page.waitForFunction(()=>document.getElementById('document-status').textContent.includes('не загружен'));});
+  await check('A falsely labelled binary file is rejected before downloading',async()=>{await open({documentBody:Buffer.alloc(FILE.length,65)});let count=0;page.on('download',()=>count++);await clickDocument();await page.waitForFunction(()=>document.getElementById('document-status').textContent.includes('не загружен'));assert.equal(count,0);});
+  await check('Revocation during document access clears the entire snapshot',async()=>{await open({documentStatus:403});await clickDocument();await page.locator('#login-panel').waitFor();assert.equal(await page.locator('#money-content').textContent(),'');});
   await check('Closing device access clears all data and prevents a late snapshot from reopening it',async()=>{
    let release;await open({wait:false,snapshotHandler:async route=>{await new Promise(resolve=>release=resolve);try{await route.fulfill({contentType:'application/json',body:JSON.stringify(fixture())});}catch{}}});
    while(!release)await page.waitForTimeout(5);
    await page.evaluate(()=>document.getElementById('close-portal').click());release();await page.waitForTimeout(50);
-   assert.equal(await page.locator('#portal-content').isVisible(),false);assert.equal(await page.locator('#state-title').textContent(),'Доступ на устройстве закрыт');assert.equal(await page.locator('#money-content').textContent(),'');
+   assert.equal(await page.locator('#portal-content').isVisible(),false);assert(await page.locator('#login-panel').isVisible());assert.equal(await page.locator('#money-content').textContent(),'');
   });
   await check('Refresh clears stale totals immediately and deduplicates simultaneous clicks',async()=>{
    let count=0,release;await open({snapshotHandler:async route=>{count++;if(count>1)await new Promise(resolve=>release=resolve);try{await route.fulfill({contentType:'application/json',body:JSON.stringify(fixture())});}catch{}}});
@@ -318,52 +381,49 @@ async function browsers() {
   });
   await check('The portal has no external script or style dependency and restrictive CSP',async()=>{const csp=await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');assert(csp.includes("connect-src 'self'"));assert(csp.includes("object-src 'none'"));assert.equal(await page.locator('script[src^="http"],link[href^="http"]').count(),0);assert.equal(await page.locator('meta[name="referrer"]').getAttribute('content'),'no-referrer');});
   await check('The public installer contains no credential and offers account sign-in',async()=>{
-   await open({query:'?install=1',access:null,wait:false});
-   await page.locator('#install-button').waitFor();
-   assert(await page.locator('#install-button').isVisible());
+   await open({query:'?install=1',signIn:false,wait:false});
+   await page.locator('#install-panel').waitFor();
+   assert.equal(await page.locator('#portal-content').isVisible(),false);
+   assert.equal(await page.locator('#install-button').isVisible(),false);
    assert.equal(calls.length,0);
    await page.locator('#installer-login').click();
    await page.locator('#client-login-input').waitFor();
    assert.equal(new URL(page.url()).search,'?app=1');
   });
-  await check('Android offers browser sign-in and a shortcut without invoking package installation',async()=>{
-   await open({query:'?install=1',access:null,wait:false,userAgent:devices['Pixel 7'].userAgent});
-   const actions=page.locator('#install-panel .portal-entry-actions button');
-   assert.deepEqual(await actions.allTextContents(),['Войти в браузере','Как добавить ярлык']);
+  await check('Android opens native installation only when the browser supplies the prompt',async()=>{
+   await open({query:'?install=1',signIn:false,wait:false,userAgent:devices['Pixel 7'].userAgent});
+   const install=page.locator('#install-button');
+   assert.equal(await install.isVisible(),false);
    assert.equal(await page.evaluate(()=>{
     window.installPromptCalls=0;
     const event=new Event('beforeinstallprompt',{cancelable:true});
-    event.prompt=()=>{window.installPromptCalls++;};
+    event.prompt=async()=>{window.installPromptCalls++;};
     event.userChoice=Promise.resolve({outcome:'accepted'});
     dispatchEvent(event);
     return event.defaultPrevented;
    }),true);
-   await page.locator('#install-button').click();
-   assert.equal(await page.evaluate(()=>window.installPromptCalls),0);
-   const help=page.locator('#install-help');
-   assert(await help.isVisible());
-   assert.match(await help.textContent(),/Chrome.*Создать ярлык/);
+   await install.waitFor();
+   assert.match(await install.textContent(),/Добавить на экран/);
+   await install.click();
+   await install.waitFor({state:'hidden'});
+   assert.equal(await page.evaluate(()=>window.installPromptCalls),1);
+   assert.equal(await page.locator('#portal-content').isVisible(),false);
    assert.equal(calls.length,0);
    await page.locator('#installer-login').click();
    await page.locator('#client-login-input').waitFor();
    assert.equal(new URL(page.url()).search,'?app=1');
    assert.equal(calls.length,0);
   });
-  await check('iPhone keeps the Safari home-screen instructions',async()=>{
-   await open({query:'?install=1',access:null,wait:false,userAgent:devices['iPhone 13'].userAgent});
-   const install=page.locator('#install-button');
-   assert.equal(await install.textContent(),'Добавить на экран');
-   await install.click();
-   assert.match(await page.locator('#install-help').textContent(),/Safari.*Поделиться.*На экран/);
+  await check('iPhone relies on Safari’s native home-screen action without a simulated install button',async()=>{
+   await open({query:'?install=1',signIn:false,wait:false,userAgent:devices['iPhone 13'].userAgent});
+   assert.equal(await page.locator('#install-button').isVisible(),false);
+   assert.match(await page.locator('#install-help').textContent(),/Safari/);
+   assert.doesNotMatch(await page.locator('#install-help').textContent(),/Поделиться|нажмите/);
+   assert(await page.locator('#installer-login').isVisible());
    assert.equal(calls.length,0);
   });
-  async function enterCredentials(){
-   await page.locator('#client-login-input').fill('client-fixture');
-   await page.locator('#client-password-input').fill('fixture-password');
-   await page.locator('#client-login-form button[type=submit]').click();
-  }
-  await check('An installed account signs in and resumes only from a device token',async()=>{
-   await open({query:'?app=1',access:null,standalone:true});
+  await check('An installed app requires login again after a fresh launch',async()=>{
+   await open({query:'?app=1',signIn:false,standalone:true});
    assert.equal(calls.length,0);
    await enterCredentials(); await page.locator('#portal-content').waitFor();
    assert.deepEqual(calls.map(call=>call.endpoint),['login','snapshot']);
@@ -371,12 +431,15 @@ async function browsers() {
    assert.equal(calls[1].headers.authorization,'Bearer '+TOKEN);
    assert.deepEqual(JSON.parse(calls[0].body),{login:'client-fixture',password:'fixture-password'});
    assert.equal(await page.locator('#client-password-input').inputValue(),'');
-   assert.deepEqual(await page.evaluate(()=>Object.values(localStorage).map(JSON.parse)),[{access:TOKEN,scope_ref:ACCOUNT_SCOPE}]);
+   assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);
    assert(await page.locator('#project-money').isVisible());
    assert.equal(await page.locator('#project-documents').isVisible(),false);
-   await page.reload(); await page.locator('#portal-content').waitFor();
-   assert.deepEqual(calls.map(call=>call.endpoint),['login','snapshot','snapshot']);
+   await page.reload(); await page.locator('#login-panel').waitFor();
+   assert.equal(await page.locator('#portal-content').isVisible(),false);
+   assert.deepEqual(calls.map(call=>call.endpoint),['login','snapshot']);
    assert.equal(new URL(page.url()).hash,'');
+   await enterCredentials(); await page.locator('#portal-content').waitFor();
+   assert.deepEqual(calls.map(call=>call.endpoint),['login','snapshot','login','snapshot']);
   });
   await check('Installed customer can open a scoped file at full size and close the preview',async()=>{
    await page.locator('[data-portal-view=documents]').click();
@@ -396,7 +459,7 @@ async function browsers() {
    const before=calls.length;
    await page.locator('#download-report').click();
    await page.waitForFunction(()=>window.reportFixture);
-   assert.deepEqual(await page.evaluate(()=>window.reportFixture),[ACCOUNT_SCOPE,true]);
+   assert.deepEqual(await page.evaluate(()=>window.reportFixture),[SCOPE,true]);
    assert.deepEqual(calls.slice(before).map(call=>call.endpoint),['snapshot']);
   });
   await check('Questions opened from an invoice are pinned to that invoice and account scope',async()=>{
@@ -406,11 +469,11 @@ async function browsers() {
    await page.locator('[data-portal-view=documents]').click();
    await page.locator('[data-invoice-question=invoice-1]').click();
    await page.waitForFunction(()=>window.questionFixture);
-   assert.deepEqual(await page.evaluate(()=>window.questionFixture),[ACCOUNT_SCOPE,'invoice-1']);
+   assert.deepEqual(await page.evaluate(()=>window.questionFixture),[SCOPE,'invoice-1']);
    assert(await page.locator('[data-portal-section=questions]').isVisible());
    assert.equal(calls.find(call=>call.endpoint==='discussion').headers.authorization,'Bearer '+TOKEN);
   });
-  await check('Sign-out removes the remembered account and revokes the opaque session',async()=>{
+  await check('Sign-out clears visible data and revokes the opaque session',async()=>{
    const revoked=page.waitForRequest(request=>new URL(request.url()).pathname.endsWith('/logout'));
    await page.locator('#close-portal').click();
    assert.equal((await revoked).headers().authorization,'Bearer '+TOKEN);
@@ -420,7 +483,7 @@ async function browsers() {
   });
   await check('Wrong credentials and rate limiting keep the login form ready for another attempt',async()=>{
    for(const [status,label] of [[403,'Проверьте логин и пароль.'],[429,'Слишком много попыток. Попробуйте позже.']]){
-    await open({query:'?app=1',access:null,loginStatus:status});
+    await open({query:'?app=1',signIn:false,loginStatus:status});
     await enterCredentials();
     await page.waitForFunction(label=>document.getElementById('client-login-status').textContent===label,label);
     assert.equal(await page.locator('#client-password-input').inputValue(),'');
@@ -428,19 +491,22 @@ async function browsers() {
     assert.equal(await page.evaluate(()=>localStorage.length),0);
    }
   });
-  await check('A crossed first or remembered account snapshot cannot render another customer project',async()=>{
-   const wrong=accountFixture('10000000-0000-4000-8000-000000000002');wrong.project.name='FOREIGN_CUSTOMER_SECRET';
-   await open({query:'?app=1',access:null,standalone:true,snapshot:wrong});
+  await check('A crossed account snapshot cannot render another customer project',async()=>{
+   const wrong=JSON.parse(JSON.stringify(fixture()).replaceAll(SCOPE,FOREIGN_SCOPE));wrong.project.name='FOREIGN_CUSTOMER_SECRET';
+   await open({query:'?app=1',signIn:false,standalone:true,snapshot:wrong});
    await enterCredentials();
    await page.waitForFunction(()=>document.getElementById('client-login-status').textContent.startsWith('Доступ закрыт.'));
    assert.equal(await page.locator('#portal-content').isVisible(),false);
    assert.equal(await page.evaluate(()=>localStorage.length),0);
-   await page.evaluate(({token,scope})=>localStorage.setItem('arhittek.customer.session.v1:'+location.pathname,JSON.stringify({access:token,scope_ref:scope})),{token:TOKEN,scope:ACCOUNT_SCOPE});
-   await page.reload();
-   await page.waitForFunction(()=>document.getElementById('client-login-status').textContent.startsWith('Доступ закрыт.'));
+   assert(!(await page.content()).includes('FOREIGN_CUSTOMER_SECRET'));
+  });
+  await check('A previously remembered device token cannot authorize a new launch',async()=>{
+   await open({query:'?app=1',signIn:false,standalone:true});
+   await page.evaluate(({token,scope})=>localStorage.setItem('arhittek.customer.session.v1:'+location.pathname,JSON.stringify({access:token,scope_ref:scope})),{token:TOKEN,scope:SCOPE});
+   await page.reload(); await page.locator('#login-panel').waitFor();
+   assert.deepEqual(calls,[]);
    assert.equal(await page.locator('#portal-content').isVisible(),false);
    assert.equal(await page.evaluate(()=>localStorage.length),0);
-   assert(!(await page.content()).includes('FOREIGN_CUSTOMER_SECRET'));
   });
   await check('All browser scenarios complete without uncaught script errors',()=>assert.deepEqual(errors,[]));
  } finally {await browser.close();}

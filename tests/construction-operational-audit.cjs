@@ -186,24 +186,69 @@ async function check(name,fn){try{await fn();results.push({name,pass:true});}cat
   assert.deepEqual(await run(`(async()=>{const from=sb.storage.from;let requests=0;sb.storage.from=function(){requests++;throw new Error('External path unexpectedly signed');};const external='https://elsewhere.test/storage/v1/object/public/construction-documents/repair/proof.jpg';const unchanged=await ARHITTEKConstructionOperations.imageUrl(external);const bad=ARHITTEKConstructionOperations.privatePath(SUPABASE_URL+'/storage/v1/object/public/construction-documents/repair/%2e%2e%2fsecret');sb.storage.from=from;return[unchanged===external,bad,requests];})()`),[true,null,0]);
  });
  a.dom.window.close();a=await app();
- await run(`(()=>{window.__portalSettings={project_id:'repair',published:false,portal_enabled:true,cash_history_complete:false,revision:1,saved_markup_percent:15,grants:[]};window.__portalCalls=[];const rpc=sb.rpc;sb.rpc=async function(name,args){if(!/construction_client/.test(name))return rpc.apply(this,arguments);__portalCalls.push({name,args:structuredClone(args)});if(name==='configure_construction_client_project'){__portalSettings={...__portalSettings,published:args.p_published,cash_history_complete:args.p_confirm_history,revision:__portalSettings.revision+1};}if(name==='issue_construction_client_grant'){const expires_at=args.p_expires_at??null;__portalSettings.grants.push({id:'test-grant',expires_at,revoked_at:null});return{data:{grant_id:'test-grant',access:'a'.repeat(64),expires_at},error:null};}if(name==='revoke_construction_client_grant'){__portalSettings.grants.find(g=>g.id===args.p_grant_id).revoked_at=new Date().toISOString();return{data:true,error:null};}return{data:structuredClone(__portalSettings),error:null};};})()`);
+ await run(`(()=>{
+  window.__portalSettings={project_id:'repair',published:false,portal_enabled:true,cash_history_complete:false,revision:1,saved_markup_percent:15,account:{login:'repair-owner',expires_at:null}};
+  window.__portalCalls=[];window.__copiedUrls=[];
+  Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{__copiedUrls.push(value);}}});
+  const rpc=sb.rpc;
+  sb.rpc=async function(name,args){
+   if(!/construction_client/.test(name))return rpc.apply(this,arguments);
+   __portalCalls.push({name,args:structuredClone(args)});
+   if(name==='configure_construction_client_project'){
+    __portalSettings={...__portalSettings,published:args.p_published,cash_history_complete:args.p_confirm_history,revision:__portalSettings.revision+1};
+   }
+   if(name==='issue_construction_client_preview')return{data:{grant_id:'test-preview',access:'a'.repeat(64),scope_ref:'00000000-0000-4000-8000-000000000001'},error:null};
+   if(name==='revoke_construction_client_grant')return{data:true,error:null};
+   return{data:structuredClone(__portalSettings),error:null};
+  };
+ })()`);
  await check('Opening the admin client-access panel reads settings without publishing or issuing links',async()=>{
   assert.deepEqual(await run(`(async()=>{openObjectView('repair');await new Promise(r=>setTimeout(r,0));return[!!document.getElementById('obj-client-access'),__portalCalls.length>0,__portalCalls.every(c=>c.name==='get_construction_client_settings'),!!document.querySelector('#obj-client-access [data-issue]')];})()`),[true,true,true,false]);
  });
  await check('Client publication requires explicit markup confirmation and does not assert cash reconciliation',async()=>{
   assert.deepEqual(await run(`(async()=>{document.querySelector('#obj-client-access [data-publish]').click();await new Promise(r=>setTimeout(r,0));const blocked=__portalCalls.filter(c=>c.name==='configure_construction_client_project').length;document.querySelector('#obj-client-access [data-confirm-markup]').checked=true;document.querySelector('#obj-client-access [data-publish]').click();await new Promise(r=>setTimeout(r,0));const saved=__portalCalls.find(c=>c.name==='configure_construction_client_project');return[blocked,saved.args.p_project_id,saved.args.p_published,saved.args.p_confirm_markup,saved.args.p_confirm_history,__portalCalls.filter(c=>c.name==='issue_construction_client_grant').length];})()`),[0,'repair',true,true,false,0]);
  });
- await check('The admin creates a revocable object link only on click and never stores its secret token',async()=>{
-  assert.deepEqual(await run(`(async()=>{document.querySelector('#obj-client-access [data-issue]').click();await new Promise(r=>setTimeout(r,0));const link=document.querySelector('#obj-client-access [data-link-result] textarea').value,parsed=new URL(link),storage=JSON.stringify({local:Object.assign({},localStorage),session:Object.assign({},sessionStorage)}),token='a'.repeat(64);return[__portalCalls.filter(c=>c.name==='issue_construction_client_grant').length,parsed.pathname.endsWith('client-portal.html'),parsed.search,parsed.hash==='#access='+token,storage.includes(token)];})()`),[1,true,'',true,false]);
+ await check('The install link contains no object identifier, credentials or bearer grant',async()=>{
+  assert.deepEqual(await run(`(async()=>{
+   const before=__portalCalls.length;
+   document.querySelector('#obj-client-access [data-copy-installer]').click();
+   await new Promise(r=>setTimeout(r,0));
+   return[__copiedUrls,__portalCalls.length===before,!!document.querySelector('#obj-client-access [data-issue],#obj-client-access [data-grants]')];
+  })()`),[['https://app.test/client-portal.html?install=1'],true,false]);
  });
- await check('Revoking a grant uses the original grant ID and removes its active control',async()=>{
-  assert.deepEqual(await run(`(async()=>{document.querySelector('#obj-client-access [data-grants] button').click();await new Promise(r=>setTimeout(r,0));return[__portalCalls.find(c=>c.name==='revoke_construction_client_grant').args.p_grant_id,document.querySelectorAll('#obj-client-access [data-grants] button').length];})()`),['test-grant',0]);
+ await check('The owner preview keeps its bearer out of the iframe URL and revokes it on close',async()=>{
+  assert.deepEqual(await run(`(async()=>{
+   document.querySelector('#obj-client-access [data-preview]').click();
+   await new Promise(r=>setTimeout(r,0));
+   const url=document.querySelector('#owner-customer-preview iframe').src;
+   const scope=__portalCalls.find(c=>c.name==='issue_construction_client_preview').args;
+   document.querySelector('[data-preview-back]').click();
+   return[url,scope,__portalCalls.find(c=>c.name==='revoke_construction_client_grant').args.p_grant_id,!!document.getElementById('owner-customer-preview')];
+  })()`),['https://app.test/client-portal.html?preview=1',{p_project_id:'repair'},'test-preview',false]);
  });
  await check('Closing publication explicitly withdraws access without creating a new link',async()=>{
-  assert.deepEqual(await run(`(async()=>{document.querySelector('#obj-client-access [data-unpublish]').click();await new Promise(r=>setTimeout(r,0));const call=__portalCalls.filter(c=>c.name==='configure_construction_client_project').at(-1);return[call.args.p_published,call.args.p_confirm_history,!!document.querySelector('#obj-client-access [data-issue]'),__portalCalls.filter(c=>c.name==='issue_construction_client_grant').length];})()`),[false,false,false,1]);
+  assert.deepEqual(await run(`(async()=>{document.querySelector('#obj-client-access [data-unpublish]').click();await new Promise(r=>setTimeout(r,0));const call=__portalCalls.filter(c=>c.name==='configure_construction_client_project').at(-1);return[call.args.p_published,call.args.p_confirm_history,!!document.querySelector('#obj-client-access [data-copy-installer]'),__portalCalls.filter(c=>c.name==='issue_construction_client_grant').length];})()`),[false,false,false,0]);
  });
- await check('A delayed grant response is not displayed inside a subsequently opened object',async()=>{
-  assert.deepEqual(await run(`(async()=>{__portalSettings.published=true;__db.projects.push({id:'other',name:'Другой заказчик',category_id:'build',status_id:'active',fee_percent:15});await loadAll();openObjectView('repair');await new Promise(r=>setTimeout(r,0));const rpc=sb.rpc,token='b'.repeat(64);let release;sb.rpc=async function(name,args){if(name==='issue_construction_client_grant'){await new Promise(r=>release=r);return{data:{grant_id:'late-grant',access:token,expires_at:null},error:null};}return rpc.apply(this,arguments);};document.querySelector('#obj-client-access [data-issue]').click();for(let i=0;i<100&&!release;i++)await new Promise(r=>setTimeout(r,1));openObjectView('other');await new Promise(r=>setTimeout(r,0));release();await new Promise(r=>setTimeout(r,0));sb.rpc=rpc;return[currentObjectId,document.querySelectorAll('#obj-client-access textarea').length,document.body.textContent.includes(token),JSON.stringify({local:Object.assign({},localStorage),session:Object.assign({},sessionStorage)}).includes(token)];})()`),['other',0,false,false]);
+ await check('A delayed owner preview response is discarded and revoked after changing objects',async()=>{
+  assert.deepEqual(await run(`(async()=>{
+   __portalSettings.published=true;
+   __db.projects.push({id:'other',name:'Другой заказчик',category_id:'build',status_id:'active',fee_percent:15});
+   await loadAll();openObjectView('repair');await new Promise(r=>setTimeout(r,0));
+   const rpc=sb.rpc,token='b'.repeat(64);
+   let release;
+   sb.rpc=async function(name,args){
+    if(name==='issue_construction_client_preview'){
+     await new Promise(r=>release=r);
+     return{data:{grant_id:'late-preview',access:token,scope_ref:'00000000-0000-4000-8000-000000000001'},error:null};
+    }
+    return rpc.apply(this,arguments);
+   };
+   document.querySelector('#obj-client-access [data-preview]').click();
+   openObjectView('other');await new Promise(r=>setTimeout(r,0));
+   release();await new Promise(r=>setTimeout(r,0));sb.rpc=rpc;
+   const revoked=__portalCalls.filter(c=>c.name==='revoke_construction_client_grant').at(-1)?.args.p_grant_id;
+   return[currentObjectId,!!document.getElementById('owner-customer-preview'),document.body.innerHTML.includes(token),revoked];
+  })()`),['other',false,false,'late-preview']);
  });
  await check('Staff and signed-out users do not mount admin client-access controls or call their settings RPC',async()=>{
   assert.deepEqual(await run(`(async()=>{const before=__portalCalls.length;__db.employees.push({id:'foreman',name:'Прораб',role:'Прораб',active:true,can_see_construction:true});__db.projects.find(p=>p.id==='repair').employee_id='foreman';setSession({employeeId:'foreman',name:'Прораб',isAdmin:false,token:'isolated-staff'});await loadAll();openObjectView('repair');await new Promise(r=>setTimeout(r,0));const staff=!!document.getElementById('obj-client-access');const staffProject=state.projects.find(p=>p.id==='repair');setSession(null);renderObjectSummary(staffProject);await new Promise(r=>setTimeout(r,0));return[staff,!!document.getElementById('obj-client-access'),__portalCalls.length===before];})()`),[false,false,true]);

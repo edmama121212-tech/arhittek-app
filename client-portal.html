@@ -16,10 +16,10 @@
   <link rel="stylesheet" href="./mobile-viewport.css">
   <link rel="stylesheet" href="./client-portal.css?v=customer-app">
   <script src="./mobile-viewport.js" defer></script>
-  <script src="./client-portal-install.js?v=android-shortcut" defer></script>
+  <script src="./client-portal-install.js?v=native-install" defer></script>
   <script src="./client-report.js" defer></script>
   <script src="./client-portal-discussion.js" defer></script>
-  <script src="./client-portal.js?v=invoice-dates" defer></script>
+  <script src="./client-portal.js?v=password-only" defer></script>
 </head>
 <body>
   <header class="portal-header">
@@ -30,12 +30,11 @@
     <section class="portal-entry" id="install-panel" aria-labelledby="install-title" hidden>
       <img class="portal-app-icon" src="./icon-192.png" width="72" height="72" alt="">
       <h1 id="install-title">ARHITTEK Заказчик</h1>
-      <p id="install-intro">Добавьте кабинет на главный экран. При первом запуске введите логин и пароль, которые вам выдали в ARHITTEK.</p>
+      <p>Вход по логину и паролю, выданным ARHITTEK. <span id="install-help" hidden>На iPhone добавление на экран «Домой» доступно в меню Safari.</span></p>
       <div class="portal-entry-actions">
-        <button type="button" class="button" id="install-button" aria-controls="install-help">Добавить на экран</button>
-        <button type="button" class="button quiet" id="installer-login">Войти в кабинет</button>
+        <button type="button" class="button" id="install-button" hidden>Добавить на экран</button>
+        <button type="button" class="button" id="installer-login">Войти в кабинет</button>
       </div>
-      <p class="install-help" id="install-help" role="status" hidden></p>
     </section>
     <section class="portal-entry" id="login-panel" aria-labelledby="login-title" hidden>
       <img class="portal-app-icon" src="./icon-192.png" width="72" height="72" alt="">
@@ -52,7 +51,7 @@
     <section class="portal-state" id="portal-state" role="status" aria-live="polite">
       <span class="state-symbol" aria-hidden="true">↗</span>
       <h1 id="state-title">Проверяем доступ</h1>
-      <p id="state-message">Информация об объекте появится после проверки вашей ссылки.</p>
+      <p id="state-message">Информация об объекте появится после входа.</p>
       <button type="button" class="button" id="state-retry" hidden>Повторить проверку</button>
     </section>
     <div id="portal-content" hidden>
