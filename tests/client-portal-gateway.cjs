@@ -5,6 +5,16 @@ const fixture=()=>({source_version:2,complete:true,generated_at:now(),access_exp
 const tests=[];async function check(name,fn){try{await fn();tests.push({name,pass:true});}catch(e){tests.push({name,pass:false,error:e.stack});}}
 (async()=>{
 await check('Scoped DTO: 100000 costs + 15000 markup; project advance is not revenue',()=>{const s=toSnapshot(fixture(),finance,validateSnapshot);assert.equal(s.pricing.fee_total_kopeks,1500000);assert.equal(s.cash.held_kopeks,1500000);assert.equal(s.project.reference,scope);assert(!JSON.stringify(s).includes('NEVER_EXPOSE_INTERNAL_NOTE'));assert(!JSON.stringify(s).includes('confirmed_by'));});
+await check('Snapshot lifetime has no date, while invalid and expired deadlines fail closed',()=>{
+ const lifetime=toSnapshot({...fixture(),access_expires_at:null},finance,validateSnapshot);
+ assert.equal(lifetime.access_expires_at,null);
+ const timestamp=new Date(Date.now()+3600000).toISOString();
+ const postgres=timestamp.replace(/Z$/,'123+00:00');
+ assert.equal(toSnapshot({...fixture(),access_expires_at:postgres},finance,validateSnapshot).access_expires_at,timestamp);
+ for(const expiry of [undefined,'2099','infinity',new Date(Date.now()-1000).toISOString()]){
+  assert.throws(()=>toSnapshot({...fixture(),access_expires_at:expiry},finance,validateSnapshot));
+ }
+});
 await check('Saved rates0/10/20 project exactly without replacing by15',()=>{for(const rate of [0,10,20]){const f=fixture();f.project.company_markup_percent=rate;f.contract.company_fee_rate=rate;const s=toSnapshot(f,finance,validateSnapshot);assert.equal(s.pricing.fee_rate_bps,rate*100);assert.equal(s.pricing.fee_total_kopeks,100000*rate);}});
 await check('Invoice itself is not a cash payment',()=>{const f=fixture();f.ledger=f.ledger.filter(r=>r.type==='advance');const s=toSnapshot(f,finance,validateSnapshot);assert.equal(s.cash.held_kopeks,11500000);assert.equal(s.pricing.fee_total_kopeks,1500000);assert.equal(s.invoices[0].company_paid_kopeks,0);});
 await check('Legacy cash unconfirmed remains null',()=>{const f=fixture();f.cashHistoryComplete=false;const s=toSnapshot(f,finance,validateSnapshot);assert.equal(s.cash.classification_ok,false);assert.equal(s.cash.held_kopeks,null);assert.equal(s.cash.received_kopeks,11500000);});
@@ -45,7 +55,17 @@ await check('Oversized request bodies are bounded before any RPC',async()=>{call
 await check('Scoped document delivered with no storage location or signed token exposed',async()=>{calls=[];const r=await handler(req('document',{document_id:id(11)}));assert.equal(r.status,200);assert.deepEqual(new Uint8Array(await r.arrayBuffer()),PDF);assert(r.headers.get('Content-Disposition').includes('attachment'));assert(![...r.headers.values()].join().includes('SERVER_SECRET'));assert.equal(calls.filter(c=>c.url.endsWith('/construction_client_document')).length,2);});
 await check('Revocation before document access denies without storage read',async()=>{calls=[];revoked=true;const r=await handler(req('document',{document_id:id(11)}));assert.equal(r.status,403);assert.equal(calls.length,1);revoked=false;});
 await check('Changed object version during download is denied',async()=>{calls=[];wrongVersion=true;const r=await handler(req('document',{document_id:id(11)}));assert.equal(r.status,403);wrongVersion=false;});
-await check('Invalid document expiry or missing object version fails before Storage access',async()=>{try{for(const override of [{access_expires_at:'invalid'},{access_expires_at:null},{object_version:''},{object_version:null}]){calls=[];firstDocumentOverride=override;const r=await handler(req('document',{document_id:id(11)}));assert.equal(r.status,503);assert.equal(calls.length,1);}}finally{firstDocumentOverride=null;}});
+await check('A project-duration grant still reauthorizes the document before delivery',async()=>{
+ try{
+  calls=[];
+  firstDocumentOverride=currentDocumentOverride={access_expires_at:null};
+  const response=await handler(req('document',{document_id:id(11)}));
+  assert.equal(response.status,200);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()),PDF);
+  assert.equal(calls.filter(call=>call.url.endsWith('/construction_client_document')).length,2);
+ }finally{firstDocumentOverride=currentDocumentOverride=null;}
+});
+await check('Invalid document expiry or missing object version fails before Storage access',async()=>{try{for(const override of [{access_expires_at:'invalid'},{access_expires_at:undefined},{access_expires_at:new Date(Date.now()-1000).toISOString()},{object_version:''},{object_version:null}]){calls=[];firstDocumentOverride=override;const r=await handler(req('document',{document_id:id(11)}));assert.equal(r.status,503);assert.equal(calls.length,1);}}finally{firstDocumentOverride=null;}});
 await check('Download reauthorization checks the same document and Storage binding',async()=>{try{for(const override of [{id:id(99)},{bucket_id:'another-private-bucket'},{object_path:pid+'/other.pdf'},{access_expires_at:'invalid'}]){calls=[];currentDocumentOverride=override;const r=await handler(req('document',{document_id:id(11)}));assert.equal(r.status,403);}}finally{currentDocumentOverride=null;}});
 await check('SQL errors and server internals never reach error bodies',async()=>{const bad=createHandler({supabaseUrl:base,serviceKey:'SERVER_SECRET',finance,validate:validateSnapshot,cryptoApi:webcrypto,fetcher:async()=>{throw Error('SERVER_SECRET internal SQL password');}});const r=await bad(req());assert.equal(r.status,503);assert.equal(await r.text(),'{"error":"unavailable"}');});
 for(const t of tests)console.log((t.pass?'PASS':'FAIL')+' '+t.name+(t.pass?'':'\n'+t.error));console.log(JSON.stringify({passed:tests.filter(t=>t.pass).length,total:tests.length}));if(tests.some(t=>!t.pass))process.exitCode=1;

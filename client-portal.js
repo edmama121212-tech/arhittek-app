@@ -65,8 +65,8 @@
     if (s && Object.hasOwn(s,'accounting')) keys.push('accounting');
     object(s,keys);
     if (s.schema_version !== 2 || s.scope !== 'construction_client_readonly' || s.complete !== true) invalid();
-    const generated = instant(s.generated_at), expires = instant(s.access_expires_at);
-    if (generated > now + 120000 || generated < now - 300000 || expires <= now) invalid();
+    const generated = instant(s.generated_at), expires = instant(s.access_expires_at,true);
+    if (generated > now + 120000 || generated < now - 300000 || (expires !== null && expires <= now)) invalid();
     const asOf = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(generated));
     function actualDate(value) { date(value,false); if (value > asOf) invalid(); }
     function actualInstant(value) { const timestamp = instant(value,true); if (timestamp !== null && timestamp > generated) invalid(); }
@@ -270,10 +270,14 @@
     for (const controller of controllers) controller.abort(); controllers.clear(); downloading.clear();
     resetView(title,message);
   }
-  function expire() { stop('Ссылка больше не действует','Запросите у ARHITTEK новую ссылку на ваш объект.'); }
-  function schedule(s) {
+  function expire() { stop('Ссылка больше не действует','За уточнением доступа к объекту обратитесь в ARHITTEK.'); }
+  function expired(s) { return s.access_expires_at !== null && Date.parse(s.access_expires_at) <= Date.now(); }
+  function scheduleExpiry(s) {
     const remaining = Date.parse(s.access_expires_at) - Date.now();
-    expiryTimer = root.setTimeout(() => remaining > 2147480000 ? schedule(s) : expire(),Math.min(remaining,2147480000));
+    expiryTimer = root.setTimeout(() => expired(s) ? expire() : scheduleExpiry(s),Math.min(remaining,2147480000));
+  }
+  function schedule(s) {
+    if (s.access_expires_at !== null) scheduleExpiry(s);
     refreshTimer = root.setTimeout(() => { if (!doc.hidden) refresh(); },60000);
   }
   function render(s) {
@@ -334,7 +338,7 @@
   }
   async function downloadDocument(documentId,button) {
     if (!snapshot || !access || downloading.has(documentId)) return;
-    if (Date.parse(snapshot.access_expires_at) <= Date.now()) { expire(); return; }
+    if (expired(snapshot)) { expire(); return; }
     const file = snapshot.invoices.flatMap(invoice => invoice.documents).find(candidate => candidate.id === documentId);
     if (!file) return;
     const currentEpoch = epoch, controller = new AbortController(); controllers.add(controller); downloading.add(documentId); button.disabled = true; $('document-status').textContent = 'Проверяем и загружаем документ…';
@@ -345,7 +349,7 @@
       const bytes = await responseBytes(response,Math.min(file.size_bytes,MAX_DOCUMENT_BYTES));
       if (bytes.length !== file.size_bytes || !fileSignature(bytes,mediaType)) invalid();
       if (currentEpoch !== epoch || !access || !snapshot) return;
-      if (Date.parse(snapshot.access_expires_at) <= Date.now()) { expire(); return; }
+      if (expired(snapshot)) { expire(); return; }
       const url = root.URL.createObjectURL(new Blob([bytes],{type:mediaType})); blobURLs.add(url);
       const link = el('a'); link.href = url; link.download = file.name.replace(/[\\/\u0000-\u001f\u007f]/g,'_'); link.rel = 'noreferrer noopener'; doc.body.append(link); link.click(); link.remove();
       root.setTimeout(() => { root.URL.revokeObjectURL(url); blobURLs.delete(url); },1000);

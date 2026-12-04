@@ -139,6 +139,7 @@ async function browsers() {
  let page, calls=[], extraRequests=[];
  async function open(options={}) {
   if(page)await page.close();page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));calls=[];extraRequests=[];
+  if(options.clock)await page.clock.install();
   const enabled=options.enabled!==false, access=options.access===undefined?TOKEN:options.access;
   await page.route('**/*',async route=>{
    const request=route.request(),url=new URL(request.url());
@@ -204,6 +205,19 @@ async function browsers() {
   await check('Unknown internal response fields are rejected and never rendered',async()=>{const s=fixture();s.project.internal_note='DO NOT SHOW PRIVATE PAYROLL';await open({snapshot:s});assert.equal(await page.locator('#portal-content').isVisible(),false);assert(!(await page.locator('body').textContent()).includes('PRIVATE PAYROLL'));});
   await check('HTML, broken JSON and truncated snapshots never become financial zeroes',async()=>{for(const options of [{contentType:'text/html',rawBody:'<h1>Not API</h1>'},{rawBody:'{"broken"'},{snapshot:{...fixture(),complete:false}}]){await open(options);assert.equal(await page.locator('#portal-content').isVisible(),false);assert.equal(await page.locator('#money-content').textContent(),'');}});
   await check('Revoked and missing backend responses display a closed access screen',async()=>{for(const status of [401,403,404]){await open({status});assert.equal(await page.locator('#state-title').textContent(),'Ссылка больше не действует');assert.equal(await page.locator('#state-retry').isVisible(),false);}});
+  await check('Project-duration access downloads documents and checks closure on the scheduled refresh',async()=>{
+   let count=0;
+   await open({clock:true,snapshotHandler:route=>++count===1
+    ?route.fulfill({contentType:'application/json',body:JSON.stringify({...fixture(),access_expires_at:null})})
+    :route.fulfill({status:403,body:''})});
+   const [download]=await Promise.all([page.waitForEvent('download'),page.locator('button[data-document]').click()]);
+   assert.equal(download.suggestedFilename(),'Накладная.pdf');
+   await page.clock.fastForward(60000);
+   await page.waitForFunction(()=>document.getElementById('state-title').textContent==='Ссылка больше не действует');
+   assert.equal(count,2);
+   assert.equal(await page.locator('#portal-content').isVisible(),false);
+   assert.equal(await page.locator('#money-content').textContent(),'');
+  });
   await check('A transient backend failure permits retry without exposing old totals',async()=>{await open({status:503});assert.equal(await page.locator('#state-retry').isVisible(),true);assert.equal(await page.locator('#money-content').textContent(),'');});
   await check('Stored HTML-like public titles are text, never executable markup',async()=>{const s=fixture();s.project.name='<img src=x onerror=alert(1)>';s.invoices[0].title='<script>window.bad=true</script>';await open({snapshot:s});assert.equal(await page.locator('#project-name img').count(),0);assert.equal(await page.locator('#documents-content script').count(),0);assert.equal(await page.evaluate(()=>window.bad||false),false);});
   await check('Work completed and inspected remains different from customer acceptance',async()=>{await open();const text=await page.locator('#works-content').textContent();assert(text.includes('Выполнено'));assert(text.includes('Проверено прорабом'));assert(!text.includes('Принято заказчиком'));});

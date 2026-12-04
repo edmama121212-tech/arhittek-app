@@ -56,6 +56,8 @@ const checks=[];async function check(name,fn){try{await fn();checks.push({name,p
  const accountingMigration=fs.readdirSync(path.join(ROOT,'supabase/migrations')).find(name=>name.endsWith('_construction_client_accounting.sql'));
  await check('Customer accounting migration installs against the journal and grant schema',()=>db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations',accountingMigration),'utf8')));
  await db.exec(fs.readFileSync(path.join(ROOT,'supabase/client-portal-isolation.sql'),'utf8'));
+ const lifetimeMigration=fs.readdirSync(path.join(ROOT,'supabase/migrations')).find(name=>name.endsWith('_construction_client_grants_until_completion.sql'));
+ await check('Completion-scoped grants migration installs against existing authorization',()=>db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations',lifetimeMigration),'utf8')));
  await db.exec(`grant all on all tables in schema storage to service_role;set test.employee_session='admin';`);
  let config;
  await check('Admin sees initial unpublished project, no raw tokens',async()=>{const r=await db.query(`select public.get_construction_client_settings('${ID(1)}') cfg`);config=r.rows[0].cfg;assert.equal(config.revision,0);assert.equal(config.published,false);assert.deepEqual(config.grants,[]);});
@@ -70,10 +72,30 @@ const checks=[];async function check(name,fn){try{await fn();checks.push({name,p
  await check('Portal cannot issue a grant until global review gate is enabled',()=>assert.rejects(db.query(`select public.issue_construction_client_grant('${ID(1)}',now()+interval '1 day')`),/not activated/));
  await db.exec(`update arhittek_client_private.settings set enabled=true,security_reviewed_at=now(),security_review_reference='isolated-fixture-preflight';`);
  let grant,digest,documentId;
- await check('Default grant lasts 30 days by server time and returns its token once',async()=>{grant=(await db.query(`select public.issue_construction_client_grant('${ID(1)}') g`)).rows[0].g;assert.match(grant.access,/^[0-9a-f]{64}$/);const saved=(await db.query(`select token_digest,expires_at-created_at=interval '30 days' as full_term from arhittek_client_private.grants where id='${grant.grant_id}'`)).rows[0];digest=saved.token_digest;assert.notEqual(grant.access,digest);assert.equal(saved.full_term,true);});
+ await check('Default grant has no calendar expiry and returns its token once',async()=>{
+  grant=(await db.query(`select public.issue_construction_client_grant('${ID(1)}') g`)).rows[0].g;
+  assert.match(grant.access,/^[0-9a-f]{64}$/);
+  assert.equal(grant.expires_at,null);
+  const saved=(await db.query(`select token_digest,expires_at from arhittek_client_private.grants where id='${grant.grant_id}'`)).rows[0];
+  digest=saved.token_digest;
+  assert.notEqual(grant.access,digest);
+  assert.equal(saved.expires_at,null);
+ });
+ await check('Explicit preview, preset and custom deadlines are kept; expired and infinite choices are rejected',async()=>{
+  for(const period of ['5 minutes','7 days','30 days','90 days','1 year']){
+   const {grant:timed,expires}=(await db.query(`
+      select public.issue_construction_client_grant('${ID(1)}',deadline) as grant,to_jsonb(deadline) as expires
+      from (select now()+interval '${period}' deadline) choice
+    `)).rows[0];
+    assert.equal(timed.expires_at,expires);
+  }
+  for(const expiry of ["now()-interval '1 second'","'infinity'::timestamptz"]){
+   await assert.rejects(db.query(`select public.issue_construction_client_grant('${ID(1)}',${expiry})`),/Invalid expiration/);
+  }
+ });
  await check('Customer source RPC cannot be called with anon',async()=>{await db.exec("set role anon;");await assert.rejects(db.query(`select public.construction_client_sources('${digest}','https://edmama121212-tech.github.io')`),/permission denied/);await db.exec('reset role;');});
  await check('Private tables cannot be read by anon/authenticated',async()=>{for(const role of ['anon','authenticated']){await db.exec('set role '+role);await assert.rejects(db.query('select * from arhittek_client_private.grants'),/permission denied/);await db.exec('reset role');}});
- await check('Service gateway with scoped token reads only its project',async()=>{await db.exec("set test.employee_session='';set role service_role;");const s=(await db.query(`select public.construction_client_sources('${digest}','https://edmama121212-tech.github.io') s`)).rows[0].s;assert.equal(s.project.id,ID(1));assert.equal(s.ledger.length,1);assert(!JSON.stringify(s).includes('Address B'));await db.exec('reset role;');});
+ await check('Service gateway with scoped token reads only its project',async()=>{await db.exec("set test.employee_session='';set role service_role;");const s=(await db.query(`select public.construction_client_sources('${digest}','https://edmama121212-tech.github.io') s`)).rows[0].s;assert.equal(s.project.id,ID(1));assert.equal(s.access_expires_at,null);assert.equal(s.ledger.length,1);assert(!JSON.stringify(s).includes('Address B'));await db.exec('reset role;');});
  await check('Customer totals exclude canceled and foreign movements and split budget fees from direct receipts',async()=>{
   await db.exec("set role service_role;");
   const {accounting}=(await db.query(`select public.construction_client_sources('${digest}','https://edmama121212-tech.github.io') s`)).rows[0].s;
@@ -87,7 +109,7 @@ const checks=[];async function check(name,fn){try{await fn();checks.push({name,p
  await check('New financial edits invalidate owner completeness automatically',async()=>{await db.exec(`update public.invoices set amount=110000 where id='${ID(4)}';set test.employee_session='admin';`);const cfg=(await db.query(`select public.get_construction_client_settings('${ID(1)}') cfg`)).rows[0].cfg;assert.equal(cfg.cost_facts_complete,false);assert.equal(cfg.cash_history_complete,false);});
  await check('Public invoice attachments cannot be published to customers',async()=>{await db.exec(`update public.invoices set photo_url='https://chbkkoxwzpaghanofvqk.supabase.co/storage/v1/object/public/expense-photos/public.jpg' where id='${ID(4)}';`);await assert.rejects(db.query(`select public.configure_construction_client_project('${ID(1)}',true,true,true,1)`),/private construction documents/);});
  await check('Private original photo is reused from existing invoice mapping',async()=>{await db.exec(`update public.invoices set photo_url='https://chbkkoxwzpaghanofvqk.supabase.co/storage/v1/object/public/construction-documents/${ID(1)}/invoice.pdf' where id='${ID(4)}'; insert into storage.objects values('${ID(12)}','construction-documents','${ID(1)}/invoice.pdf','v1','{"mimetype":"application/pdf","size":20}',false,null);`);const cfg=(await db.query(`select public.configure_construction_client_project('${ID(1)}',true,true,true,1) c`)).rows[0].c;assert.equal(cfg.revision,2);const s=(await db.query(`select public.get_construction_finance_sources('${ID(1)}') s`)).rows[0].s;assert.equal(s.documents.length,1);assert.equal(s.documents[0].invoice_id,ID(4));documentId=s.documents[0].id;assert.notEqual(documentId,ID(12));assert(!('object_path' in s.documents[0]));});
- await check('Current private object version is checked by server document lookup',async()=>{await db.exec("set test.employee_session='';set role service_role;");const d=(await db.query(`select public.construction_client_document('${digest}','https://edmama121212-tech.github.io','${documentId}') d`)).rows[0].d;assert.equal(d.object_version,'v1');assert.equal(d.bucket_id,'construction-documents');await db.exec('reset role');});
+ await check('Current private object version is checked by server document lookup',async()=>{await db.exec("set test.employee_session='';set role service_role;");const d=(await db.query(`select public.construction_client_document('${digest}','https://edmama121212-tech.github.io','${documentId}') d`)).rows[0].d;assert.equal(d.object_version,'v1');assert.equal(d.bucket_id,'construction-documents');assert.equal(d.access_expires_at,null);await db.exec('reset role');});
  await check('One photo may belong to multiple invoice rows without duplicate document IDs',async()=>{await db.exec(`set test.employee_session='admin';insert into public.invoices values('${ID(16)}','${ID(1)}','2',current_date,'Работа',2000,false,'https://chbkkoxwzpaghanofvqk.supabase.co/storage/v1/object/public/construction-documents/${ID(1)}/invoice.pdf','Работы из той же накладной');`);const docs=(await db.query(`select public.get_construction_finance_sources('${ID(1)}') s`)).rows[0].s.documents;assert.equal(docs.length,2);assert.equal(new Set(docs.map(d=>d.id)).size,2);assert.equal(new Set(docs.map(d=>d.invoice_id)).size,2);await db.exec(`delete from public.invoices where id='${ID(16)}';`);});
  await check('Rebinding an own invoice URL to another private project path never grants access',async()=>{await db.exec(`insert into storage.objects values('${ID(14)}','construction-documents','${ID(2)}/foreign.pdf','foreign-v1','{"mimetype":"application/pdf","size":20}',false,null);update public.invoices set photo_url='https://chbkkoxwzpaghanofvqk.supabase.co/storage/v1/object/public/construction-documents/${ID(2)}/foreign.pdf' where id='${ID(4)}';`);assert.equal((await db.query(`select count(*)::int n from arhittek_client_private.document_sources where invoice_id='${ID(4)}'`)).rows[0].n,0);await db.exec(`set test.employee_session='';set role service_role;`);await assert.rejects(db.query(`select public.construction_client_document('${digest}','https://edmama121212-tech.github.io','${ID(14)}')`),/Access denied/);await db.exec(`reset role;set test.employee_session='admin';`);await assert.rejects(db.query(`select public.configure_construction_client_project('${ID(1)}',true,true,true,2)`),/private construction documents/);await db.exec(`update public.invoices set photo_url='https://chbkkoxwzpaghanofvqk.supabase.co/storage/v1/object/public/construction-documents/${ID(1)}/invoice.pdf' where id='${ID(4)}';`);});
  await check('An explicitly reviewed mapping cannot bind foreign project Storage either',async()=>{await db.exec(`insert into arhittek_client_private.documents(id,project_id,invoice_id,bucket_id,object_path,object_version,filename,media_type,size_bytes,published,reviewed_at,reviewed_by) values('${ID(15)}','${ID(1)}','${ID(4)}','construction-documents','${ID(2)}/foreign.pdf','foreign-v1','Foreign.pdf','application/pdf',20,true,now(),'${ID(9)}');`);assert.equal((await db.query(`select count(*)::int n from arhittek_client_private.document_sources where id='${ID(15)}'`)).rows[0].n,0);await db.exec(`set test.employee_session='';set role service_role;`);await assert.rejects(db.query(`select public.construction_client_document('${digest}','https://edmama121212-tech.github.io','${ID(15)}')`),/Access denied/);await db.exec(`reset role;delete from arhittek_client_private.documents where id='${ID(15)}';`);});
@@ -120,5 +142,42 @@ const checks=[];async function check(name,fn){try{await fn();checks.push({name,p
  });
  await check('Revocation denies the next access',async()=>{await db.exec("set test.employee_session='admin';");assert.equal((await db.query(`select public.revoke_construction_client_grant('${grant.grant_id}') ok`)).rows[0].ok,true);await db.exec("set test.employee_session='';set role service_role;");await assert.rejects(db.query(`select public.construction_client_sources('${digest}','https://edmama121212-tech.github.io')`),/Access denied/);await db.exec('reset role');});
  await check('Expired grants cannot be reused',async()=>{await db.exec("set test.employee_session='admin';");const g=(await db.query(`select public.issue_construction_client_grant('${ID(1)}',now()+interval '1 day') g`)).rows[0].g;await db.exec(`alter table arhittek_client_private.grants disable trigger client_grant_identity;update arhittek_client_private.grants set expires_at=now()-interval '1 second' where id='${g.grant_id}';alter table arhittek_client_private.grants enable trigger client_grant_identity;set test.employee_session='';set role service_role;`);const hash=(await db.query(`select encode(extensions.digest('${g.access}','sha256'),'hex') d`)).rows[0].d;await assert.rejects(db.query(`select public.construction_client_sources('${hash}','https://edmama121212-tech.github.io')`),/Access denied/);await db.exec('reset role');});
+ await check('Completion closes both grant types, affects only this project and cannot revive old links',async()=>{
+  await db.exec(`set test.employee_session='admin';
+    insert into public.statuses values('${ID(24)}','Заморожен'),('${ID(25)}','Завершён');
+    update public.projects set status_id='${ID(24)}' where id='${ID(1)}';`);
+  const {cfg:before}=(await db.query(`select public.get_construction_client_settings('${ID(1)}') cfg`)).rows[0];
+  assert.equal(before.completed,false);
+  assert.equal(before.published,true);
+  const {cfg:other}=(await db.query(`select public.get_construction_client_settings('${ID(2)}') cfg`)).rows[0];
+  await db.query(`select public.configure_construction_client_project('${ID(2)}',true,false,true,${other.revision})`);
+  const otherLink=(await db.query(`select public.issue_construction_client_grant('${ID(2)}') g`)).rows[0].g;
+  const links=(await db.query(`select
+    public.issue_construction_client_grant('${ID(1)}') as lifetime,
+    public.issue_construction_client_grant('${ID(1)}',now()+interval '5 minutes') as preview`)).rows[0];
+  const digestOf=async link=>(await db.query(`select token_digest from arhittek_client_private.grants where id='${link.grant_id}'`)).rows[0].token_digest;
+  const lifetimeHash=await digestOf(links.lifetime),previewHash=await digestOf(links.preview),otherHash=await digestOf(otherLink);
+  await db.exec(`update public.projects set status_id='${ID(25)}' where id='${ID(1)}';`);
+  const {cfg:after}=(await db.query(`select public.get_construction_client_settings('${ID(1)}') cfg`)).rows[0];
+  assert.equal(after.completed,true);
+  assert.equal(after.published,false);
+  assert.equal(after.revision,before.revision+1);
+  const revoked=after.grants.filter(g=>[links.lifetime.grant_id,links.preview.grant_id].includes(g.id));
+  assert.equal(revoked.length,2);
+  assert.ok(revoked.every(g=>g.revoked_at));
+  await assert.rejects(db.query(`select public.issue_construction_client_grant('${ID(1)}')`),/Проект завершён/);
+  await assert.rejects(db.query(`select public.configure_construction_client_project('${ID(1)}',true,false,true,${after.revision})`),/Проект завершён/);
+  await db.exec("set test.employee_session='';set role service_role;");
+  for(const hash of [lifetimeHash,previewHash]) {
+   await assert.rejects(db.query(`select public.construction_client_sources('${hash}','https://edmama121212-tech.github.io')`),/Access denied/);
+   await assert.rejects(db.query(`select public.construction_client_document('${hash}','https://edmama121212-tech.github.io','${documentId}')`),/Access denied/);
+  }
+  assert.equal((await db.query(`select public.construction_client_sources('${otherHash}','https://edmama121212-tech.github.io') s`)).rows[0].s.project.id,ID(2));
+  await db.exec(`reset role;set test.employee_session='admin';update public.projects set status_id=null where id='${ID(1)}';`);
+  await db.query(`select public.configure_construction_client_project('${ID(1)}',true,false,true,${after.revision})`);
+  await db.exec("set test.employee_session='';set role service_role;");
+  await assert.rejects(db.query(`select public.construction_client_sources('${lifetimeHash}','https://edmama121212-tech.github.io')`),/Access denied/);
+  await db.exec('reset role');
+ });
  await db.close();for(const c of checks)console.log((c.pass?'PASS ':'FAIL ')+c.name+(c.pass?'':'\n'+c.error));console.log(JSON.stringify({passed:checks.filter(c=>c.pass).length,total:checks.length}));if(checks.some(c=>!c.pass))process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -139,6 +139,7 @@
 
   // The owner publishes the existing card; links never create a second object.
   let portalGeneration=0;
+  const expiryLabel=value=>new Date(value).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'short'});
   async function portalRpc(name,args){
     const result=await sb.rpc(name,args);
     if(result.error)throw new Error(result.error.message||'Не удалось изменить доступ заказчика');
@@ -154,6 +155,8 @@
     document.getElementById('objSummary')?.append(panel);
     const active=()=>generation===portalGeneration&&session?.token===token&&session?.isAdmin&&currentObjectId===project.id&&panel.isConnected;
     let settings=null,busy=false,customerLink=null,previewLink=null;
+    let linkTerm='completion',linkDate='';
+    const completed=()=>settings?.completed??(findStatus(project.status_id)?.name==='Завершён');
     function notice(message){if(!active())return;let node=panel.querySelector('[data-access-status]');if(!node){node=document.createElement('p');node.className='note';node.dataset.accessStatus='';node.setAttribute('role','status');panel.append(node);}node.textContent=message;}
     function showLinks(){
       const result=panel.querySelector('[data-link-result]');
@@ -170,9 +173,9 @@
       }
     }
     function syncButtons(){
-      panel.querySelectorAll('button').forEach(button=>{
-        if(button.closest('[data-link-result]'))return;
-        button.disabled=busy||(button.matches('[data-issue],[data-preview]')&&!settings?.portal_enabled);
+      panel.querySelectorAll('button,[data-link-term],[data-link-date]').forEach(control=>{
+        if(control.closest('[data-link-result]'))return;
+        control.disabled=busy||(control.matches('[data-issue],[data-preview],[data-link-term],[data-link-date]')&&!settings?.portal_enabled);
       });
     }
     async function issueLink(expiresAt){
@@ -185,25 +188,44 @@
     }
     async function refreshAfterIssue(message){
       try{await refresh();}catch(_){message+=' Список ссылок пока не обновился.';}
-      notice(message);
+      if(!completed())notice(message);
     }
     function draw(){
       if(!active())return;
+      if(completed()){
+        customerLink=null;previewLink=null;
+        panel.innerHTML='<h3>Доступ заказчика</h3><p class="note" role="status">Объект завершён. Доступ заказчика закрыт.</p>';
+        return;
+      }
       const rate=settings.saved_markup_percent??project.fee_percent;
       if(!settings.published){customerLink=null;previewLink=null;}
       panel.innerHTML='<h3>Доступ заказчика</h3><p class="note">Заказчик увидит этот объект в режиме просмотра. В кабинете доступны поступления, расходы по накладным и работам, остаток бюджета, выплаченный и оставшийся гонорар, этапы и опубликованные документы. Данные команды и общий баланс компании скрыты.</p>'+
         (!settings.portal_enabled?'<p class="note">Клиентский доступ ещё не включён. Новые ссылки пока недоступны.</p>':'')+
         '<label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0"><input type="checkbox" role="switch" data-confirm-markup><span>Расходы по документам и ставка наценки '+escapeHtml(rate===null||rate===undefined?'не указана':rate+'%')+' проверены</span></label>'+
         '<label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0"><input type="checkbox" role="switch" data-confirm-cash><span>История поступлений и выплат объекта сверена</span></label>'+
+        (settings.published?'<div class="field" style="margin:12px 0"><label for="client-link-term">Срок ссылки</label><select id="client-link-term" data-link-term>'+
+          '<option value="completion">До завершения объекта</option><option value="7">7 дней</option><option value="30">30 дней</option><option value="90">90 дней</option><option value="date">До даты</option></select></div>'+
+          '<div class="field" style="margin:12px 0" data-link-date-field hidden><label for="client-link-date">Последний день доступа (МСК)</label><input id="client-link-date" data-link-date type="date" required></div>'+
+          '<p class="note">Доступ по любой ссылке закрывается при завершении объекта.</p>':'')+
         '<div class="btn-row"><button type="button" class="btn btn-secondary" data-publish>'+ (settings.published?'Обновить опубликованные данные':'Подготовить доступ')+'</button>'+
-        (settings.published?'<button type="button" class="btn btn-secondary" data-preview>Посмотреть как заказчик</button><button type="button" class="btn btn-secondary" data-issue>Создать ссылку на 30 дней</button><button type="button" class="btn btn-secondary" data-unpublish>Закрыть доступ к объекту</button>':'')+'</div>'+
+        (settings.published?'<button type="button" class="btn btn-secondary" data-preview>Посмотреть как заказчик</button><button type="button" class="btn btn-secondary" data-issue>Создать ссылку</button><button type="button" class="btn btn-secondary" data-unpublish>Закрыть доступ к объекту</button>':'')+'</div>'+
         '<div data-grants></div><div data-link-result></div><p class="note" data-access-status role="status"></p>';
       panel.querySelector('[data-confirm-cash]').checked=!!settings.cash_history_complete;
+      const term=panel.querySelector('[data-link-term]'),date=panel.querySelector('[data-link-date]');
+      if(term){
+        const dateField=panel.querySelector('[data-link-date-field]');
+        term.value=linkTerm;date.value=linkDate;date.min=financeToday();
+        dateField.hidden=linkTerm!=='date';
+        term.onchange=()=>{linkTerm=term.value;dateField.hidden=linkTerm!=='date';};
+        date.oninput=()=>{linkDate=date.value;};
+      }
       const grants=panel.querySelector('[data-grants]');
       (settings.grants||[]).forEach(grant=>{
-        if(grant.revoked_at||Date.parse(grant.expires_at)<=Date.now())return;
+        const untilCompletion=grant.expires_at===null;
+        if(grant.revoked_at||(!untilCompletion&&!(Date.parse(grant.expires_at)>Date.now())))return;
         const row=document.createElement('div');row.className='list-item';
-        const label=document.createElement('span');label.textContent=(grant.id===previewLink?.id?'Предпросмотр до ':'Ссылка до ')+new Date(grant.expires_at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'short'});row.append(label);
+        const label=document.createElement('span');label.textContent=untilCompletion?'Ссылка действует до завершения объекта':
+          (grant.id===previewLink?.id?'Предпросмотр до ':'Ссылка до ')+expiryLabel(grant.expires_at);row.append(label);
         const button=document.createElement('button');button.type='button';button.className='btn btn-secondary';button.textContent='Отозвать';button.onclick=()=>perform(async()=>{
           await portalRpc('revoke_construction_client_grant',{p_grant_id:grant.id});
           if(!active())return;
@@ -219,12 +241,23 @@
           draw();notice('Данные объекта подготовлены для заказчика');
         });
       };
-      panel.querySelector('[data-issue]')?.addEventListener('click',()=>perform(async()=>{
-        const link=await issueLink();
-        if(!active())return;
-        customerLink=link;showLinks();notice('Ссылка создана. Её можно отозвать здесь.');
-        await refreshAfterIssue('Ссылка создана. Её можно отозвать здесь.');
-      }));
+      panel.querySelector('[data-issue]')?.addEventListener('click',()=>{
+        if(busy||!active()||!settings.portal_enabled)return;
+        let expiresAt;
+        if(term.value==='date'){
+          const end=Date.parse(date.value+'T23:59:59.999+03:00');
+          if(!date.checkValidity()||!(end>Date.now())){notice('Укажите сегодняшний или более поздний день.');date.focus();return;}
+          expiresAt=new Date(end).toISOString();
+        }else if(term.value!=='completion')expiresAt=new Date(Date.now()+Number(term.value)*86400000).toISOString();
+        perform(async()=>{
+          const link=await issueLink(expiresAt);
+          if(!active())return;
+          const message=link.expiresAt===null?'Ссылка создана и действует до завершения объекта.':
+            'Ссылка создана. Доступ до '+expiryLabel(link.expiresAt)+' (МСК).';
+          customerLink=link;showLinks();notice(message);
+          await refreshAfterIssue(message);
+        });
+      });
       panel.querySelector('[data-preview]')?.addEventListener('click',()=>{
         if(busy||!active()||!settings.portal_enabled)return;
         const tab=window.open('about:blank','_blank');

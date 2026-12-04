@@ -10,6 +10,12 @@
  const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  class Denied extends Error{constructor(status=403){super('Access denied');this.status=status;}}
  function iso(value){const n=Date.parse(value);if(!Number.isFinite(n))throw new Denied(503);return new Date(n).toISOString();}
+ function expiryTime(value){
+  if(value===null)return null;
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/.test(value))return NaN;
+  return Date.parse(value);
+ }
+ function grantIsCurrent(value){const expiry=expiryTime(value);return expiry===null||expiry>Date.now();}
  function day(value){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(value));}
  function incoming(row){return ['advance','final_payment','income','materials_budget','construction_budget'].includes(row.type);}
  function linked(row){return row.invoice_id||(String(row.description||'').match(/\[invoice-payment:([^\]]+)\]/)||[])[1]||null;}
@@ -34,7 +40,9 @@
  function toSnapshot(source,finance,validate,now=Date.now()){
   if(!source||source.source_version!==2||source.complete!==true||!source.project||!UUID.test(source.project.id)||!UUID.test(source.scope_ref))throw new Denied(503);
   const pid=source.project.id,scope=source.scope_ref,generated=iso(source.generated_at),asOf=day(generated);
-  if(Math.abs(Date.parse(generated)-now)>120000||Date.parse(source.access_expires_at)<=now)throw new Denied();
+  const expiry=expiryTime(source.access_expires_at);
+  if(Number.isNaN(expiry))throw new Denied(503);
+  if(Math.abs(Date.parse(generated)-now)>120000||(expiry!==null&&expiry<=now))throw new Denied();
   const names=['ledger','invoices','costFacts','costCredits','allocations','directPayments','stages','work_items','documents'];
   for(const n of names)scopeRows(source[n],pid);
   const options={projectId:pid,asOf,contract:source.contract,ledger:source.ledger,invoices:source.invoices,costFacts:source.costFacts,costCredits:source.costCredits,allocations:source.allocations,directPayments:source.directPayments,costFactsComplete:source.costFactsComplete===true};
@@ -60,7 +68,7 @@
   const refunds=ledger.filter(r=>r.type==='client_refund'||r.purpose==='client_refund').map(r=>({id:r.id,scope_ref:scope,title:'Возврат средств',date:r.entry_date,amount_kopeks:finance.toMinor(r.amount)}));
   const stages=source.stages.map(r=>({id:r.id,scope_ref:scope,name:r.name,status:r.done?'completed':'planned',due_date:r.due_date,completed_at:r.done&&r.done_at?iso(r.done_at):null}));
   const work=source.work_items.map(r=>({id:r.id,scope_ref:scope,stage_id:r.stage_id,name:r.name,zone:r.zone||'',quantity:r.quantity,unit:r.unit,unit_price_kopeks:finance.toMinor(r.unit_price),amount_kopeks:quantityAmount(r.quantity,finance.toMinor(r.unit_price)),status:r.status,planned_date:r.planned_date,completed_at:r.completed_at?iso(r.completed_at):null,inspected_at:r.inspected_at?iso(r.inspected_at):null,accepted_at:r.accepted_at?iso(r.accepted_at):null}));
-  const s={schema_version:2,scope:'construction_client_readonly',complete:true,generated_at:generated,access_expires_at:iso(source.access_expires_at),project:{reference:scope,name:source.project.name,address:source.project.address||'',status:source.project.status},pricing:{terms_confirmed:!!terms,fee_basis:'actual_cost_markup',fee_rate_bps:finance.toMinor(source.project.company_markup_percent),fee_mode:'on_top',cost_facts_complete:costs,confirmed_cost_base_kopeks:costs?m.confirmed_project_costs:null,fee_total_kopeks:terms&&costs?m.company_fee_total:null,chargeable_cost_total_kopeks:terms&&costs?m.chargeable_cost_total:null},cash:{classification_ok:!!classOk,received_kopeks:m.received_by_company,direct_paid_kopeks:m.direct_client_paid,company_spent_kopeks:classOk?m.confirmed_client_cash_costs:null,fee_allocated_kopeks:m.company_fee_allocated,refunded_kopeks:m.client_refunds,held_kopeks:classOk?m.client_resources_with_advances:null,accountable_outstanding_kopeks:classOk?0:null},stages,work_items:work,invoices,other_costs:other,receipts,refunds,row_counts:{stages:stages.length,work_items:work.length,invoices:invoices.length,documents:invoices.reduce((n,r)=>n+r.documents.length,0),other_costs:other.length,receipts:receipts.length,refunds:refunds.length}};
+  const s={schema_version:2,scope:'construction_client_readonly',complete:true,generated_at:generated,access_expires_at:expiry===null?null:new Date(expiry).toISOString(),project:{reference:scope,name:source.project.name,address:source.project.address||'',status:source.project.status},pricing:{terms_confirmed:!!terms,fee_basis:'actual_cost_markup',fee_rate_bps:finance.toMinor(source.project.company_markup_percent),fee_mode:'on_top',cost_facts_complete:costs,confirmed_cost_base_kopeks:costs?m.confirmed_project_costs:null,fee_total_kopeks:terms&&costs?m.company_fee_total:null,chargeable_cost_total_kopeks:terms&&costs?m.chargeable_cost_total:null},cash:{classification_ok:!!classOk,received_kopeks:m.received_by_company,direct_paid_kopeks:m.direct_client_paid,company_spent_kopeks:classOk?m.confirmed_client_cash_costs:null,fee_allocated_kopeks:m.company_fee_allocated,refunded_kopeks:m.client_refunds,held_kopeks:classOk?m.client_resources_with_advances:null,accountable_outstanding_kopeks:classOk?0:null},stages,work_items:work,invoices,other_costs:other,receipts,refunds,row_counts:{stages:stages.length,work_items:work.length,invoices:invoices.length,documents:invoices.reduce((n,r)=>n+r.documents.length,0),other_costs:other.length,receipts:receipts.length,refunds:refunds.length}};
   try{
    if(Object.hasOwn(source,'accounting'))s.accounting=projectAccounting(source.accounting,finance);
    validate(s,now);
@@ -96,12 +104,12 @@
      const raw=await rpc('construction_client_sources',params),safe=toSnapshot(raw,finance,validate);return reply(200,safe);
     }
     const doc=await rpc('construction_client_document',{...params,p_document_id:body.document_id});
-    if(!doc||!UUID.test(doc.id)||doc.id!==body.document_id||!TYPES.has(doc.media_type)||!Number.isSafeInteger(doc.size_bytes)||doc.size_bytes<1||doc.size_bytes>MAX_FILE||typeof doc.bucket_id!=='string'||!/^[-a-z0-9]+$/.test(doc.bucket_id)||typeof doc.object_path!=='string'||doc.object_path.split('/').some(p=>!p||p==='.'||p==='..')||typeof doc.object_version!=='string'||!doc.object_version||typeof doc.name!=='string'||/[\\/\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(doc.name)||!Number.isFinite(Date.parse(doc.access_expires_at))||Date.parse(doc.access_expires_at)<=Date.now())throw new Denied(503);
+    if(!doc||!UUID.test(doc.id)||doc.id!==body.document_id||!TYPES.has(doc.media_type)||!Number.isSafeInteger(doc.size_bytes)||doc.size_bytes<1||doc.size_bytes>MAX_FILE||typeof doc.bucket_id!=='string'||!/^[-a-z0-9]+$/.test(doc.bucket_id)||typeof doc.object_path!=='string'||doc.object_path.split('/').some(p=>!p||p==='.'||p==='..')||typeof doc.object_version!=='string'||!doc.object_version||typeof doc.name!=='string'||/[\\/\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(doc.name)||!grantIsCurrent(doc.access_expires_at))throw new Denied(503);
     const path='storage/v1/object/authenticated/'+encodeURIComponent(doc.bucket_id)+'/'+doc.object_path.split('/').map(encodeURIComponent).join('/');
     const stored=await fetcher(new URL(path,base),{method:'GET',headers:{apikey:serviceKey,Authorization:'Bearer '+serviceKey},redirect:'error',signal:AbortSignal.timeout(15000)});
     if(!stored.ok||(stored.headers.get('content-type')||'').split(';')[0].trim().toLowerCase()!==doc.media_type)throw new Denied(503);
     const bytes=await bounded(stored,doc.size_bytes);if(bytes.length!==doc.size_bytes||!signature(bytes,doc.media_type))throw new Denied(503);
-    const current=await rpc('construction_client_document',{...params,p_document_id:body.document_id});if(!current||current.id!==doc.id||current.bucket_id!==doc.bucket_id||current.object_path!==doc.object_path||current.object_version!==doc.object_version||current.size_bytes!==doc.size_bytes||current.media_type!==doc.media_type||!Number.isFinite(Date.parse(current.access_expires_at))||Date.parse(current.access_expires_at)<=Date.now())throw new Denied();
+    const current=await rpc('construction_client_document',{...params,p_document_id:body.document_id});if(!current||current.id!==doc.id||current.bucket_id!==doc.bucket_id||current.object_path!==doc.object_path||current.object_version!==doc.object_version||current.size_bytes!==doc.size_bytes||current.media_type!==doc.media_type||!grantIsCurrent(current.access_expires_at))throw new Denied();
     return new Response(bytes,{status:200,headers:{...headers,'Content-Type':doc.media_type,'Content-Length':String(bytes.length),'Content-Disposition':"attachment; filename=\"document\"; filename*=UTF-8''"+encodeURIComponent(doc.name)}});
    }catch(error){const status=error instanceof Denied?error.status:503;return reply(status,{error:status===429?'rate_limited':status>=500?'unavailable':'access_denied'});}
   };
