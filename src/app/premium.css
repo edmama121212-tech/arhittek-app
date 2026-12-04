@@ -330,3 +330,62 @@ html{background:var(--bg)!important}body{max-width:none!important;margin:0!impor
 #historyToggle,summary{min-height:24px}
 #view-projects select,#cards-search{min-height:32px}
 /* The existing ::before expands the 24 px indicator into a 46 px pointer target. */
+
+#owner-customer-preview {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--bg-soft);
+  color: var(--text);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  z-index: 3000;
+}
+#owner-customer-preview[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+#owner-customer-preview .owner-preview-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: calc(8px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 8px calc(12px + env(safe-area-inset-left));
+  border-bottom: 1px solid var(--line);
+}
+#owner-customer-preview .owner-preview-bar h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.25;
+}
+#owner-customer-preview [data-preview-back] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  width: auto;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 14px;
+}
+#owner-customer-preview .owner-preview-content {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+#owner-customer-preview .owner-preview-content > p {
+  padding: 24px 16px;
+  text-align: center;
+}
+#owner-customer-preview iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}

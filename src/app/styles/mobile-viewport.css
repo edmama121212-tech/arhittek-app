@@ -1,0 +1,12 @@
+@media (pointer: coarse), (any-pointer: coarse) {
+  :where(*) {
+    touch-action: manipulation;
+    touch-action: pan-x pan-y;
+  }
+
+  /* Safari magnifies focused form fields whose text is smaller than 16px. */
+  input:where(:not([type="button"],[type="submit"],[type="reset"],[type="checkbox"],[type="radio"],[type="range"])),
+  select, textarea {
+    font-size: max(16px, 1rem) !important;
+  }
+}

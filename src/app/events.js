@@ -7,19 +7,6 @@ document.addEventListener('keydown', event=>{
   control.click();
 });
 
-// Safari can zoom past the viewport limit. The embedded card has its own document.
-if(window.matchMedia?.('(pointer: coarse)').matches){
-  const preventZoom = event => event.preventDefault();
-  const options = {capture:true,passive:false};
-  const protectViewport = doc => {
-    doc?.addEventListener('gesturestart',preventZoom,options);
-    doc?.addEventListener('gesturechange',preventZoom,options);
-  };
-  protectViewport(document);
-  const cardFrame = document.getElementById('cardViewerFrame');
-  cardFrame?.addEventListener('load',()=>protectViewport(cardFrame.contentDocument));
-}
-
 // ============================================================
 // EVENT BINDINGS
 // ============================================================

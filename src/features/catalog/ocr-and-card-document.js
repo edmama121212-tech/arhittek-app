@@ -637,12 +637,13 @@ function buildCardHTML(card){
   const tags = CatalogFloors.tags(card).filter(Boolean).map(t=>`<div class="tag">${escapeHtml(t)}</div>`).join('');
   return `<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
+<link rel="stylesheet" href="mobile-viewport.css">
+<script src="mobile-viewport.js"><\/script>
 <link rel="stylesheet" href="catalog-floors.css">
 <title>Проект${number ? ' №'+escapeHtml(number) : ''} — ARHITTEK</title>
 <style>
 :root{--blue:#3D8FE0;--blue-dark:#2A72C0;--blue-light:#E8F3FC;--black:#0A0A0A;--border:#D0D0D0;--border-soft:#DCDCDC;--text-primary:#1A1A1A;--text-sub:#888;--text-label:#BBB;}
 *{margin:0;padding:0;box-sizing:border-box;}
-@media (pointer:coarse){:where(*){touch-action:manipulation;touch-action:pan-x pan-y;}}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#C8C8C8;min-height:100vh;display:flex;justify-content:center;align-items:flex-start;padding:24px 16px;}
 .card{background:#F2F2F2;border-radius:20px;width:390px;max-width:100%;box-shadow:0 12px 60px rgba(0,0,0,.18);overflow:hidden;}
 .card-header{background:var(--black);padding:13px 16px 11px;display:flex;align-items:center;justify-content:space-between;}

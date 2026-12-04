@@ -188,7 +188,7 @@ async function browsers() {
    }
    if(url.pathname.endsWith('/client-portal.html'))return route.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(root,'client-portal.html'),'utf8').replace(/name="arhittek-client-portal-enabled" content="(?:false|true)"/,'name="arhittek-client-portal-enabled" content="'+enabled+'"')});
    const name=path.basename(url.pathname);
-   if(/^(client-[a-z-]+\.(js|css|json)|icon-\d+\.png)$/.test(name)&&fs.existsSync(path.join(root,name))){
+   if(/^((?:client-[a-z-]+|mobile-viewport)\.(js|css|json)|icon-\d+\.png)$/.test(name)&&fs.existsSync(path.join(root,name))){
     const type={'.js':'text/javascript','.css':'text/css','.json':'application/manifest+json','.png':'image/png'}[path.extname(name)];
     return route.fulfill({path:path.join(root,name),contentType:type});
    }
@@ -288,7 +288,33 @@ async function browsers() {
   await check('A failed recheck removes previously visible project details',async()=>{
    let count=0;await open({snapshotHandler:route=>++count===1?route.fulfill({contentType:'application/json',body:JSON.stringify(fixture())}):route.fulfill({status:503,body:''})});await page.locator('#refresh-portal').click();await page.waitForFunction(()=>document.getElementById('state-title').textContent==='Данные недоступны');assert.equal(await page.locator('#project-name').textContent(),'');assert.equal(await page.locator('#money-content').textContent(),'');
   });
-  await check('The portal fits narrow mobile and desktop viewports without horizontal overflow',async()=>{await open();for(const width of [360,390,768,1280]){await page.setViewportSize({width,height:844});const sizes=await page.evaluate(()=>({inner:innerWidth,scroll:document.documentElement.scrollWidth}));assert(sizes.scroll<=sizes.inner,JSON.stringify(sizes));if(process.env.PORTAL_QA_DIR&&[390,1280].includes(width))await page.screenshot({path:path.join(process.env.PORTAL_QA_DIR,'client-portal-'+width+'.png'),fullPage:true});}await page.setViewportSize({width:390,height:844});});
+  await check('The portal fits narrow mobile and desktop viewports without horizontal overflow',async()=>{await open();for(const width of [320,360,390,768,1280]){await page.setViewportSize({width,height:844});const sizes=await page.evaluate(()=>({inner:innerWidth,scroll:document.documentElement.scrollWidth}));assert(sizes.scroll<=sizes.inner,JSON.stringify(sizes));if(process.env.PORTAL_QA_DIR&&[390,1280].includes(width))await page.screenshot({path:path.join(process.env.PORTAL_QA_DIR,'client-portal-'+width+'.png'),fullPage:true});}await page.setViewportSize({width:390,height:844});});
+  await check('The mobile portal suppresses zoom gestures and allows single-finger movement',async()=>{
+   await open();
+   const zoom=await page.evaluate(()=>{
+    const target=document.querySelector('#portal-content');
+    const touch=(identifier,clientX)=>new Touch({identifier,target,clientX,clientY:100});
+    const canceled=(type,touches)=>{
+     const options={bubbles:true,cancelable:true};
+     const event=touches?new TouchEvent(type,{...options,touches}):new Event(type,options);
+     target.dispatchEvent(event);
+     return event.defaultPrevented;
+    };
+    return {
+     viewport:document.querySelector('meta[name="viewport"]').content,
+     pan:getComputedStyle(target).touchAction,
+     gesture:canceled('gesturestart'),
+     pinch:canceled('touchmove',[touch(1,100),touch(2,200)]),
+     scroll:canceled('touchmove',[touch(1,100)])
+    };
+   });
+   assert.match(zoom.viewport,/maximum-scale=1/);
+   assert.match(zoom.viewport,/user-scalable=no/);
+   assert.equal(zoom.pan,'pan-x pan-y');
+   assert.equal(zoom.gesture,true);
+   assert.equal(zoom.pinch,true);
+   assert.equal(zoom.scroll,false);
+  });
   await check('The portal has no external script or style dependency and restrictive CSP',async()=>{const csp=await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');assert(csp.includes("connect-src 'self'"));assert(csp.includes("object-src 'none'"));assert.equal(await page.locator('script[src^="http"],link[href^="http"]').count(),0);assert.equal(await page.locator('meta[name="referrer"]').getAttribute('content'),'no-referrer');});
   await check('The public installer contains no credential and offers account sign-in',async()=>{
    await open({query:'?install=1',access:null,wait:false});

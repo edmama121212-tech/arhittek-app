@@ -19,15 +19,19 @@ function fixture({owner=true}={}){
   const w=dom.window,calls=[],copied=[];
   const settings={published:true,portal_enabled:true,completed:false,account:null,grants:[]};
   const messages=[question];
-  let failReply=false,savedPassword=null,holdReveal=null;
+  let failReply=false,savedPassword=null,holdReveal=null,holdPreview=null,failPreview=false,previewCount=0;
+  let scrollTop=0;
   Object.assign(w,{
     TextEncoder,session:{isAdmin:true,token:'admin'},currentObjectId:project.id,state:{invoices:[invoice]},
     isOwner:()=>owner,
     canAccessConstructionProject:id=>id===project.id,financeToday:()=> '2026-12-04',
     findStatus:()=>({name:'В процессе'}),escapeHtml:String,
     renderObjectSummary:()=>w.document.querySelector('#objSummary').replaceChildren(),
-    renderObjTabContent:()=>{}
+    renderObjTabContent:()=>{},
+    open:()=>{throw new Error('Preview must run inside the current page');},
+    scrollTo:({top})=>{scrollTop=top;}
   });
+  Object.defineProperty(w,'scrollY',{get:()=>scrollTop});
   w.Date.now=()=>fixedNow;
   Object.defineProperty(w.navigator,'clipboard',{value:{writeText:async text=>{copied.push(text);}}});
   w.sb={rpc:async(name,args)=>{
@@ -48,6 +52,13 @@ function fixture({owner=true}={}){
       savedPassword=null;
       return {data:true};
     }
+    if(name==='issue_construction_client_grant'){
+      const id=++previewCount,hold=holdPreview;holdPreview=null;
+      if(hold)await hold;
+      if(failPreview){failPreview=false;return {error:{message:'Связь прервалась'}};}
+      return {data:{grant_id:'preview-'+id,access:id.toString(16).padStart(64,'0'),expires_at:args.p_expires_at}};
+    }
+    if(name==='revoke_construction_client_grant')return {data:[]};
     if(name==='get_construction_client_messages')return {data:[...messages]};
     if(name==='post_construction_client_reply'){
       if(failReply)return {error:{message:'Связь прервалась'}};
@@ -63,6 +74,8 @@ function fixture({owner=true}={}){
     w,calls,copied,settings,failReply:()=>{failReply=true;},
     resetRecovery:()=>{savedPassword=null;},
     holdReveal:()=>{let release;holdReveal=new Promise(resolve=>{release=resolve;});return release;},
+    holdPreview:()=>{let release;holdPreview=new Promise(resolve=>{release=resolve;});return release;},
+    failPreview:()=>{failPreview=true;},
     get:selector=>w.document.querySelector(selector),
     mount:async()=>{w.renderObjectSummary(project);await nextPaint();},
     submit:async(form)=>{form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await nextPaint();},
@@ -191,9 +204,86 @@ function fixture({owner=true}={}){
     await staff.mount();
     assert.equal(staff.get('[data-client-account]'),null);
     assert.equal(staff.get('[data-account-password-eye]'),null);
+    assert.equal(staff.get('[data-preview]'),null);
     assert.ok(staff.get('[data-client-messages]'));
     assert.doesNotMatch(staff.w.document.body.textContent,/private\.customer/);
     assert.ok(staff.calls.every(call=>call.name==='get_construction_client_settings'));
     console.log('PASS: An administrative flag alone does not show account credentials');
   }finally{staff.close();}
+
+  const owner=fixture(),ownerGet=owner.get;
+  try{
+    const issueCalls=()=>owner.calls.filter(call=>call.name==='issue_construction_client_grant');
+    const revoked=()=>owner.calls.filter(call=>call.name==='revoke_construction_client_grant').map(call=>call.args.p_grant_id);
+    const dialog=()=>ownerGet('#owner-customer-preview');
+    const frame=()=>dialog()?.querySelector('iframe');
+    const back=()=>dialog()?.querySelector('[data-preview-back]');
+    const trigger=()=>ownerGet('[data-preview]');
+    await owner.mount();
+    const originalUrl=owner.w.location.href;
+    owner.w.scrollTo({top:320});
+    const pending=owner.holdPreview();
+    trigger().click();trigger().click();
+    assert.equal(dialog().open,true);
+    assert.equal(frame(),null);
+    assert.equal(issueCalls().length,1);
+    assert.deepEqual(issueCalls()[0].args,{p_project_id:project.id,p_expires_at:new Date(fixedNow+5*60000).toISOString()});
+    assert.equal(owner.w.document.activeElement,back());
+    back().click();
+    assert.equal(dialog(),null);
+    assert.equal(owner.w.document.activeElement,trigger());
+    assert.equal(owner.w.location.href,originalUrl);
+    assert.equal(owner.w.scrollY,320);
+
+    // A stale response after cancellation cannot replace the active frame.
+    trigger().click();await nextPaint();
+    const current=frame();
+    assert.equal(new URL(current.src).pathname,'/arhittek-app/client-portal.html');
+    assert.equal(new URL(current.src).search,'');
+    assert.equal(new URL(current.src).hash,'#access='+String(2).padStart(64,'0'));
+    pending();await nextPaint();
+    assert.equal(frame(),current);
+    assert.deepEqual(revoked(),['preview-1']);
+    assert.equal(owner.w.localStorage.length+owner.w.sessionStorage.length,0);
+    assert.equal(ownerGet('[data-link-result]').childElementCount,0);
+
+    owner.w.scrollTo({top:600});
+    dialog().dispatchEvent(new owner.w.Event('cancel',{cancelable:true}));
+    assert.equal(dialog(),null);
+    assert.equal(owner.w.scrollY,320);
+    assert.equal(owner.w.document.activeElement,trigger());
+    assert.deepEqual(revoked(),['preview-1','preview-2']);
+
+    owner.failPreview();trigger().click();await nextPaint();
+    assert.match(dialog().textContent,/Не удалось открыть предпросмотр/);
+    assert.equal(frame(),null);
+    back().click();assert.equal(dialog(),null);
+    assert.equal(owner.w.document.activeElement,trigger());
+
+    trigger().click();await nextPaint();
+    dialog().dispatchEvent(new owner.w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+    assert.equal(dialog(),null);
+    assert.deepEqual(revoked(),['preview-1','preview-2','preview-4']);
+
+    trigger().click();await nextPaint();
+    owner.w.dispatchEvent(new owner.w.Event('pagehide'));
+    assert.equal(dialog(),null);
+    assert.deepEqual(revoked(),['preview-1','preview-2','preview-4','preview-5']);
+
+    const switched=owner.holdPreview();trigger().click();
+    owner.w.currentObjectId='next-card';
+    owner.w.renderObjectSummary({id:'next-card',status_id:'active'});
+    switched();await nextPaint();
+    assert.equal(dialog(),null);
+    assert.deepEqual(revoked(),['preview-1','preview-2','preview-4','preview-5','preview-6']);
+
+    owner.w.currentObjectId=project.id;await owner.mount();
+    trigger().click();await nextPaint();
+    owner.w.session=null;
+    owner.w.document.documentElement.dataset.access='signed-out';
+    await nextPaint();
+    assert.equal(dialog(),null);
+    assert.deepEqual(revoked(),['preview-1','preview-2','preview-4','preview-5','preview-6','preview-7']);
+    console.log('PASS: Scoped in-app owner preview, immediate return, retry, keyboard, stale requests and session/page exit');
+  }finally{owner.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

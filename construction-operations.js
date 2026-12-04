@@ -140,15 +140,91 @@
   // The owner publishes the existing card; links never create a second object.
   let portalGeneration=0;
   let maskPortalAccount=null;
+  let portalPreview=null;
   const objectView=document.getElementById('view-object');
   const maskPortalSecrets=()=>maskPortalAccount?.();
   document.addEventListener('visibilitychange',()=>{if(document.hidden)maskPortalSecrets();});
-  window.addEventListener('pagehide',maskPortalSecrets);
+  window.addEventListener('pagehide',()=>{maskPortalSecrets();closePortalPreview(false);});
   const portalPrivacyObserver=new MutationObserver(()=>{
     if(!isOwner()||(objectView&&!objectView.classList.contains('active')))maskPortalSecrets();
+    if(portalPreview&&!portalPreview.isCurrent())closePortalPreview(false);
   });
   portalPrivacyObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-access']});
   if(objectView)portalPrivacyObserver.observe(objectView,{attributes:true,attributeFilter:['class']});
+
+  async function revokePreviewGrant(client,grantId){
+    try{await client.rpc('revoke_construction_client_grant',{p_grant_id:grantId});}catch(_){/* The preview grant expires shortly. */}
+  }
+
+  function closePortalPreview(restoreFocus=true){
+    const preview=portalPreview;
+    if(!preview)return;
+    portalPreview=null;
+    preview.dialog.querySelector('iframe')?.remove();
+    if(preview.dialog.open&&typeof preview.dialog.close==='function')preview.dialog.close();
+    preview.dialog.remove();
+    if(preview.grantId)void revokePreviewGrant(preview.client,preview.grantId);
+    if(!restoreFocus||!preview.isCurrent())return;
+    const trigger=document.querySelector('#obj-client-access [data-preview]');
+    trigger?.focus({preventScroll:true});
+    if(window.scrollX!==preview.scrollX||window.scrollY!==preview.scrollY){
+      window.scrollTo({left:preview.scrollX,top:preview.scrollY,behavior:'instant'});
+    }
+  }
+
+  async function openPortalPreview(projectId,token,issueLink){
+    if(portalPreview)return;
+    maskPortalSecrets();
+    const dialog=document.createElement('dialog');
+    dialog.id='owner-customer-preview';
+    dialog.setAttribute('aria-labelledby','owner-customer-preview-title');
+    dialog.setAttribute('aria-modal','true');
+    dialog.innerHTML='<div class="owner-preview-bar"><button type="button" class="btn btn-secondary" data-preview-back autofocus>'+
+      '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+
+      '<path d="M19 12H5m7-7-7 7 7 7"/></svg>Назад</button><h2 id="owner-customer-preview-title">Просмотр как заказчик</h2></div>'+
+      '<div class="owner-preview-content"><p role="status">Открываем кабинет заказчика…</p></div>';
+    const preview={dialog,client:sb,projectId,grantId:null,scrollX:window.scrollX,scrollY:window.scrollY,
+      isCurrent:()=>session?.token===token&&isOwner()&&currentObjectId===projectId&&
+        (!objectView||objectView.classList.contains('active'))&&canAccessConstructionProject(projectId)};
+    portalPreview=preview;
+    const back=dialog.querySelector('[data-preview-back]');
+    const content=dialog.querySelector('.owner-preview-content');
+    const feedback=content.querySelector('p');
+    const close=()=>{if(portalPreview===preview)closePortalPreview();};
+    const escape=event=>{
+      if(event.key!=='Escape'||event.defaultPrevented||event.currentTarget.querySelector?.('dialog[open]'))return;
+      event.preventDefault();close();
+    };
+    back.addEventListener('click',close);
+    dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
+    dialog.addEventListener('close',close);
+    dialog.addEventListener('keydown',escape);
+    document.body.append(dialog);
+    if(typeof dialog.showModal==='function')dialog.showModal();
+    else dialog.setAttribute('open','');
+    back.focus({preventScroll:true});
+    try{
+      const link=await issueLink(new Date(Date.now()+5*60000).toISOString());
+      if(portalPreview!==preview||!preview.isCurrent()){
+        if(portalPreview===preview)closePortalPreview(false);
+        void revokePreviewGrant(preview.client,link.id);
+        return;
+      }
+      preview.grantId=link.id;
+      const frame=document.createElement('iframe');
+      frame.title='Кабинет заказчика';
+      frame.referrerPolicy='no-referrer';
+      frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-downloads');
+      frame.addEventListener('load',()=>frame.contentDocument?.addEventListener('keydown',escape));
+      frame.src=link.url;
+      content.replaceChildren(frame);
+    }catch(_){
+      if(portalPreview===preview){
+        feedback.textContent='Не удалось открыть предпросмотр. Закройте его и попробуйте снова.';
+        content.replaceChildren(feedback);
+      }
+    }
+  }
 
   function accountPasswordField(editable,hasAccount){
     const label=editable&&hasAccount?'Новый пароль заказчика':'Пароль заказчика';
@@ -193,7 +269,7 @@
     document.getElementById('objSummary')?.append(panel);
     const active=()=>generation===portalGeneration&&session?.token===token&&session?.isAdmin&&currentObjectId===project.id&&panel.isConnected;
     const ownerActive=()=>active()&&isOwner()&&!document.hidden&&(!objectView||objectView.classList.contains('active'));
-    let settings=null,busy=false,customerLink=null,previewLink=null;
+    let settings=null,busy=false,customerLink=null;
     let linkTerm=null,linkDate='',messagesPanel=null,editingAccount=false,maskAccount=null;
     maskPortalAccount=()=>maskAccount?.();
     const completed=()=>settings?.completed??(findStatus(project.status_id)?.name==='Завершён');
@@ -211,10 +287,6 @@
         const copy=document.createElement('button');copy.type='button';copy.className='btn btn-secondary';copy.textContent='Копировать ссылку';
         copy.onclick=()=>copyPortalLink(input,'Ссылка скопирована');
         result.append(input,copy);
-      }
-      if(previewLink?.fallback&&Date.parse(previewLink.expiresAt)>Date.now()){
-        const link=document.createElement('a');link.className='btn btn-secondary';link.href=previewLink.url;
-        link.target='_blank';link.rel='noopener noreferrer';link.textContent='Открыть предпросмотр';result.append(link);
       }
     }
     function syncButtons(){
@@ -420,8 +492,9 @@
     function draw(){
       if(!active())return;
       maskAccount?.();maskAccount=null;
+      if(portalPreview?.projectId===project.id&&(!settings.published||!settings.portal_enabled||completed()))closePortalPreview(false);
       if(completed()){
-        customerLink=null;previewLink=null;
+        customerLink=null;
         panel.innerHTML='<h3>Доступ заказчика</h3><p class="note" role="status">Объект завершён. Доступ заказчика закрыт.</p>';
         showMessages();
         return;
@@ -431,7 +504,7 @@
       const showAccount=isOwner()&&settings.published&&Object.hasOwn(settings,'account');
       const editAccount=!account||editingAccount;
       if(linkTerm===null||(linkTerm==='current'&&!customTerm))linkTerm=customTerm?'current':'completion';
-      if(!settings.published){customerLink=null;previewLink=null;}
+      if(!settings.published)customerLink=null;
       panel.innerHTML='<h3>Доступ заказчика</h3><p class="note">Заказчик увидит этот объект в режиме просмотра. В кабинете доступны поступления, расходы по накладным и работам, остаток бюджета, выплаченный и оставшийся гонорар, этапы и опубликованные документы. Данные команды и общий баланс компании скрыты.</p>'+
         (!settings.portal_enabled?'<p class="note">Клиентский доступ ещё не включён. Новые ссылки пока недоступны.</p>':'')+
         '<label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0"><input type="checkbox" role="switch" data-confirm-markup><span>Расходы по документам и ставка наценки '+escapeHtml(rate===null||rate===undefined?'не указана':rate+'%')+' проверены</span></label>'+
@@ -452,7 +525,8 @@
           (accountAvailable(account)?'<div class="field" style="margin-top:10px"><input type="text" readonly hidden data-install-url aria-label="Ссылка для установки приложения заказчика">'+
             '<button type="button" class="btn btn-secondary" data-copy-installer>Скопировать ссылку для установки</button></div>':'')+'</form>':'')+
         '<div class="btn-row"><button type="button" class="btn btn-secondary" data-publish>'+ (settings.published?'Обновить опубликованные данные':'Подготовить доступ')+'</button>'+
-        (settings.published?'<button type="button" class="btn btn-secondary" data-preview>Посмотреть как заказчик</button><button type="button" class="btn btn-secondary" data-issue>Создать ссылку</button><button type="button" class="btn btn-secondary" data-unpublish>Закрыть доступ к объекту</button>':'')+'</div>'+
+        (settings.published?(isOwner()?'<button type="button" class="btn btn-secondary" data-preview>Посмотреть как заказчик</button>':'')+
+          '<button type="button" class="btn btn-secondary" data-issue>Создать ссылку</button><button type="button" class="btn btn-secondary" data-unpublish>Закрыть доступ к объекту</button>':'')+'</div>'+
         '<div data-grants></div><div data-link-result></div><p class="note" data-access-status role="status"></p>';
       panel.querySelector('[data-confirm-cash]').checked=!!settings.cash_history_complete;
       const term=panel.querySelector('[data-link-term]'),date=panel.querySelector('[data-link-date]');
@@ -467,15 +541,14 @@
       const grants=panel.querySelector('[data-grants]');
       (settings.grants||[]).forEach(grant=>{
         const untilCompletion=grant.expires_at===null;
-        if(grant.revoked_at||(!untilCompletion&&!(Date.parse(grant.expires_at)>Date.now())))return;
+        if(grant.id===portalPreview?.grantId||grant.revoked_at||(!untilCompletion&&!(Date.parse(grant.expires_at)>Date.now())))return;
         const row=document.createElement('div');row.className='list-item';
         const label=document.createElement('span');label.textContent=untilCompletion?'Ссылка действует до завершения объекта':
-          (grant.id===previewLink?.id?'Предпросмотр до ':'Ссылка до ')+expiryLabel(grant.expires_at);row.append(label);
+          'Ссылка до '+expiryLabel(grant.expires_at);row.append(label);
         const button=document.createElement('button');button.type='button';button.className='btn btn-secondary';button.textContent='Отозвать';button.onclick=()=>perform(async()=>{
           await portalRpc('revoke_construction_client_grant',{p_grant_id:grant.id});
           if(!active())return;
           if(customerLink?.id===grant.id)customerLink=null;
-          if(previewLink?.id===grant.id)previewLink=null;
           showLinks();await refreshAfterIssue('Ссылка отозвана.');
         });row.append(button);grants.append(row);
       });
@@ -500,19 +573,8 @@
         });
       });
       panel.querySelector('[data-preview]')?.addEventListener('click',()=>{
-        if(busy||!active()||!settings.portal_enabled)return;
-        const tab=window.open('about:blank','_blank');
-        if(tab)tab.opener=null;
-        perform(async()=>{
-          let opened=false;
-          try{
-            const link=await issueLink(new Date(Date.now()+5*60000).toISOString());
-            if(!active())return;
-            if(tab&&!tab.closed){tab.location.replace(link.url);opened=true;}
-            previewLink={...link,fallback:!opened};showLinks();
-            await refreshAfterIssue(opened?'Предпросмотр открыт в новой вкладке.':'Предпросмотр готов на 5 минут.');
-          }finally{if(!opened)tab?.close();}
-        });
+        if(busy||!ownerActive()||!settings.portal_enabled)return;
+        void openPortalPreview(project.id,token,issueLink);
       });
       panel.querySelector('[data-unpublish]')?.addEventListener('click',()=>perform(async()=>{
         settings=await portalRpc('configure_construction_client_project',{p_project_id:project.id,p_published:false,p_confirm_history:false,p_confirm_markup:false,p_expected_revision:settings.revision});draw();notice('Доступ к объекту закрыт');
@@ -524,7 +586,11 @@
     refresh().catch(error=>notice(error.message));
   }
   const renderSummary=window.renderObjectSummary;
-  window.renderObjectSummary=function(project){maskPortalSecrets();maskPortalAccount=null;const result=renderSummary.apply(this,arguments);mountPortal(project);return result;};
+  window.renderObjectSummary=function(project){
+    maskPortalSecrets();maskPortalAccount=null;
+    if(portalPreview&&(portalPreview.projectId!==project?.id||!portalPreview.isCurrent()))closePortalPreview(false);
+    const result=renderSummary.apply(this,arguments);mountPortal(project);return result;
+  };
 
   // Canonical private paths stay in records; short-lived URLs only reach images.
   const signed=new Map(), signing=new Map();

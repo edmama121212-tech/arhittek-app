@@ -103,6 +103,12 @@
     "app-refresh.js": [
       "src/app/app-refresh.js"
     ],
+    "mobile-viewport.js": [
+      "src/app/mobile-viewport.js"
+    ],
+    "mobile-viewport.css": [
+      "src/app/styles/mobile-viewport.css"
+    ],
     "data-access.js": [
       "src/app/data-access.js",
       "src/features/documents/pdf-delivery.js"
