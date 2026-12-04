@@ -15,6 +15,22 @@
  function linked(row){return row.invoice_id||(String(row.description||'').match(/\[invoice-payment:([^\]]+)\]/)||[])[1]||null;}
  function isImported(row){return row.type==='project_expense'&&(row.description==='Ранее внесённые расходы'||String(row.description||'').startsWith('[cash:historical-expense]'));}
  function scopeRows(rows,pid){if(!Array.isArray(rows)||rows.length>10000)throw new Denied(503);const ids=new Set();for(const r of rows){if(!r||r.project_id!==pid||!UUID.test(r.id)||ids.has(r.id))throw new Denied(503);ids.add(r.id);}return rows;}
+ function projectAccounting(accounting,finance){
+  if(!accounting||typeof accounting!=='object'||Array.isArray(accounting))throw new Denied(503);
+  const amounts={};
+  for(const key of ['received','spent','remaining','fee_from_budget','fee_paid','fee_agreed']){
+   const value=accounting[key];
+   if(value===null){amounts[key+'_kopeks']=null;continue;}
+   if(typeof value!=='number'&&typeof value!=='string')throw new Denied(503);
+   const decimal=String(value).trim();
+   const negative=key==='remaining'&&decimal.startsWith('-');
+   const minor=finance.toMinor(negative?decimal.slice(1):decimal);
+   if(!Number.isSafeInteger(minor)||minor<0)throw new Denied(503);
+   amounts[key+'_kopeks']=negative?-minor:minor;
+  }
+  const {fee_agreed_kopeks:agreed,fee_paid_kopeks:paid}=amounts;
+  return {...amounts,fee_remaining_kopeks:agreed===null||paid===null?null:Math.max(0,agreed-paid)};
+ }
  function toSnapshot(source,finance,validate,now=Date.now()){
   if(!source||source.source_version!==2||source.complete!==true||!source.project||!UUID.test(source.project.id)||!UUID.test(source.scope_ref))throw new Denied(503);
   const pid=source.project.id,scope=source.scope_ref,generated=iso(source.generated_at),asOf=day(generated);
@@ -45,7 +61,10 @@
   const stages=source.stages.map(r=>({id:r.id,scope_ref:scope,name:r.name,status:r.done?'completed':'planned',due_date:r.due_date,completed_at:r.done&&r.done_at?iso(r.done_at):null}));
   const work=source.work_items.map(r=>({id:r.id,scope_ref:scope,stage_id:r.stage_id,name:r.name,zone:r.zone||'',quantity:r.quantity,unit:r.unit,unit_price_kopeks:finance.toMinor(r.unit_price),amount_kopeks:quantityAmount(r.quantity,finance.toMinor(r.unit_price)),status:r.status,planned_date:r.planned_date,completed_at:r.completed_at?iso(r.completed_at):null,inspected_at:r.inspected_at?iso(r.inspected_at):null,accepted_at:r.accepted_at?iso(r.accepted_at):null}));
   const s={schema_version:2,scope:'construction_client_readonly',complete:true,generated_at:generated,access_expires_at:iso(source.access_expires_at),project:{reference:scope,name:source.project.name,address:source.project.address||'',status:source.project.status},pricing:{terms_confirmed:!!terms,fee_basis:'actual_cost_markup',fee_rate_bps:finance.toMinor(source.project.company_markup_percent),fee_mode:'on_top',cost_facts_complete:costs,confirmed_cost_base_kopeks:costs?m.confirmed_project_costs:null,fee_total_kopeks:terms&&costs?m.company_fee_total:null,chargeable_cost_total_kopeks:terms&&costs?m.chargeable_cost_total:null},cash:{classification_ok:!!classOk,received_kopeks:m.received_by_company,direct_paid_kopeks:m.direct_client_paid,company_spent_kopeks:classOk?m.confirmed_client_cash_costs:null,fee_allocated_kopeks:m.company_fee_allocated,refunded_kopeks:m.client_refunds,held_kopeks:classOk?m.client_resources_with_advances:null,accountable_outstanding_kopeks:classOk?0:null},stages,work_items:work,invoices,other_costs:other,receipts,refunds,row_counts:{stages:stages.length,work_items:work.length,invoices:invoices.length,documents:invoices.reduce((n,r)=>n+r.documents.length,0),other_costs:other.length,receipts:receipts.length,refunds:refunds.length}};
-  try{validate(s,now);}catch(e){throw new Denied(503);}return s;
+  try{
+   if(Object.hasOwn(source,'accounting'))s.accounting=projectAccounting(source.accounting,finance);
+   validate(s,now);
+  }catch(e){throw new Denied(503);}return s;
  }
  function quantityAmount(q,unit){const [whole,fraction='']=q.split('.'),d=10n**BigInt(fraction.length);return Number((BigInt(whole+fraction)*BigInt(unit)+d/2n)/d);}
  function signature(b,t){const p=v=>v.every((x,i)=>b[i]===x);if(t==='application/pdf')return p([37,80,68,70,45]);if(t==='image/jpeg')return p([255,216,255]);if(t==='image/png')return p([137,80,78,71,13,10,26,10]);return t==='image/webp'&&p([82,73,70,70])&&b[8]===87&&b[9]===69&&b[10]===66&&b[11]===80;}

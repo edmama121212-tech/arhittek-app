@@ -8,6 +8,21 @@ await check('Scoped DTO: 100000 costs + 15000 markup; project advance is not rev
 await check('Saved rates0/10/20 project exactly without replacing by15',()=>{for(const rate of [0,10,20]){const f=fixture();f.project.company_markup_percent=rate;f.contract.company_fee_rate=rate;const s=toSnapshot(f,finance,validateSnapshot);assert.equal(s.pricing.fee_rate_bps,rate*100);assert.equal(s.pricing.fee_total_kopeks,100000*rate);}});
 await check('Invoice itself is not a cash payment',()=>{const f=fixture();f.ledger=f.ledger.filter(r=>r.type==='advance');const s=toSnapshot(f,finance,validateSnapshot);assert.equal(s.cash.held_kopeks,11500000);assert.equal(s.pricing.fee_total_kopeks,1500000);assert.equal(s.invoices[0].company_paid_kopeks,0);});
 await check('Legacy cash unconfirmed remains null',()=>{const f=fixture();f.cashHistoryComplete=false;const s=toSnapshot(f,finance,validateSnapshot);assert.equal(s.cash.classification_ok,false);assert.equal(s.cash.held_kopeks,null);assert.equal(s.cash.received_kopeks,11500000);});
+await check('Client accounting uses scoped journal totals and the agreed fee',()=>{
+ const f=fixture();
+ f.accounting={received:'120000.50',spent:100000,remaining:'20000.50',fee_from_budget:10000,fee_paid:25000,fee_agreed:'40000.01',company_cash:'INTERNAL_BALANCE'};
+ const s=toSnapshot(f,finance,validateSnapshot);
+ assert.deepEqual(s.accounting,{received_kopeks:12000050,spent_kopeks:10000000,remaining_kopeks:2000050,fee_from_budget_kopeks:1000000,fee_paid_kopeks:2500000,fee_agreed_kopeks:4000001,fee_remaining_kopeks:1500001});
+ assert(!JSON.stringify(s).includes('INTERNAL_BALANCE'));
+ f.accounting.fee_agreed=null;
+ assert.equal(toSnapshot(f,finance,validateSnapshot).accounting.fee_remaining_kopeks,null);
+ f.accounting.fee_agreed=20000;
+ assert.equal(toSnapshot(f,finance,validateSnapshot).accounting.fee_remaining_kopeks,0);
+ f.accounting.remaining='-1.10';
+ assert.equal(toSnapshot(f,finance,validateSnapshot).accounting.remaining_kopeks,-110);
+ f.accounting.spent='100.001';
+ assert.throws(()=>toSnapshot(f,finance,validateSnapshot));
+});
 await check('A future source row cannot become current expenses',()=>{const f=fixture();f.invoices[0].invoice_date='2099-01-01';assert.throws(()=>toSnapshot(f,finance,validateSnapshot));});
 await check('Owner source revision invalidation hides markup rather than inventing completeness',()=>{const f=fixture();f.costFactsComplete=false;const s=toSnapshot(f,finance,validateSnapshot);assert.equal(s.pricing.cost_facts_complete,false);assert.equal(s.pricing.fee_total_kopeks,null);});
 await check('Mixed project and duplicate sources fail before DTO',()=>{for(const key of ['ledger','invoices','costFacts','stages']){const f=fixture();if(!f[key].length)f[key].push({id:id(7),project_id:id(8)});else f[key][0].project_id=id(8);assert.throws(()=>toSnapshot(f,finance,validateSnapshot),key);}const f=fixture();f.invoices.push({...f.invoices[0]});assert.throws(()=>toSnapshot(f,finance,validateSnapshot));});

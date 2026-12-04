@@ -61,7 +61,9 @@
     if (money(p.fee_total_kopeks) !== fee || money(p.chargeable_cost_total_kopeks) !== add(p.confirmed_cost_base_kopeks,fee)) invalid();
   }
   function validateSnapshot(s, now = Date.now()) {
-    object(s,['schema_version','scope','complete','generated_at','access_expires_at','project','pricing','cash','stages','work_items','invoices','other_costs','receipts','refunds','row_counts']);
+    const keys = ['schema_version','scope','complete','generated_at','access_expires_at','project','pricing','cash','stages','work_items','invoices','other_costs','receipts','refunds','row_counts'];
+    if (s && Object.hasOwn(s,'accounting')) keys.push('accounting');
+    object(s,keys);
     if (s.schema_version !== 2 || s.scope !== 'construction_client_readonly' || s.complete !== true) invalid();
     const generated = instant(s.generated_at), expires = instant(s.access_expires_at);
     if (generated > now + 120000 || generated < now - 300000 || expires <= now) invalid();
@@ -72,6 +74,13 @@
     const project = id(s.project.reference);
     text(s.project.name,250); text(s.project.address,500,true); text(s.project.status,100);
     validatePricing(s.pricing);
+    if (Object.hasOwn(s,'accounting')) {
+      const accountingKeys = ['received_kopeks','spent_kopeks','remaining_kopeks','fee_from_budget_kopeks','fee_paid_kopeks','fee_agreed_kopeks','fee_remaining_kopeks'];
+      const a = object(s.accounting,accountingKeys);
+      for (const key of accountingKeys) if (a[key] !== null) money(a[key],key === 'remaining_kopeks');
+      const remainingFee = a.fee_agreed_kopeks === null || a.fee_paid_kopeks === null ? null : Math.max(0,a.fee_agreed_kopeks - a.fee_paid_kopeks);
+      if (a.fee_remaining_kopeks !== remainingFee) invalid();
+    }
     object(s.cash,['classification_ok','received_kopeks','direct_paid_kopeks','company_spent_kopeks','fee_allocated_kopeks','refunded_kopeks','held_kopeks','accountable_outstanding_kopeks']);
     if (typeof s.cash.classification_ok !== 'boolean') invalid();
     for (const key of ['received_kopeks','direct_paid_kopeks','fee_allocated_kopeks','refunded_kopeks']) money(s.cash[key]);
@@ -156,8 +165,35 @@
   function row(label,value) { const node = el('div','detail-row'); node.append(el('span','',label),el('strong','',value)); return node; }
   function listPanel(rows,render,empty) { const panel = el('div',rows.length ? 'list-panel' : 'empty'); if (!rows.length) panel.textContent = empty; else rows.forEach(item => panel.append(render(item))); return panel; }
   function metric(label,value,note,featured = false) { const node = el('div','metric' + (featured ? ' featured' : '') + (value !== null && value < 0 ? ' negative' : '')), formatted = value === null ? '—' : rubles(value); node.append(el('div','metric-label',label),el('div','metric-value' + (formatted.length > 12 ? ' compact' : ''),formatted)); if (note) node.append(el('div','metric-note',note)); return node; }
+  const isWorkInvoice = invoice => invoice.kind === 'Работа';
+  function renderAccounting(s, section, metrics) {
+    const a = s.accounting;
+    const unconfirmed = amount => amount === null ? 'Данные уточняются' : '';
+    metrics.classList.add('accounting-metrics');
+    metrics.append(
+      metric('Остаток бюджета',a.remaining_kopeks,unconfirmed(a.remaining_kopeks),true),
+      metric('Поступило в бюджет',a.received_kopeks,unconfirmed(a.received_kopeks)),
+      metric('Потрачено из бюджета',a.spent_kopeks,unconfirmed(a.spent_kopeks))
+    );
+    section.append(metrics);
+    const spending = el('div','budget-panel');
+    const paid = [0,0];
+    for (const invoice of s.invoices) paid[isWorkInvoice(invoice) ? 1 : 0] += invoice.company_paid_kopeks;
+    spending.append(el('h3','panel-title','Оплаты по опубликованным документам'),
+      row('По накладным',rubles(paid[0])),row('За работы',rubles(paid[1])));
+    if (a.fee_from_budget_kopeks) spending.append(row('На гонорар из бюджета',rubles(a.fee_from_budget_kopeks)));
+    if (s.cash.direct_paid_kopeks) spending.append(row('Оплачено вами напрямую',rubles(s.cash.direct_paid_kopeks)));
+    if (s.cash.refunded_kopeks) spending.append(row('Возвращено вам',rubles(s.cash.refunded_kopeks)));
+    const fee = el('div','budget-panel');
+    fee.append(el('h3','panel-title','Гонорар ARHITTEK'),
+      row('Выплачено',a.fee_paid_kopeks === null ? 'Данные уточняются' : rubles(a.fee_paid_kopeks)),
+      row('Осталось выплатить',a.fee_remaining_kopeks !== null ? rubles(a.fee_remaining_kopeks) :
+        a.fee_agreed_kopeks === null ? 'Общая сумма не указана' : 'Данные уточняются'));
+    section.append(spending,fee);
+  }
   function renderMoney(s) {
     const b = s.pricing, feePercent = b.fee_rate_bps / 100, c = s.cash, section = $('money-content'), metrics = el('div','metrics');
+    if (s.accounting) { renderAccounting(s,section,metrics); return; }
     metrics.append(metric('Остаток средств объекта',c.held_kopeks===null?null:Math.max(0,c.held_kopeks),c.classification_ok ? 'По журналу после затрат, гонорара и возвратов' : 'Станет известен после сверки платежей',true),metric('Вы передали компании',c.received_kopeks,'Переводы на ведение этого объекта'),metric('Оплачено на объект',c.company_spent_kopeks,c.classification_ok ? 'Затраты из переданных вами средств' : 'Распределение затрат требует сверки'),metric('Вы оплатили напрямую',c.direct_paid_kopeks,'Эти деньги не поступали компании'));
     section.append(metrics);
     if (c.held_kopeks !== null && c.held_kopeks < 0) section.append(el('p','warning','Перерасход по журналу — '+rubles(-c.held_kopeks)+'. Выплаты и выделенный гонорар превышают полученные средства.'));
@@ -186,23 +222,28 @@
     section.append(listPanel(s.stages,st => { const item = el('div','item stage-item ' + st.status), copy = el('div','stage-copy'); item.append(el('span','stage-mark')); copy.append(el('div','item-title',st.name),el('span','badge ' + st.status,STATUS_LABELS[st.status])); if (st.due_date) copy.append(el('div','item-meta','Плановый срок: ' + dayFormat(st.due_date))); if (st.completed_at) copy.append(el('div','item-meta','Завершён: ' + dayFormat(st.completed_at))); item.append(copy); return item; },'Этапы появятся после публикации плана объекта.'));
   }
   function renderWorks(s) {
-    $('works-content').append(listPanel(s.work_items,w => { const item = el('div','item'), header = el('div','item-heading'); header.append(el('div','item-title',w.name),el('div','item-amount',rubles(w.amount_kopeks))); item.append(header); if (w.zone) item.append(el('div','item-meta',w.zone)); item.append(el('div','item-meta',`${w.quantity} ${w.unit} × ${rubles(w.unit_price_kopeks)}`),el('span','badge ' + w.status,STATUS_LABELS[w.status])); for (const [key,label] of [['planned_date','План'],['completed_at','Выполнено'],['inspected_at','Проверено прорабом'],['accepted_at','Принято заказчиком']]) if (w[key]) item.append(el('div','item-meta',label + ': ' + dayFormat(w[key]))); return item; },'Виды работ появятся после публикации сметы.'));
+    const section = $('works-content');
+    const invoices = s.accounting ? s.invoices.filter(isWorkInvoice) : [];
+    if (invoices.length) section.append(listPanel(invoices,renderInvoice,''));
+    if (!invoices.length || s.work_items.length) section.append(listPanel(s.work_items,w => { const item = el('div','item'), header = el('div','item-heading'); header.append(el('div','item-title',w.name),el('div','item-amount',rubles(w.amount_kopeks))); item.append(header); if (w.zone) item.append(el('div','item-meta',w.zone)); item.append(el('div','item-meta',`${w.quantity} ${w.unit} × ${rubles(w.unit_price_kopeks)}`),el('span','badge ' + w.status,STATUS_LABELS[w.status])); for (const [key,label] of [['planned_date','План'],['completed_at','Выполнено'],['inspected_at','Проверено прорабом'],['accepted_at','Принято заказчиком']]) if (w[key]) item.append(el('div','item-meta',label + ': ' + dayFormat(w[key]))); return item; },'Работы по объекту пока не опубликованы.'));
+  }
+  function renderInvoice(invoice) {
+    const item = el('div','item'), header = el('div','item-heading'), paid = invoice.company_paid_kopeks + invoice.direct_paid_kopeks;
+    header.append(el('div','item-title',invoice.title),el('div','item-amount',rubles(invoice.net_amount_kopeks))); item.append(header,el('div','item-meta',`${invoice.number ? '№ ' + invoice.number + ' · ' : ''}${dayFormat(invoice.date)} · ${invoice.kind}`));
+    const settled = paid >= invoice.net_amount_kopeks;
+    item.append(el('span','badge ' + (settled ? 'completed' : paid ? 'in_progress' : 'planned'),settled ? 'Оплачена' : paid ? 'Оплачена частично' : 'Не оплачена'));
+    if (invoice.credit_kopeks) item.append(el('div','item-meta','Стоимость документа: ' + rubles(invoice.amount_kopeks) + ' · Уменьшение: ' + rubles(invoice.credit_kopeks)));
+    if (invoice.overpaid_kopeks) item.append(el('p','warning','Переплата по документу: ' + rubles(invoice.overpaid_kopeks) + '. Уменьшение стоимости само по себе не возвращает деньги.'));
+    item.append(el('div','item-meta','Оплачено компанией: ' + rubles(invoice.company_paid_kopeks)));
+    if (invoice.direct_paid_kopeks) item.append(el('div','item-meta','Оплачено вами напрямую: ' + rubles(invoice.direct_paid_kopeks)));
+    if (invoice.documents.length) { const buttons = el('div','document-buttons'); for (const file of invoice.documents) { const button = el('button','document-button','↓ ' + file.name); button.type = 'button'; button.dataset.document = file.id; buttons.append(button); } item.append(buttons); }
+    else item.append(el('div','item-meta','Файл накладной пока не опубликован.'));
+    return item;
   }
   function renderDocuments(s) {
     const section = $('documents-content');
-    section.append(listPanel(s.invoices,invoice => {
-      const item = el('div','item'), header = el('div','item-heading'), paid = invoice.company_paid_kopeks + invoice.direct_paid_kopeks;
-      header.append(el('div','item-title',invoice.title),el('div','item-amount',rubles(invoice.net_amount_kopeks))); item.append(header,el('div','item-meta',`${invoice.number ? '№ ' + invoice.number + ' · ' : ''}${dayFormat(invoice.date)} · ${invoice.kind}`));
-      const settled = paid >= invoice.net_amount_kopeks;
-      item.append(el('span','badge ' + (settled ? 'completed' : paid ? 'in_progress' : 'planned'),settled ? 'Оплачена' : paid ? 'Оплачена частично' : 'Не оплачена'));
-      if (invoice.credit_kopeks) item.append(el('div','item-meta','Стоимость документа: ' + rubles(invoice.amount_kopeks) + ' · Уменьшение: ' + rubles(invoice.credit_kopeks)));
-      if (invoice.overpaid_kopeks) item.append(el('p','warning','Переплата по документу: ' + rubles(invoice.overpaid_kopeks) + '. Уменьшение стоимости само по себе не возвращает деньги.'));
-      item.append(el('div','item-meta','Оплачено компанией: ' + rubles(invoice.company_paid_kopeks)));
-      if (invoice.direct_paid_kopeks) item.append(el('div','item-meta','Оплачено вами напрямую: ' + rubles(invoice.direct_paid_kopeks)));
-      if (invoice.documents.length) { const buttons = el('div','document-buttons'); for (const file of invoice.documents) { const button = el('button','document-button','↓ ' + file.name); button.type = 'button'; button.dataset.document = file.id; buttons.append(button); } item.append(buttons); }
-      else item.append(el('div','item-meta','Файл накладной пока не опубликован.'));
-      return item;
-    },'Накладных по объекту пока нет.'));
+    const invoices = s.accounting ? s.invoices.filter(invoice => !isWorkInvoice(invoice)) : s.invoices;
+    section.append(listPanel(invoices,renderInvoice,'Накладных по объекту пока нет.'));
     if (s.other_costs.length) { section.append(el('h3','panel-title','Другие оплаченные затраты')); section.append(listPanel(s.other_costs,cost => { const item = el('div','item'), header = el('div','item-heading'); header.append(el('div','item-title',cost.title),el('div','item-amount',rubles(cost.amount_kopeks))); item.append(header,el('div','item-meta',dayFormat(cost.date))); return item; },'')); }
   }
   function renderReceipts(s) { $('receipts-content').append(listPanel(s.receipts,receipt => { const item = el('div','item'), header = el('div','item-heading'); header.append(el('div','item-title',receipt.title),el('div','item-amount','+ ' + rubles(receipt.amount_kopeks))); item.append(header,el('div','item-meta',dayFormat(receipt.date))); return item; },'Переводов компании пока нет.')); }
@@ -328,7 +369,10 @@
   }
   $('refresh-portal').addEventListener('click',refresh); $('state-retry').addEventListener('click',refresh);
   $('close-portal').addEventListener('click',() => stop('Доступ на устройстве закрыт','Чтобы вернуться к объекту, откройте исходную ссылку ещё раз.'));
-  $('documents-content').addEventListener('click',event => { const button = event.target.closest('button[data-document]'); if (button && $('documents-content').contains(button)) downloadDocument(button.dataset.document,button); });
+  for (const section of ['documents-content','works-content']) $(section).addEventListener('click',event => {
+    const button = event.target.closest('button[data-document]');
+    if (button && $(section).contains(button)) downloadDocument(button.dataset.document,button);
+  });
   doc.addEventListener('visibilitychange',() => {
     if (doc.hidden) { epoch++; request = null; for (const controller of controllers) controller.abort(); controllers.clear(); resetView('Информация скрыта','Обновим кабинет после возвращения на страницу.'); }
     else if (access) refresh();

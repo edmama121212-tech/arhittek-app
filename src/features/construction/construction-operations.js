@@ -153,26 +153,64 @@
     panel.innerHTML='<h3>Доступ заказчика</h3><p class="note" role="status">Загрузка настроек доступа…</p>';
     document.getElementById('objSummary')?.append(panel);
     const active=()=>generation===portalGeneration&&session?.token===token&&session?.isAdmin&&currentObjectId===project.id&&panel.isConnected;
-    let settings=null,busy=false;
+    let settings=null,busy=false,customerLink=null,previewLink=null;
     function notice(message){if(!active())return;let node=panel.querySelector('[data-access-status]');if(!node){node=document.createElement('p');node.className='note';node.dataset.accessStatus='';node.setAttribute('role','status');panel.append(node);}node.textContent=message;}
+    function showLinks(){
+      const result=panel.querySelector('[data-link-result]');
+      result.replaceChildren();
+      if(customerLink){
+        const input=document.createElement('textarea');input.readOnly=true;input.value=customerLink.url;input.setAttribute('aria-label','Ссылка для заказчика');input.style.cssText='width:100%;min-height:75px;margin-top:12px';
+        const copy=document.createElement('button');copy.type='button';copy.className='btn btn-secondary';copy.textContent='Копировать ссылку';
+        copy.onclick=async()=>{try{await navigator.clipboard.writeText(input.value);notice('Ссылка скопирована');}catch(_){input.focus();input.select();notice('Ссылка выделена для копирования');}};
+        result.append(input,copy);
+      }
+      if(previewLink?.fallback&&Date.parse(previewLink.expiresAt)>Date.now()){
+        const link=document.createElement('a');link.className='btn btn-secondary';link.href=previewLink.url;
+        link.target='_blank';link.rel='noopener noreferrer';link.textContent='Открыть предпросмотр';result.append(link);
+      }
+    }
+    function syncButtons(){
+      panel.querySelectorAll('button').forEach(button=>{
+        if(button.closest('[data-link-result]'))return;
+        button.disabled=busy||(button.matches('[data-issue],[data-preview]')&&!settings?.portal_enabled);
+      });
+    }
+    async function issueLink(expiresAt){
+      const args={p_project_id:project.id};
+      if(expiresAt)args.p_expires_at=expiresAt;
+      const grant=await portalRpc('issue_construction_client_grant',args);
+      if(!/^[a-f0-9]{64}$/.test(grant.access)||!grant.grant_id)throw new Error('Сервер не вернул ссылку. Проверьте список доступов.');
+      const url=new URL('client-portal.html',location.href);url.hash='access='+grant.access;
+      return {id:grant.grant_id,url:url.href,expiresAt:grant.expires_at};
+    }
+    async function refreshAfterIssue(message){
+      try{await refresh();}catch(_){message+=' Список ссылок пока не обновился.';}
+      notice(message);
+    }
     function draw(){
       if(!active())return;
       const rate=settings.saved_markup_percent??project.fee_percent;
-      panel.innerHTML='<h3>Доступ заказчика</h3><p class="note">Заказчик увидит только свой объект: этапы, работы, накладные, расходы, наценку компании и сведения об оплатах. Данные команды и резерв компании скрыты.</p>'+
+      if(!settings.published){customerLink=null;previewLink=null;}
+      panel.innerHTML='<h3>Доступ заказчика</h3><p class="note">Заказчик увидит этот объект в режиме просмотра. В кабинете доступны поступления, расходы по накладным и работам, остаток бюджета, выплаченный и оставшийся гонорар, этапы и опубликованные документы. Данные команды и общий баланс компании скрыты.</p>'+
         (!settings.portal_enabled?'<p class="note">Клиентский доступ ещё не включён. Новые ссылки пока недоступны.</p>':'')+
         '<label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0"><input type="checkbox" role="switch" data-confirm-markup><span>Расходы по документам и ставка наценки '+escapeHtml(rate===null||rate===undefined?'не указана':rate+'%')+' проверены</span></label>'+
-        '<label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0"><input type="checkbox" role="switch" data-confirm-cash><span>История всех поступлений и выплат объекта сверена. Можно показывать остаток денег.</span></label>'+
-        '<p class="note">Без сверки заказчик увидит документы и расчётную наценку; денежный остаток будет обозначен как неподтверждённый. Новые финансовые записи требуют повторной проверки публикации.</p>'+
+        '<label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0"><input type="checkbox" role="switch" data-confirm-cash><span>История поступлений и выплат объекта сверена</span></label>'+
         '<div class="btn-row"><button type="button" class="btn btn-secondary" data-publish>'+ (settings.published?'Обновить опубликованные данные':'Подготовить доступ')+'</button>'+
-        (settings.published?'<button type="button" class="btn btn-secondary" data-issue>Создать ссылку на 30 дней</button><button type="button" class="btn btn-secondary" data-unpublish>Закрыть доступ к объекту</button>':'')+'</div>'+
+        (settings.published?'<button type="button" class="btn btn-secondary" data-preview>Посмотреть как заказчик</button><button type="button" class="btn btn-secondary" data-issue>Создать ссылку на 30 дней</button><button type="button" class="btn btn-secondary" data-unpublish>Закрыть доступ к объекту</button>':'')+'</div>'+
         '<div data-grants></div><div data-link-result></div><p class="note" data-access-status role="status"></p>';
       panel.querySelector('[data-confirm-cash]').checked=!!settings.cash_history_complete;
       const grants=panel.querySelector('[data-grants]');
       (settings.grants||[]).forEach(grant=>{
-        if(grant.revoked_at)return;
+        if(grant.revoked_at||Date.parse(grant.expires_at)<=Date.now())return;
         const row=document.createElement('div');row.className='list-item';
-        const label=document.createElement('span');label.textContent='Ссылка до '+new Date(grant.expires_at).toLocaleDateString('ru-RU');row.append(label);
-        const button=document.createElement('button');button.type='button';button.className='btn btn-secondary';button.textContent='Отозвать';button.onclick=()=>perform(async()=>{await portalRpc('revoke_construction_client_grant',{p_grant_id:grant.id});await refresh();notice('Ссылка отозвана');});row.append(button);grants.append(row);
+        const label=document.createElement('span');label.textContent=(grant.id===previewLink?.id?'Предпросмотр до ':'Ссылка до ')+new Date(grant.expires_at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'short'});row.append(label);
+        const button=document.createElement('button');button.type='button';button.className='btn btn-secondary';button.textContent='Отозвать';button.onclick=()=>perform(async()=>{
+          await portalRpc('revoke_construction_client_grant',{p_grant_id:grant.id});
+          if(!active())return;
+          if(customerLink?.id===grant.id)customerLink=null;
+          if(previewLink?.id===grant.id)previewLink=null;
+          showLinks();await refreshAfterIssue('Ссылка отозвана.');
+        });row.append(button);grants.append(row);
       });
       panel.querySelector('[data-publish]').onclick=()=>{
         if(!panel.querySelector('[data-confirm-markup]').checked){notice('Подтвердите проверку расходов и ставки наценки');return;}
@@ -181,21 +219,34 @@
           draw();notice('Данные объекта подготовлены для заказчика');
         });
       };
-      const issue=panel.querySelector('[data-issue]');
-      if(issue){issue.disabled=!settings.portal_enabled;issue.onclick=()=>perform(async()=>{
-        const grant=await portalRpc('issue_construction_client_grant',{p_project_id:project.id,p_expires_at:new Date(Date.now()+30*86400000).toISOString()});
+      panel.querySelector('[data-issue]')?.addEventListener('click',()=>perform(async()=>{
+        const link=await issueLink();
         if(!active())return;
-        await refresh();if(!active())return;
-        const url=new URL('client-portal.html',location.href);url.hash='access='+encodeURIComponent(grant.access);
-        const result=panel.querySelector('[data-link-result]'),input=document.createElement('textarea');input.readOnly=true;input.value=url.href;input.setAttribute('aria-label','Ссылка для заказчика');input.style.cssText='width:100%;min-height:75px;margin-top:12px';result.append(input);
-        const copy=document.createElement('button');copy.type='button';copy.className='btn btn-secondary';copy.textContent='Копировать ссылку';copy.onclick=async()=>{try{await navigator.clipboard.writeText(input.value);notice('Ссылка скопирована');}catch(_){input.select();notice('Выделена ссылка — скопируйте её');}};result.append(copy);notice('Ссылка даёт доступ к этому объекту. Её можно отозвать здесь.');
-      });}
+        customerLink=link;showLinks();notice('Ссылка создана. Её можно отозвать здесь.');
+        await refreshAfterIssue('Ссылка создана. Её можно отозвать здесь.');
+      }));
+      panel.querySelector('[data-preview]')?.addEventListener('click',()=>{
+        if(busy||!active()||!settings.portal_enabled)return;
+        const tab=window.open('about:blank','_blank');
+        if(tab)tab.opener=null;
+        perform(async()=>{
+          let opened=false;
+          try{
+            const link=await issueLink(new Date(Date.now()+5*60000).toISOString());
+            if(!active())return;
+            if(tab&&!tab.closed){tab.location.replace(link.url);opened=true;}
+            previewLink={...link,fallback:!opened};showLinks();
+            await refreshAfterIssue(opened?'Предпросмотр открыт в новой вкладке.':'Предпросмотр готов на 5 минут.');
+          }finally{if(!opened)tab?.close();}
+        });
+      });
       panel.querySelector('[data-unpublish]')?.addEventListener('click',()=>perform(async()=>{
         settings=await portalRpc('configure_construction_client_project',{p_project_id:project.id,p_published:false,p_confirm_history:false,p_confirm_markup:false,p_expected_revision:settings.revision});draw();notice('Доступ к объекту закрыт');
       }));
+      showLinks();syncButtons();
     }
     async function refresh(){const result=await portalRpc('get_construction_client_settings',{p_project_id:project.id});if(active()){settings=result;draw();}}
-    async function perform(operation){if(busy||!active())return;busy=true;panel.querySelectorAll('button').forEach(button=>button.disabled=true);try{await operation();}catch(error){notice(error.message);}finally{busy=false;if(active())panel.querySelectorAll('button').forEach(button=>button.disabled=button.hasAttribute('data-issue')&&!settings?.portal_enabled);}}
+    async function perform(operation){if(busy||!active())return;busy=true;syncButtons();try{await operation();}catch(error){notice(error.message);}finally{busy=false;if(active())syncButtons();}}
     refresh().catch(error=>notice(error.message));
   }
   const renderSummary=window.renderObjectSummary;

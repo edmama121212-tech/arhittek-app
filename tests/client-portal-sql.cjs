@@ -26,8 +26,35 @@ const checks=[];async function check(name,fn){try{await fn();checks.push({name,p
  insert into public.invoices values('${ID(4)}','${ID(1)}','1',current_date,'Материал',100000,false,null,'Смеси для подготовки стен');`);
  await check('Prepared installation creates successfully against current referenced schema',()=>db.exec(fs.readFileSync(path.join(ROOT,'supabase/client-portal-draft.sql'),'utf8')));
  if(checks.some(c=>!c.pass))throw Error(checks[0].error);
- await db.exec("alter table public.projects add column client_name text default '',add column phone text default '';");
+ await db.exec("alter table public.projects add column client_name text default '',add column phone text default '',add column created_at timestamptz default now(),add column completed_at timestamptz,add column advance numeric,add column expenses numeric,add column balance numeric,add column fee_paid numeric;");
  await db.exec(fs.readFileSync(path.join(ROOT,'supabase/client-portal-isolation.sql'),'utf8'));
+ await db.exec(`
+  create schema arhittek_finance;
+  create table arhittek_finance.settings(singleton boolean primary key,active boolean,zero_start_date date,activated_at timestamptz);
+  insert into arhittek_finance.settings values(true,true,current_date,now());
+  create table arhittek_finance.operations(id integer primary key,changes jsonb,reverses integer);
+  insert into arhittek_finance.operations values
+    (1,'{"${ID(1)}":115000}',null),
+    (2,'{"${ID(1)}":-100000}',null),
+    (3,'{"${ID(1)}":-5000}',null),
+    (4,'{"${ID(2)}":900000}',null),
+    (5,'{"${ID(1)}":-8000}',null),
+    (6,'{"${ID(1)}":8000}',5);
+  create function arhittek_finance.object_cash_map(accounts jsonb) returns jsonb language sql stable as $$select accounts$$;
+  create function arhittek_finance.balances() returns jsonb language sql stable as $$select jsonb_build_object('${ID(1)}',10000,'${ID(2)}',900000)$$;
+  create function arhittek_finance.amount(b jsonb,k text) returns numeric language sql immutable as $$select coalesce((b->>k)::numeric,0)$$;
+  create function arhittek_finance.construction_fee_facts()
+  returns table(project uuid,paid_date date,amount numeric,source text) language sql stable as $$
+    values ('${ID(1)}'::uuid,(now() at time zone 'Europe/Moscow')::date,5000::numeric,'budget'),
+      ('${ID(1)}'::uuid,(now() at time zone 'Europe/Moscow')::date,30000::numeric,'direct'),
+      ('${ID(1)}'::uuid,(now() at time zone 'Europe/Moscow')::date+1,9000::numeric,'direct'),
+      ('${ID(2)}'::uuid,(now() at time zone 'Europe/Moscow')::date,400000::numeric,'direct')
+  $$;
+  create table arhittek_finance.construction_fee_agreements(project_id uuid primary key,agreed_amount numeric);
+  insert into arhittek_finance.construction_fee_agreements values('${ID(1)}',50000);
+ `);
+ const accountingMigration=fs.readdirSync(path.join(ROOT,'supabase/migrations')).find(name=>name.endsWith('_construction_client_accounting.sql'));
+ await check('Customer accounting migration installs against the journal and grant schema',()=>db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations',accountingMigration),'utf8')));
  await db.exec(fs.readFileSync(path.join(ROOT,'supabase/client-portal-isolation.sql'),'utf8'));
  await db.exec(`grant all on all tables in schema storage to service_role;set test.employee_session='admin';`);
  let config;
@@ -43,10 +70,18 @@ const checks=[];async function check(name,fn){try{await fn();checks.push({name,p
  await check('Portal cannot issue a grant until global review gate is enabled',()=>assert.rejects(db.query(`select public.issue_construction_client_grant('${ID(1)}',now()+interval '1 day')`),/not activated/));
  await db.exec(`update arhittek_client_private.settings set enabled=true,security_reviewed_at=now(),security_review_reference='isolated-fixture-preflight';`);
  let grant,digest,documentId;
- await check('Grant token appears once; storage contains digest only',async()=>{grant=(await db.query(`select public.issue_construction_client_grant('${ID(1)}',now()+interval '1 day') g`)).rows[0].g;assert.match(grant.access,/^[0-9a-f]{64}$/);digest=(await db.query(`select token_digest from arhittek_client_private.grants where id='${grant.grant_id}'`)).rows[0].token_digest;assert.notEqual(grant.access,digest);});
+ await check('Default grant lasts 30 days by server time and returns its token once',async()=>{grant=(await db.query(`select public.issue_construction_client_grant('${ID(1)}') g`)).rows[0].g;assert.match(grant.access,/^[0-9a-f]{64}$/);const saved=(await db.query(`select token_digest,expires_at-created_at=interval '30 days' as full_term from arhittek_client_private.grants where id='${grant.grant_id}'`)).rows[0];digest=saved.token_digest;assert.notEqual(grant.access,digest);assert.equal(saved.full_term,true);});
  await check('Customer source RPC cannot be called with anon',async()=>{await db.exec("set role anon;");await assert.rejects(db.query(`select public.construction_client_sources('${digest}','https://edmama121212-tech.github.io')`),/permission denied/);await db.exec('reset role;');});
  await check('Private tables cannot be read by anon/authenticated',async()=>{for(const role of ['anon','authenticated']){await db.exec('set role '+role);await assert.rejects(db.query('select * from arhittek_client_private.grants'),/permission denied/);await db.exec('reset role');}});
  await check('Service gateway with scoped token reads only its project',async()=>{await db.exec("set test.employee_session='';set role service_role;");const s=(await db.query(`select public.construction_client_sources('${digest}','https://edmama121212-tech.github.io') s`)).rows[0].s;assert.equal(s.project.id,ID(1));assert.equal(s.ledger.length,1);assert(!JSON.stringify(s).includes('Address B'));await db.exec('reset role;');});
+ await check('Customer totals exclude canceled and foreign movements and split budget fees from direct receipts',async()=>{
+  await db.exec("set role service_role;");
+  const {accounting}=(await db.query(`select public.construction_client_sources('${digest}','https://edmama121212-tech.github.io') s`)).rows[0].s;
+  assert.deepEqual(accounting,{received:115000,spent:105000,remaining:10000,fee_from_budget:5000,fee_paid:35000,fee_agreed:50000});
+  await db.exec('reset role;set role authenticated;');
+  await assert.rejects(db.query(`select arhittek_client_private.project_accounting('${ID(2)}',true)`),/permission denied/);
+  await db.exec('reset role;');
+ });
  await check('Wrong origin/token are rejected by database itself',async()=>{await db.exec('set role service_role');for(const [d,o] of [[digest,'https://evil.example'],['0'.repeat(64),'https://edmama121212-tech.github.io']])await assert.rejects(db.query(`select public.construction_client_sources('${d}','${o}')`),/Access denied/);await db.exec('reset role');});
  await check('A customer cannot fetch another project document',async()=>{await db.exec('set role service_role');await assert.rejects(db.query(`select public.construction_client_document('${digest}','https://edmama121212-tech.github.io','${ID(999)}')`),/Access denied/);await db.exec('reset role');});
  await check('New financial edits invalidate owner completeness automatically',async()=>{await db.exec(`update public.invoices set amount=110000 where id='${ID(4)}';set test.employee_session='admin';`);const cfg=(await db.query(`select public.get_construction_client_settings('${ID(1)}') cfg`)).rows[0].cfg;assert.equal(cfg.cost_facts_complete,false);assert.equal(cfg.cash_history_complete,false);});

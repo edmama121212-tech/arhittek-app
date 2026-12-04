@@ -55,6 +55,41 @@ async function units() {
   } finally { dom.window.close(); }
  });
  await check('A complete read-only snapshot conserves client funds and validates',()=>assert.equal(validateSnapshot(fixture()).cash.held_kopeks,22000000));
+ await check('Customer cash and fee figures render with work documents in their own section',async()=>{
+  const {JSDOM}=require('jsdom');
+  const s=fixture();
+  s.accounting={received_kopeks:41000000,spent_kopeks:17500000,remaining_kopeks:23500000,fee_from_budget_kopeks:2500000,fee_paid_kopeks:3500000,fee_agreed_kopeks:5000000,fee_remaining_kopeks:1500000};
+  s.invoices[0].kind='Работа';
+  assert.throws(()=>validateSnapshot({...s,accounting:{...s.accounting,fee_remaining_kopeks:0}}));
+  assert.throws(()=>validateSnapshot({...s,accounting:{...s.accounting,other_balance_kopeks:100}}));
+  const html=fs.readFileSync(path.join(root,'client-portal.html'),'utf8');
+  const dom=new JSDOM(html,{url:'https://portal.test/client-portal.html#access='+TOKEN,runScripts:'outside-only',pretendToBeVisual:true});
+  try{
+   const w=dom.window;
+   w.fetch=async()=>Response.json(s);
+   w.TextDecoder=TextDecoder;
+   const rendered=new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new Error(w.document.getElementById('state-title').textContent)),2000);
+    const observer=new w.MutationObserver(()=>{
+     if(w.document.getElementById('portal-content').hidden)return;
+     observer.disconnect();clearTimeout(timer);resolve();
+    });
+    observer.observe(w.document.getElementById('portal-content'),{attributes:true,attributeFilter:['hidden']});
+   });
+   w.eval(fs.readFileSync(path.join(root,'client-portal.js'),'utf8'));
+   await rendered;
+   const money=w.document.getElementById('money-content').textContent;
+   assert.match(money,/Остаток бюджета235\s000/);
+   assert.match(money,/Поступило в бюджет410\s000/);
+   assert.match(money,/Потрачено из бюджета175\s000/);
+   assert.match(money,/Выплачено35\s000/);
+   assert.match(money,/Осталось выплатить15\s000/);
+   assert.doesNotMatch(money,/15%/);
+   assert.match(w.document.getElementById('works-content').textContent,/Смеси для подготовки/);
+   assert(w.document.querySelector('#works-content button[data-document="document-1"]'));
+   assert.equal(w.document.querySelector('#documents-content button[data-document]'),null);
+  }finally{dom.window.close();}
+ });
  await check('Actual-cost markup and cash agree with the pure construction finance module v2',()=>{
   const calc=require(path.join(root,'construction-finance.js')),projectId='internal-object-a',confirmed_at='2026-10-19T10:00:00Z';
   const result=calc.evaluate({projectId,asOf:'2026-10-19',contract:{version:2,project_id:projectId,currency:'RUB',company_fee_rate:15,company_fee_basis:'actual_cost_markup',company_fee_mode:'on_top',confirmed_at,confirmed_by:'owner',revision:1},ledger:[{id:'in',project_id:projectId,type:'advance',entry_date:'2026-10-19',amount:'400000.00'},{id:'paid',project_id:projectId,type:'project_expense',entry_date:'2026-10-19',amount:'150000.00',funding_source:'client',invoice_id:'invoice-1'}],invoices:[{id:'invoice-1',project_id:projectId,invoice_date:'2026-10-19',item_type:'Материал',amount:'300000.00',paid_by_client:false}],allocations:[{id:'allocation-1',project_id:projectId,entry_date:'2026-10-19',amount:'30000.00',confirmed_at,confirmed_by:'owner'}],directPayments:[{id:'direct-1',project_id:projectId,invoice_id:'invoice-1',entry_date:'2026-10-19',amount:'50000.00',confirmed_at}],costFactsComplete:true,costFacts:[{id:'cost-fact-1',project_id:projectId,source_type:'invoice',source_id:'invoice-1',amount:'300000.00',entry_date:'2026-10-19',cost_scope:'project',confirmed_at,confirmed_by:'owner'}],costCredits:[]});
