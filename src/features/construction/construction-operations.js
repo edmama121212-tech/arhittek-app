@@ -283,8 +283,8 @@
       const result=panel.querySelector('[data-link-result]');
       result.replaceChildren();
       if(customerLink){
-        const input=document.createElement('textarea');input.readOnly=true;input.value=customerLink.url;input.setAttribute('aria-label','Ссылка для заказчика');input.style.cssText='width:100%;min-height:75px;margin-top:12px';
-        const copy=document.createElement('button');copy.type='button';copy.className='btn btn-secondary';copy.textContent='Копировать ссылку';
+        const input=document.createElement('textarea');input.readOnly=true;input.value=customerLink.url;input.setAttribute('aria-label','Ссылка для заказчика');input.rows=2;
+        const copy=document.createElement('button');copy.type='button';copy.className='client-access-action';copy.textContent='Копировать ссылку';
         copy.onclick=()=>copyPortalLink(input,'Ссылка скопирована');
         result.append(input,copy);
       }
@@ -410,9 +410,9 @@
         '<p class="note" data-message-status role="status"></p>'+
         '<form data-reply-form><div class="field"><label for="client-reply-body">Ответ заказчику</label>'+
         '<p class="note" data-reply-target hidden></p><textarea id="client-reply-body" rows="3" required></textarea></div>'+
-        '<button type="submit" class="btn btn-secondary" data-send-reply>Отправить ответ</button>'+
-        '<button type="button" class="btn btn-secondary" data-clear-reply hidden>Ответить без привязки</button></form>'+
-        '<button type="button" class="btn btn-secondary" data-refresh-messages>Обновить сообщения</button>';
+        '<button type="submit" class="client-access-action" data-send-reply>Отправить ответ</button>'+
+        '<button type="button" class="client-access-action" data-clear-reply hidden>Ответить без привязки</button></form>'+
+        '<button type="button" class="client-access-action" data-refresh-messages>Обновить сообщения</button>';
       const list=details.querySelector('[data-message-list]');
       const status=details.querySelector('[data-message-status]');
       const form=details.querySelector('form'),body=form.querySelector('textarea');
@@ -436,14 +436,14 @@
       function render(){
         list.replaceChildren();
         for(const message of messages){
-          const row=document.createElement('article');row.className='list-item';row.setAttribute('role','listitem');
+          const row=document.createElement('article');row.className='client-access-entry';row.setAttribute('role','listitem');
           const copy=document.createElement('div');copy.style.minWidth='0';
           const author=document.createElement('strong');author.textContent=message.role==='company'?'ARHITTEK':'Заказчик';
           const date=document.createElement('div');date.className='note';date.textContent=expiryLabel(message.created_at)+(message.invoice_id?' · '+invoiceLabel(message.invoice_id):'');
           const line=document.createElement('p');line.style.whiteSpace='pre-wrap';line.style.overflowWrap='anywhere';line.textContent=message.body;
           copy.append(author,date,line);row.append(copy);
           if(message.role==='customer'&&canReply()){
-            const reply=document.createElement('button');reply.type='button';reply.className='btn btn-secondary';reply.textContent='Ответить';
+            const reply=document.createElement('button');reply.type='button';reply.className='client-access-action';reply.textContent='Ответить';
             reply.addEventListener('click',()=>{selectTarget(message);body.focus();});row.append(reply);
           }
           list.append(row);
@@ -518,15 +518,18 @@
           '<div class="field"><label for="client-account-login">Логин заказчика</label><input id="client-account-login" name="login" type="text" style="min-height:44px;font-size:16px" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="48" '+(editAccount?'required enterkeyhint="next"':'readonly')+'></div>'+
           accountPasswordField(editAccount,!!account)+'</div>'+
           (editAccount?'<p class="note">'+(account?'Оставьте поле пароля пустым, чтобы сохранить текущий пароль. После смены данных заказчик войдёт заново.':'Пароль от 8 символов.')+'</p>':'')+
-          '<div class="btn-row">'+(editAccount?'<button type="submit" class="btn btn-secondary">'+(account?'Сохранить изменения':'Сохранить логин и пароль')+'</button>':
-            '<button type="button" class="btn btn-secondary" data-edit-account>Изменить логин или пароль</button>')+
-          (account&&editAccount?'<button type="button" class="btn btn-secondary" data-cancel-account>Отмена</button>':'')+
-          (account?'<button type="button" class="btn btn-secondary" data-revoke-account>Закрыть вход по паролю</button>':'')+'</div>'+
-          (accountAvailable(account)?'<div class="field" style="margin-top:10px"><input type="text" readonly hidden data-install-url aria-label="Ссылка для установки приложения заказчика">'+
-            '<button type="button" class="btn btn-secondary" data-copy-installer>Скопировать ссылку для установки</button></div>':'')+'</form>':'')+
-        '<div class="btn-row"><button type="button" class="btn btn-secondary" data-publish>'+ (settings.published?'Обновить опубликованные данные':'Подготовить доступ')+'</button>'+
-        (settings.published?(isOwner()?'<button type="button" class="btn btn-secondary" data-preview>Посмотреть как заказчик</button>':'')+
-          '<button type="button" class="btn btn-secondary" data-issue>Создать ссылку</button><button type="button" class="btn btn-secondary" data-unpublish>Закрыть доступ к объекту</button>':'')+'</div>'+
+          '<div class="client-access-actions">'+(editAccount?'<button type="submit" class="client-access-action">'+(account?'Сохранить изменения':'Сохранить данные входа')+'</button>':
+            '<button type="button" class="client-access-action" data-edit-account>Изменить данные входа</button>')+
+          (account&&editAccount?'<button type="button" class="client-access-action" data-cancel-account>Отмена</button>':'')+
+          (account?'<button type="button" class="client-access-action client-access-danger" data-revoke-account>Закрыть вход по паролю</button>':'')+'</div>'+
+          (accountAvailable(account)?'<div class="field client-access-install"><input type="text" readonly hidden data-install-url aria-label="Ссылка для установки приложения заказчика">'+
+            '<button type="button" class="client-access-action" data-copy-installer>Копировать ссылку для установки</button></div>':'')+'</form>':'')+
+        '<div class="client-access-actions client-access-publication">'+
+        (settings.published?'<button type="button" class="client-access-action client-access-primary" data-issue>Создать ссылку</button>'+
+          (isOwner()?'<button type="button" class="client-access-action" data-preview>Вид заказчика</button>':'')+
+          '<button type="button" class="client-access-action" data-publish>Обновить данные</button>'+
+          '<button type="button" class="client-access-action client-access-danger" data-unpublish>Закрыть доступ</button>':
+          '<button type="button" class="client-access-action client-access-primary" data-publish>Подготовить доступ</button>')+'</div>'+
         '<div data-grants></div><div data-link-result></div><p class="note" data-access-status role="status"></p>';
       panel.querySelector('[data-confirm-cash]').checked=!!settings.cash_history_complete;
       const term=panel.querySelector('[data-link-term]'),date=panel.querySelector('[data-link-date]');
@@ -542,10 +545,14 @@
       (settings.grants||[]).forEach(grant=>{
         const untilCompletion=grant.expires_at===null;
         if(grant.id===portalPreview?.grantId||grant.revoked_at||(!untilCompletion&&!(Date.parse(grant.expires_at)>Date.now())))return;
-        const row=document.createElement('div');row.className='list-item';
-        const label=document.createElement('span');label.textContent=untilCompletion?'Ссылка действует до завершения объекта':
-          'Ссылка до '+expiryLabel(grant.expires_at);row.append(label);
-        const button=document.createElement('button');button.type='button';button.className='btn btn-secondary';button.textContent='Отозвать';button.onclick=()=>perform(async()=>{
+        const row=document.createElement('div');row.className='client-access-entry';
+        const label=document.createElement('div');label.className='client-access-link-label';
+        const title=document.createElement('strong');title.textContent='Ссылка для заказчика';
+        const deadline=document.createElement('div');deadline.textContent=untilCompletion?'До завершения объекта':
+          'До '+expiryLabel(grant.expires_at)+' (МСК)';
+        label.append(title,deadline);row.append(label);
+        const button=document.createElement('button');button.type='button';button.className='client-access-action client-access-danger';button.textContent='Отозвать';
+        button.onclick=()=>perform(async()=>{
           await portalRpc('revoke_construction_client_grant',{p_grant_id:grant.id});
           if(!active())return;
           if(customerLink?.id===grant.id)customerLink=null;
