@@ -205,8 +205,28 @@ async function check(name,fn){try{await fn();results.push({name,pass:true});}cat
  await check('Opening the admin client-access panel reads settings without publishing or issuing links',async()=>{
   assert.deepEqual(await run(`(async()=>{openObjectView('repair');await new Promise(r=>setTimeout(r,0));return[!!document.getElementById('obj-client-access'),__portalCalls.length>0,__portalCalls.every(c=>c.name==='get_construction_client_settings'),!!document.querySelector('#obj-client-access [data-issue]')];})()`),[true,true,true,false]);
  });
- await check('Client publication requires explicit markup confirmation and does not assert cash reconciliation',async()=>{
-  assert.deepEqual(await run(`(async()=>{document.querySelector('#obj-client-access [data-publish]').click();await new Promise(r=>setTimeout(r,0));const blocked=__portalCalls.filter(c=>c.name==='configure_construction_client_project').length;document.querySelector('#obj-client-access [data-confirm-markup]').checked=true;document.querySelector('#obj-client-access [data-publish]').click();await new Promise(r=>setTimeout(r,0));const saved=__portalCalls.find(c=>c.name==='configure_construction_client_project');return[blocked,saved.args.p_project_id,saved.args.p_published,saved.args.p_confirm_markup,saved.args.p_confirm_history,__portalCalls.filter(c=>c.name==='issue_construction_client_grant').length];})()`),[0,'repair',true,true,false,0]);
+ await check('Client publication works with one click and does not assert cash reconciliation',async()=>{
+  assert.deepEqual(await run(`(async()=>{
+   const panel=document.querySelector('#obj-client-access');
+   const switches=panel.querySelectorAll('[role="switch"]').length;
+   const publish=panel.querySelector('[data-publish]');
+   publish.click();publish.click();
+   await new Promise(r=>setTimeout(r,0));
+   const calls=__portalCalls.filter(c=>c.name==='configure_construction_client_project');
+   const saved=calls[0].args;
+   return[switches,panel.querySelectorAll('[role="switch"]').length,calls.length,saved.p_project_id,saved.p_published,saved.p_confirm_markup,saved.p_confirm_history,__portalCalls.filter(c=>c.name==='issue_construction_client_grant').length];
+  })()`),[0,0,1,'repair',true,true,false,0]);
+ });
+ await check('Updating customer data preserves reconciliation already verified by the server',async()=>{
+  assert.deepEqual(await run(`(async()=>{
+   __portalSettings.cash_history_complete=true;
+   openObjectView('repair');
+   await new Promise(r=>setTimeout(r,0));
+   document.querySelector('#obj-client-access [data-publish]').click();
+   await new Promise(r=>setTimeout(r,0));
+   const saved=__portalCalls.filter(c=>c.name==='configure_construction_client_project').at(-1).args;
+   return[saved.p_project_id,saved.p_published,saved.p_confirm_history];
+  })()`),['repair',true,true]);
  });
  await check('The install link contains no object identifier, credentials or bearer grant',async()=>{
   assert.deepEqual(await run(`(async()=>{

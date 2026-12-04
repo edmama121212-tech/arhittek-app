@@ -652,8 +652,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .tab{flex:1 1 72px;min-height:44px;white-space:nowrap;padding:12px 8px;text-align:center;font-size:13px;font-weight:500;color:var(--text-sub);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .2s;user-select:none;}
 .tab.active{color:var(--blue);border-bottom-color:var(--blue);font-weight:600;}
 .panel{display:none;}.panel.active{display:block;}
-.swiper-wrap{position:relative;overflow:hidden;background:#000;cursor:grab;transition:height .25s ease;}
-.swiper-track{display:flex;height:100%;transition:transform .35s cubic-bezier(.4,0,.2,1);}
+.swiper-wrap{position:relative;width:100%;overflow:hidden;background:#000;cursor:grab;aspect-ratio:var(--facade-ratio,1.5);transition:aspect-ratio .25s ease;}
+@supports not (aspect-ratio:1){.swiper-wrap::before{content:'';display:block;padding-top:calc(100% / var(--facade-ratio,1.5));}}
+.swiper-track{position:absolute;inset:0;display:flex;transition:transform .35s cubic-bezier(.4,0,.2,1);}
 .swiper-slide{width:100%;min-width:100%;max-width:100%;height:100%;position:relative;flex-shrink:0;overflow:hidden;}
 .swiper-slide img{width:100%;height:auto;display:block;opacity:.93;}
 .swiper-overlay{position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,.38) 0%,transparent 55%);pointer-events:none;}
@@ -762,14 +763,14 @@ let swGo=function(){};
   const slides=track.querySelectorAll('.swiper-slide');
   if(!slides.length) return;
 
-  // Подгоняем высоту окна под пропорции текущего изображения (ширина = 100% карточки)
+  // Соотношение сторон сохраняет изображение целиком при изменении ширины карточки.
   function sizeToSlide(i){
     const img = slides[i] ? slides[i].querySelector('img') : null;
     if(!img){ wrap.style.height = '200px'; return; }
     const applyH=()=>{
-      if(img.naturalWidth && img.naturalHeight){
-        const w = wrap.clientWidth || wrap.offsetWidth;
-        wrap.style.height = (w * (img.naturalHeight/img.naturalWidth)) + 'px';
+      if(i===si && img.naturalWidth && img.naturalHeight){
+        wrap.style.height = '';
+        wrap.style.setProperty('--facade-ratio', img.naturalWidth / img.naturalHeight);
       }
     };
     if(img.complete && img.naturalWidth) applyH();

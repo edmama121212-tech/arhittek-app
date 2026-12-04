@@ -108,3 +108,19 @@ jobs:
           CATALOG_NO_STREAM_ITERATOR: '1'
         run: TEST_BROWSER=webkit node tests/project-numbering-ui.cjs && node tests/brief-media-ui.cjs && timeout 180s npm run test:catalog:pdf && timeout 90s node tests/finance-workspace-ui.cjs && TEST_BROWSER=webkit timeout 90s node tests/employee-salary-history-ui.cjs
 
+  layout-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Check page and dialog layout on mobile and desktop
+        env:
+          LAYOUT_ENGINES: chromium,webkit
+          PORTAL_MATRIX_ENGINES: chromium,webkit
+        run: timeout 360s npm run test:layout
+

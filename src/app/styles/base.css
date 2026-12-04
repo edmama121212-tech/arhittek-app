@@ -272,14 +272,19 @@
   .sheet{
     background:var(--bg-soft); border-radius:20px 20px 0 0;
     border:1px solid var(--line); border-bottom:none;
-    width:100%; max-width:560px; max-height:90vh; overflow-y:auto;
+    width:100%; min-width:0; max-width:560px; max-height:90vh;
+    overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain;
+    overflow-wrap:anywhere;
     padding: 16px 18px calc(20px + env(safe-area-inset-bottom));
     animation: slideup .25s ease;
   }
+  .sheet :where(input,select,textarea,img,video,iframe){max-width:100%;}
   @keyframes slideup{from{transform:translateY(30px); opacity:0;} to{transform:translateY(0); opacity:1;}}
   .sheet-handle{width:36px; height:3px; background:var(--line-strong); border-radius:4px; margin: 0 auto 16px;}
   .sheet-title{font-family:'Space Grotesk',sans-serif; font-size:17px; font-weight:700; margin-bottom:16px; display:flex; justify-content:space-between; align-items:center;}
-  .sheet-close{background:none; border:none; color:var(--text-dim); font-size:22px; cursor:pointer; padding:0 4px; line-height:1;}
+  .sheet-close{background:none; border:none; color:var(--text-dim); font-size:22px; cursor:pointer; padding:0 4px; line-height:1; flex-shrink:0;}
+  .sheet-actions{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; margin-top:6px;}
+  .sheet-actions > .btn{min-width:0; width:auto;}
 
   /* ===== Form elements ===== */
   .field{margin-bottom:10px;}
@@ -295,8 +300,8 @@
   /* Fix dropdown option contrast in dark theme (browser native option list defaults to white bg) */
   select, select option{ background-color: var(--bg-soft); color: var(--text); }
   /* align-items:end — чтобы input/select в паре не съезжали, когда лейбл слева в 2 строки, а справа в 1 */
-  .field-row{display:grid; grid-template-columns:1fr 1fr; gap:10px; align-items:end;}
-  .field-row3{display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; align-items:end;}
+  .field-row{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; align-items:end;}
+  .field-row3{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; align-items:end;}
   .field-row > .field, .field-row3 > .field{margin-bottom:10px; min-width:0;}
   /* min-width:0 обязателен: date/number-инпуты имеют большой min-content и иначе ломают равные колонки грида */
   .field input, .field select, .field textarea{min-width:0;}

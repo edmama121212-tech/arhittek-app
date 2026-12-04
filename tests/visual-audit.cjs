@@ -5,13 +5,19 @@ const root = path.resolve(process.env.TEST_APP_ROOT || path.join(__dirname, '..'
 const out = path.resolve(process.env.AUDIT_SCREENSHOT_DIR || 'visual-evidence');
 const controlAudit = process.env.AUDIT_CONTROLS === '1' ? require('./control-presentation.cjs') : null;
 const {chromium} = require(path.join(root, 'node_modules/playwright'));
-const fixture = () => {
+const prepareActor = () => {
   const actor = new URL(location.href).searchParams.get('actor') || 'admin';
-  const day = '2026-11-07', timestamp = day + 'T10:00:00Z';
   const employees = __db.employees;
   for (const [id,name] of [['admin','Алексей'],['designer','Мария'],['architect','Антон'],['visual','Елена']])
     employees.find(e=>e.id===id).name=name;
   employees.push({id:'foreman',name:'Игорь',role:'Прораб',active:true,can_see_projects:false,can_see_construction:true});
+  const e=employees.find(e=>e.id===actor);
+  if(e)localStorage.setItem('arhittek_session',JSON.stringify({employeeId:e.id,name:e.name,isAdmin:e.id==='admin',token:'isolated-'+e.id,createdAt:Date.now()}));
+  else localStorage.removeItem('arhittek_session');
+  sessionStorage.removeItem('arhittek_ui_route_v1');
+};
+const seedBusinessData = () => {
+  const day = '2026-11-07', timestamp = day + 'T10:00:00Z';
   const project = (id,name,category_id,employee_id,extra={}) => ({
     id,name,category_id,employee_id,status_id:'active',client_name:'Учебный заказчик',address:'Северная улица, 12',
     start_date:'2026-11-01',end_date:'2026-11-20',price:480000,advance:120000,balance:360000,
@@ -32,10 +38,6 @@ const fixture = () => {
       cash,reserve:215000,balances,available_30:185000,minimum:185000,forecast,rules:[],warnings:[],unscheduled_projects:[],unmatched:[],
       items:[{key:'rent',label:'Аренда студии',direction:'expense',remaining:30000,amount:30000,due_date:'2026-11-12',status:'planned',origin:'manual',funding:'reserve'}],
       wallets:[{id:'studio-account',name:'Основной счёт',kind:'unallocated',is_default:true,balance:cash,active:true}]}};
-  const e=employees.find(e=>e.id===actor);
-  if(e)localStorage.setItem('arhittek_session',JSON.stringify({employeeId:e.id,name:e.name,isAdmin:e.id==='admin',token:'isolated-'+e.id,createdAt:Date.now()}));
-  else localStorage.removeItem('arhittek_session');
-  sessionStorage.removeItem('arhittek_ui_route_v1');
 };
 function geometry(){
   const visible=e=>!!e.getClientRects().length && e.checkVisibility();
@@ -64,7 +66,7 @@ function geometry(){
     for(const actor of ['admin','architect','designer','foreman']){
       const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:scenario.dpr||1,isMobile:!!scenario.touch,hasTouch:!!scenario.touch,forcedColors:scenario.contrast?'active':'none',locale:'ru-RU',timezoneId:'Europe/Moscow',serviceWorkers:'block',reducedMotion:scenario.motion||'no-preference'});
       try{
-      await context.addInitScript({content:'if(window===window.top){\n'+fs.readFileSync(path.join(root,'tests/mock.js'),'utf8')+'\n;('+fixture.toString()+')();\n}'});
+      await context.addInitScript({content:'if(window===window.top){\n'+fs.readFileSync(path.join(root,'tests/mock.js'),'utf8')+'\n;('+prepareActor.toString()+')();\n}'});
       await context.route('**/*',r=>{const u=new URL(r.request().url());let f=u.hostname==='app.test'?path.join(root,u.pathname==='/'?'index.html':u.pathname.slice(1)):null;
         for(const [key,file] of [['xlsx@','xlsx/dist/xlsx.full.min.js'],['jspdf@','jspdf/dist/jspdf.umd.min.js'],['jspdf-autotable@','jspdf-autotable/dist/jspdf.plugin.autotable.min.js']])if(u.href.includes(key))f=path.join(root,'node_modules',file);
         if(f&&fs.existsSync(f)&&fs.statSync(f).isFile())return r.fulfill({path:f,contentType:f.endsWith('.html')?'text/html':f.endsWith('.js')?'text/javascript':f.endsWith('.css')?'text/css':undefined});
@@ -72,7 +74,18 @@ function geometry(){
       const page=await context.newPage();if(controlAudit)await page.addInitScript(controlAudit.recordActions);page.setDefaultTimeout(3500);
       await page.clock.setFixedTime(new Date('2026-11-07T10:00:00Z'));
       page.on('pageerror',e=>report.pageErrors.push({width,actor,message:e.message}));
-      const start=async()=>{await page.goto('https://app.test/?actor='+actor);await page.waitForFunction(()=>typeof hasVerifiedAccess==='function'&&hasVerifiedAccess()&&!loadAllInFlight);await page.waitForTimeout(130);if(scenario.text)await page.addStyleTag({content:'body :where(button,input,select,textarea,a,summary,[role=button],[onclick]){font-size:1.35em!important}'});};
+      const start=async()=>{
+        await page.goto('https://app.test/?actor='+actor);
+        await page.waitForFunction(()=>typeof ARHITTEKCash==='object'&&hasVerifiedAccess()&&!loadAllInFlight);
+        await page.evaluate(seedBusinessData);
+        await page.evaluate(async()=>{
+          await loadAll();
+          if(!state.financialDataReady||state.financialDataError||!state.projects.length){
+            throw new Error('Isolated staff fixture did not load: '+(state.financialDataError||'missing projects'));
+          }
+        });
+        if(scenario.text)await page.addStyleTag({content:'body :where(button,input,select,textarea,a,summary,[role=button],[onclick]){font-size:1.35em!important}'});
+      };
       const nav=id=>page.locator('.nav-btn[data-view="view-'+id+'"]').click();
       const top=()=>page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
       const grab=async(key,scrollTop=true)=>{if(scrollTop)await top();await page.waitForTimeout(220);

@@ -312,14 +312,19 @@
   .sheet{
     background:var(--bg-soft); border-radius:20px 20px 0 0;
     border:1px solid var(--line); border-bottom:none;
-    width:100%; max-width:560px; max-height:90vh; overflow-y:auto;
+    width:100%; min-width:0; max-width:560px; max-height:90vh;
+    overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain;
+    overflow-wrap:anywhere;
     padding: 16px 18px calc(20px + env(safe-area-inset-bottom));
     animation: slideup .25s ease;
   }
+  .sheet :where(input,select,textarea,img,video,iframe){max-width:100%;}
   @keyframes slideup{from{transform:translateY(30px); opacity:0;} to{transform:translateY(0); opacity:1;}}
   .sheet-handle{width:36px; height:3px; background:var(--line-strong); border-radius:4px; margin: 0 auto 16px;}
   .sheet-title{font-family:'Space Grotesk',sans-serif; font-size:17px; font-weight:700; margin-bottom:16px; display:flex; justify-content:space-between; align-items:center;}
-  .sheet-close{background:none; border:none; color:var(--text-dim); font-size:22px; cursor:pointer; padding:0 4px; line-height:1;}
+  .sheet-close{background:none; border:none; color:var(--text-dim); font-size:22px; cursor:pointer; padding:0 4px; line-height:1; flex-shrink:0;}
+  .sheet-actions{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; margin-top:6px;}
+  .sheet-actions > .btn{min-width:0; width:auto;}
 
   /* ===== Form elements ===== */
   .field{margin-bottom:10px;}
@@ -335,8 +340,8 @@
   /* Fix dropdown option contrast in dark theme (browser native option list defaults to white bg) */
   select, select option{ background-color: var(--bg-soft); color: var(--text); }
   /* align-items:end — чтобы input/select в паре не съезжали, когда лейбл слева в 2 строки, а справа в 1 */
-  .field-row{display:grid; grid-template-columns:1fr 1fr; gap:10px; align-items:end;}
-  .field-row3{display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; align-items:end;}
+  .field-row{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; align-items:end;}
+  .field-row3{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; align-items:end;}
   .field-row > .field, .field-row3 > .field{margin-bottom:10px; min-width:0;}
   /* min-width:0 обязателен: date/number-инпуты имеют большой min-content и иначе ломают равные колонки грида */
   .field input, .field select, .field textarea{min-width:0;}
@@ -2033,9 +2038,9 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
     </div>
 
     <button type="button" class="btn btn-secondary" id="invSheet-payment" hidden>Записать расход из бюджета</button>
-    <div style="display:flex;gap:8px;margin-top:6px;">
-      <button class="btn btn-primary" style="flex:1;" onclick="saveInvoiceSheet()">💾 Сохранить</button>
-      <button class="btn" style="flex:0 0 auto;background:rgba(224,82,82,0.15);color:var(--red);border:1px solid rgba(224,82,82,0.35);" onclick="deleteInvoiceSheet()">🗑 Удалить</button>
+    <div class="sheet-actions">
+      <button type="button" class="btn btn-primary" onclick="saveInvoiceSheet()">💾 Сохранить</button>
+      <button type="button" class="btn btn-danger" onclick="deleteInvoiceSheet()">🗑 Удалить</button>
     </div>
   </div>
 </div>
@@ -12984,8 +12989,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .tab{flex:1 1 72px;min-height:44px;white-space:nowrap;padding:12px 8px;text-align:center;font-size:13px;font-weight:500;color:var(--text-sub);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .2s;user-select:none;}
 .tab.active{color:var(--blue);border-bottom-color:var(--blue);font-weight:600;}
 .panel{display:none;}.panel.active{display:block;}
-.swiper-wrap{position:relative;overflow:hidden;background:#000;cursor:grab;transition:height .25s ease;}
-.swiper-track{display:flex;height:100%;transition:transform .35s cubic-bezier(.4,0,.2,1);}
+.swiper-wrap{position:relative;width:100%;overflow:hidden;background:#000;cursor:grab;aspect-ratio:var(--facade-ratio,1.5);transition:aspect-ratio .25s ease;}
+@supports not (aspect-ratio:1){.swiper-wrap::before{content:'';display:block;padding-top:calc(100% / var(--facade-ratio,1.5));}}
+.swiper-track{position:absolute;inset:0;display:flex;transition:transform .35s cubic-bezier(.4,0,.2,1);}
 .swiper-slide{width:100%;min-width:100%;max-width:100%;height:100%;position:relative;flex-shrink:0;overflow:hidden;}
 .swiper-slide img{width:100%;height:auto;display:block;opacity:.93;}
 .swiper-overlay{position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,.38) 0%,transparent 55%);pointer-events:none;}
@@ -13094,14 +13100,14 @@ let swGo=function(){};
   const slides=track.querySelectorAll('.swiper-slide');
   if(!slides.length) return;
 
-  // Подгоняем высоту окна под пропорции текущего изображения (ширина = 100% карточки)
+  // Соотношение сторон сохраняет изображение целиком при изменении ширины карточки.
   function sizeToSlide(i){
     const img = slides[i] ? slides[i].querySelector('img') : null;
     if(!img){ wrap.style.height = '200px'; return; }
     const applyH=()=>{
-      if(img.naturalWidth && img.naturalHeight){
-        const w = wrap.clientWidth || wrap.offsetWidth;
-        wrap.style.height = (w * (img.naturalHeight/img.naturalWidth)) + 'px';
+      if(i===si && img.naturalWidth && img.naturalHeight){
+        wrap.style.height = '';
+        wrap.style.setProperty('--facade-ratio', img.naturalWidth / img.naturalHeight);
       }
     };
     if(img.complete && img.naturalWidth) applyH();

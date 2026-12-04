@@ -1,0 +1,370 @@
+/* Mobile geometry checks against the real staff UI and a local-only backend fixture. */
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium, webkit, devices } = require('playwright');
+
+const root = path.resolve(__dirname, '..');
+const origin = 'https://app.test';
+const day = '2026-11-07';
+const profiles = [
+  { width: 320, height: 568, mobile: true },
+  { width: 390, height: 844, mobile: true },
+  { width: 430, height: 932, mobile: true },
+  { width: 844, height: 390, mobile: true },
+  { width: 1280, height: 800, mobile: false },
+];
+
+function seed() {
+  const date = '2026-11-07';
+  const timestamp = date + 'T10:00:00Z';
+  const project = (id, name, category_id, employee_id, extra = {}) => ({
+    id, name, category_id, employee_id, status_id: 'active', client_name: 'Учебный заказчик',
+    address: 'Северная улица, 12', start_date: date, end_date: '2026-11-20',
+    price: 480000, advance: 120000, balance: 360000, fee_base: 'profit', fee_percent: 40,
+    created_at: timestamp, updated_at: timestamp, ...extra,
+  });
+  __db.projects = [project('home', 'Дом у озера', 'arch', 'architect'),
+    project('site', 'Ремонт загородного дома', 'build', 'admin', { fee_percent: 15, fee_base: 'expenses' })];
+  __db.project_stages = [{ id: 'stage-1', project_id: 'home', name: 'Эскиз', done: false, due_date: date }];
+  __db.invoices = [{ id: 'invoice-material', project_id: 'site', number: '42', description: 'Кирпич для перегородок',
+    supplier: 'Учебный склад', item_type: 'Материал', amount: 37000, invoice_date: date, created_at: timestamp,
+    photo_url: 'https://app.test/qa-invoice.svg' },
+  { id: 'invoice-work', project_id: 'site', number: '43', description: 'Возведение перегородок',
+    item_type: 'Работа', amount: 9000, invoice_date: date, created_at: timestamp }];
+  __db.ledger_entries = [{ id: 'build-advance', project_id: 'site', type: 'construction_budget', amount: 420000,
+    entry_date: date, created_at: timestamp },
+  { id: 'home-advance', project_id: 'home', type: 'advance', amount: 120000, entry_date: date, created_at: timestamp }];
+  __db.tz_forms = [{ id: 'brief-home', project_id: 'home', token: 'brief-fixture', form_type: 'arch',
+    status: 'submitted', answers: {}, created_at: timestamp }];
+  __db.project_cards = [{ id: 'qa-card', title: 'Учебная карточка', project_number: '17', floors: 1, area: 94,
+    images: ['https://app.test/qa-invoice.svg'], thumbnails: [], tags: [], expl1: [], expl2: [] }];
+  const balances = { reserve: 215000, amortization: 15000, 'project:site': 120000 };
+  const forecast = Array.from({ length: 91 }, () => ({ conservative: 185000, expected: 215000,
+    cash_conservative: 320000, cash_expected: 350000 }));
+  window.__journal = { version: 1, active: true, revision: 2, balances, operations: [], fingerprint: 'layout-fixture',
+    workspace: { version: 2, active: true, revision: 2, as_of: date, generated_at: timestamp,
+      opening_mode: 'reconciled', cash: 350000, reserve: 215000, balances, available_30: 185000, minimum: 185000,
+      forecast, rules: [], warnings: [], unscheduled_projects: [], unmatched: [], construction_fee_agreements: {},
+      items: [{ key: 'rent', label: 'Аренда студии', direction: 'expense', remaining: 30000, amount: 30000,
+        due_date: '2026-11-12', status: 'planned', origin: 'manual', funding: 'reserve' }],
+      wallets: [{ id: 'studio-account', name: 'Основной счёт', kind: 'unallocated',
+        is_default: true, balance: 350000, active: true }] } };
+  const rpc = sb.rpc;
+  sb.rpc = function (name, args) {
+    if (name === 'get_construction_client_settings' && args.p_project_id === 'site') {
+      return Promise.resolve({ data: { project_id: 'site', portal_enabled: true, published: true, revision: 1,
+        cash_history_complete: true, saved_markup_percent: 15, account: { login: 'qa-account', expires_at: null } } });
+    }
+    if (name === 'issue_construction_client_preview') {
+      return Promise.resolve({ data: { grant_id: 'qa-preview', access: 'a'.repeat(64),
+        scope_ref: '00000000-0000-4000-8000-000000000001' } });
+    }
+    if (name === 'revoke_construction_client_grant') return Promise.resolve({ data: true });
+    return rpc.apply(this, arguments);
+  };
+}
+
+const mock = fs.readFileSync(path.join(root, 'tests/mock.js'), 'utf8');
+const localLibraries = new Map([
+  ['xlsx@', 'xlsx/dist/xlsx.full.min.js'],
+  ['jspdf@', 'jspdf/dist/jspdf.umd.min.js'],
+  ['jspdf-autotable@', 'jspdf-autotable/dist/jspdf.plugin.autotable.min.js'],
+]);
+
+async function serve(route) {
+  const url = new URL(route.request().url());
+  if (url.origin === origin && url.pathname === '/qa-invoice.svg') {
+    return route.fulfill({ contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1600"><rect width="100%" height="100%" fill="#acc9ba"/></svg>' });
+  }
+  if (url.origin === origin && url.pathname === '/client-portal.html' && url.searchParams.get('preview') === '1') {
+    return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Cabinet fixture</title>' });
+  }
+  let file = url.origin === origin ? path.join(root, url.pathname === '/' ? 'index.html' : url.pathname) : null;
+  for (const [marker, library] of localLibraries) {
+    if (url.href.includes(marker)) file = path.join(root, 'node_modules', library);
+  }
+  if (file && fs.existsSync(file) && fs.statSync(file).isFile()) return route.fulfill({ path: file });
+  return route.fulfill({ body: '', contentType: route.request().resourceType() === 'stylesheet' ? 'text/css' : 'text/javascript' });
+}
+
+// Navigation chips and data tables have independent, intentionally scrollable lanes.
+const scrollLanes = '.filters-scroll, .filters, .project-tabs, .fw-tabs, .fw-calendar-scroll, .table-scroll, .table-wrap, #objTabs';
+
+async function assertFits(locator, expectedWidth, controls = true) {
+  const issues = await locator.evaluate((surface, { width, checkControls, lanes }) => {
+    const issues = [];
+    const viewport = window.visualViewport;
+    const page = document.scrollingElement;
+    const bounds = surface.getBoundingClientRect();
+    const tolerance = 1.5;
+    function checkBox(rect, left, right, label) {
+      if (rect.left < left - tolerance || rect.right > right + tolerance) {
+        issues.push(`${label} at [${rect.left.toFixed(1)}, ${rect.right.toFixed(1)}] outside [${left.toFixed(1)}, ${right.toFixed(1)}]`);
+      }
+    }
+    if (Math.abs(innerWidth - width) > tolerance || page.scrollWidth > page.clientWidth + tolerance || Math.abs(page.scrollLeft) > tolerance) {
+      issues.push(`page ${innerWidth}px, expected ${width}px, horizontal scroll ${page.scrollLeft}/${page.scrollWidth - page.clientWidth}`);
+    }
+    if (viewport && (Math.abs(viewport.scale - 1) > .02 || Math.abs(viewport.offsetLeft) > tolerance)) {
+      issues.push(`visual viewport zoom ${viewport.scale}, horizontal offset ${viewport.offsetLeft}`);
+    }
+    checkBox(bounds, 0, innerWidth, surface.id || surface.className);
+    if (surface.scrollWidth > surface.clientWidth + tolerance || Math.abs(surface.scrollLeft) > tolerance) {
+      issues.push(`${surface.id || surface.className} horizontal scroll ${surface.scrollLeft}/${surface.scrollWidth - surface.clientWidth}`);
+    }
+    if (checkControls) {
+      for (const control of surface.querySelectorAll('input, select, textarea, button, summary, iframe, img, label, h2, h3')) {
+        const rect = control.getBoundingClientRect();
+        if (!rect.width || !rect.height || getComputedStyle(control).visibility === 'hidden') continue;
+        const lane = control.closest(lanes);
+        if (lane && lane !== surface && surface.contains(lane) && ['auto', 'scroll'].includes(getComputedStyle(lane).overflowX)) continue;
+        const name = control.id || control.getAttribute('aria-label') || control.innerText?.trim().slice(0, 55) || control.tagName;
+        checkBox(rect, Math.max(0, bounds.left), Math.min(innerWidth, bounds.right), name);
+      }
+    }
+    return issues.slice(0, 8);
+  }, { width: expectedWidth, checkControls: controls, lanes: scrollLanes });
+  assert.deepEqual(issues, []);
+}
+
+const nav = name => page => page.locator(`.nav-btn[data-view="view-${name}"]`).click();
+const click = selector => page => page.locator(selector).first().click();
+const call = (name, ...args) => page => page.evaluate(({ name, args }) => window[name](...args), { name, args });
+const sequence = (...steps) => async page => { for (const step of steps) await step(page); };
+const projectView = sequence(nav('projects'), click('.proj-row'));
+const objectView = sequence(nav('construction'), click('.obj-card'));
+const contractsView = sequence(nav('more'), click('#openContractsBtn'));
+const objectTab = tab => click(`#objTabs [onclick*="'${tab}'"]`);
+const invoiceView = sequence(objectView, objectTab('materials'), click('.inv-row[onclick*="invoice-material"]'));
+const simpleRoutes = ['overview', 'projects', 'construction', 'cards', 'finance', 'more'];
+const routes = [
+  ...simpleRoutes.map(name => [name, nav(name)]),
+  ['object', objectView],
+  ['settings', click('#settingsBtn')],
+  ['kp', sequence(nav('more'), click('#openKpBtn'))],
+  ['company', sequence(nav('more'), click('#openCompanyBtn'))],
+  ['timesheet', sequence(nav('more'), click('#openTimesheetBtn'))],
+  ['contracts', contractsView],
+];
+
+function sheet(name, open, overlay, close = '.sheet-close') {
+  return { name, open, overlay, surface: '.sheet', close };
+}
+
+const sheets = [
+  sheet('project editor', projectView, '#projectSheetOverlay', '#projectSheetClose'),
+  sheet('invoice editor with photo', invoiceView,
+    '#invoiceSheetOverlay', 'button[onclick="closeInvoiceSheet()"]'),
+  sheet('project payment', sequence(nav('projects'), call('openPaymentSheet', 'home')), '#paymentSheetOverlay'),
+  sheet('employee editor', sequence(click('#settingsBtn'), call('openEmployeeSheet', 'architect')), '#empSheetOverlay'),
+  sheet('category editor', sequence(click('#settingsBtn'), call('openCategorySheet')), '#catSheetOverlay'),
+  sheet('tariff editor', sequence(nav('more'), call('openTariffSheet')), '#tariffSheetOverlay'),
+  sheet('company income', sequence(nav('finance'), call('openCompanyIncomeSheet')), '#companyIncomeSheetOverlay'),
+  sheet('company expense', sequence(nav('finance'), call('openCompanyExpenseSheet')), '#companyExpenseSheetOverlay'),
+  sheet('brief answers', sequence(nav('projects'), call('viewTzAnswers', 'brief-home')), '#tzSheetOverlay'),
+  sheet('catalog share', sequence(nav('cards'), call('createShareLink')), '#shareLinkOverlay'),
+  sheet('price list', sequence(nav('more'), click('#openPriceListBtn')), '#priceListSheetOverlay'),
+  sheet('invoice budget payment', sequence(objectView, call('openInvoicePayment', 'invoice-material')), '#cashInvoiceOverlay', '#cashInvoiceClose'),
+  sheet('payroll payment', sequence(nav('more'), click('#openTimesheetBtn'), click('.payroll-pay')), '#salaryPaymentSheetOverlay'),
+  sheet('finance workspace income', sequence(nav('finance'), page => page.evaluate(() => ARHITTEKFinanceWorkspace.openTools('record-income'))),
+    '#financeWorkspaceModal', 'button[data-close]'),
+  sheet('construction fee terms', sequence(objectView, click('[data-edit-site-fee-terms]')),
+    '#financialJournalSheet', '#journalCancel'),
+  { name: 'finance chat', open: sequence(nav('finance'), click('#financeChatBtn')),
+    overlay: '#financeChatDialog', close: '#fc-close' },
+  { name: 'contract project picker', open: sequence(contractsView, click('#ct-project-picker')),
+    overlay: '#ct-project-dialog', close: '#ct-project-close' },
+  { name: 'catalog editor', open: sequence(nav('cards'), call('openCardEditor', null)),
+    overlay: '#cardEditorOverlay', close: 'button[onclick="closeCardEditor()"]' },
+  { name: 'catalog viewer', open: sequence(nav('cards'), call('viewCard', 'qa-card')),
+    overlay: '#cardViewerOverlay', close: 'button[onclick="closeCardViewer()"]' },
+  { name: 'owner customer preview', open: sequence(objectView, click('#obj-client-access [data-preview]')),
+    overlay: '#owner-customer-preview', close: '[data-preview-back]' },
+];
+
+async function checkClose(close) {
+  await close.waitFor({ state: 'visible' });
+  assert.ok(await close.evaluate(button => {
+    const rect = button.getBoundingClientRect();
+    return rect.top >= -1 && rect.bottom <= innerHeight + 1 && rect.left >= -1 && rect.right <= innerWidth + 1;
+  }), 'close control should be in the viewport when the window opens');
+}
+
+async function checkSheet(page, width, entry, result) {
+  await entry.open(page);
+  const overlay = page.locator(entry.overlay);
+  const surface = entry.surface ? overlay.locator(entry.surface) : overlay;
+  const close = overlay.locator(entry.close).first();
+  await surface.waitFor({ state: 'visible' });
+  await assertFits(surface, width);
+  if (!['#financeWorkspaceModal', '#financialJournalSheet', '#cashInvoiceOverlay'].includes(entry.overlay)) await checkClose(close);
+
+  if (entry.name === 'invoice editor with photo') {
+    const photo = page.locator('#invSheet-photo-img');
+    await photo.waitFor({ state: 'visible' });
+    await page.waitForFunction(() => document.getElementById('invSheet-photo-img').naturalWidth === 1200);
+    assert.equal(await page.locator('#invSheet-date').inputValue(), day);
+    assert.equal(await page.locator('#invSheet-amount').inputValue(), '37000');
+    for (const field of ['#invSheet-date', '#invSheet-amount', '#invSheet-desc']) {
+      await page.locator(field).focus();
+      await assertFits(surface, width);
+    }
+    result.invoice = await surface.evaluate(element => ({ width: element.clientWidth, scrollWidth: element.scrollWidth,
+      left: element.getBoundingClientRect().left, scrollLeft: element.scrollLeft }));
+  }
+  if (entry.name === 'catalog viewer') {
+    const frame = page.frameLocator('#cardViewerFrame');
+    const frameWidth = await page.locator('#cardViewerFrame').evaluate(element => element.clientWidth);
+    await assertFits(frame.locator('body'), frameWidth);
+  }
+  if (entry.name === 'owner customer preview') {
+    await overlay.locator('iframe').waitFor({ state: 'visible' });
+    await assertFits(surface, width);
+  }
+
+  await surface.evaluate(element => {
+    element.scrollTop = element.scrollHeight;
+    element.scrollLeft = 9999;
+  });
+  await assertFits(surface, width);
+  await close.click();
+  await overlay.waitFor({ state: 'hidden' });
+
+  if (entry.name === 'invoice editor with photo') {
+    await entry.open(page);
+    await surface.waitFor({ state: 'visible' });
+    await checkClose(close);
+    assert.equal(await surface.evaluate(element => element.scrollTop), 0, 'invoice must reopen at the top');
+    await assertFits(surface, width);
+    await close.click();
+    await overlay.waitFor({ state: 'hidden' });
+  }
+}
+
+async function auditProfile(browser, engine, profile, report) {
+  const { width, height, mobile } = profile;
+  const phone = devices[engine === 'webkit' ? 'iPhone 13' : 'Pixel 7'];
+  const context = await browser.newContext({ userAgent: mobile ? phone.userAgent : undefined,
+    viewport: { width, height }, screen: { width, height }, deviceScaleFactor: mobile ? phone.deviceScaleFactor : 1,
+    isMobile: mobile, hasTouch: mobile, locale: 'ru-RU', timezoneId: 'Europe/Moscow', serviceWorkers: 'block',
+    reducedMotion: 'reduce' });
+  const label = `${engine} ${width}×${height}`;
+  const result = { profile: label, passed: [] };
+  report.results.push(result);
+  try {
+    await context.addInitScript({ content: `if (window === window.top) { ${mock}\n
+      if (new URL(location.href).searchParams.has('staff-login')) localStorage.removeItem('arhittek_session');
+    }` });
+    await context.route('**/*', serve);
+    const page = await context.newPage();
+    page.setDefaultTimeout(3000);
+    page.setDefaultNavigationTimeout(15000);
+    page.on('pageerror', error => report.pageErrors.push({ profile: label, error: error.message }));
+    if (process.env.LAYOUT_DEBUG) page.on('console', message => {
+      if (message.type() === 'error') console.error(label, message.text());
+    });
+    await page.clock.setFixedTime(new Date(day + 'T10:00:00Z'));
+    const start = async () => {
+      await page.goto(origin, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => typeof hasVerifiedAccess === 'function' && hasVerifiedAccess() && !loadAllInFlight);
+      await page.evaluate(seed);
+      await page.evaluate(async () => { await loadAll(); await loadCards(); });
+      const stateCheck = await page.evaluate(() => ({ projects: state.projects.length, ready: state.financialDataReady,
+        error: state.financialDataError }));
+      assert.ok(stateCheck.projects && stateCheck.ready && !stateCheck.error, `staff fixture failed: ${JSON.stringify(stateCheck)}`);
+    };
+    const run = async (name, test) => {
+      try {
+        await test();
+        result.passed.push(name);
+      } catch (error) {
+        report.failures.push({ profile: label, scenario: name, error: error.message });
+        process.stderr.write(`${label} · ${name}: ${error.message.slice(0, 1000)}\n`);
+        if (await page.locator('.sheet-overlay.active, dialog[open], #invoiceSheetOverlay:visible, #cardEditorOverlay:visible, #cardViewerOverlay:visible').count()) {
+          await start();
+        }
+      }
+    };
+    await start();
+    await run('route inventory and frame', async () => {
+      const actual = await page.locator('.view[id]').evaluateAll(views => views.map(view => view.id.slice(5)).sort());
+      assert.deepEqual(actual, routes.map(([name]) => name).sort());
+      await assertFits(page.locator('header').first(), width);
+      await assertFits(page.locator('.bottom-nav'), width);
+    });
+    for (const [name, open] of routes) {
+      await run(`route ${name}`, async () => {
+        await open(page);
+        const view = page.locator(`#view-${name}.active`);
+        await view.waitFor({ state: 'visible' });
+        await assertFits(view, width);
+        if (name === 'settings') {
+          for (const group of await view.locator('.studio-group').all()) {
+            if (!await group.evaluate(element => element.open)) await group.locator('summary').click();
+            await assertFits(group, width);
+          }
+        }
+      });
+    }
+    for (const tab of ['materials', 'works', 'add', 'photos', 'audit']) {
+      await run(`object ${tab}`, async () => {
+        await objectView(page);
+        await objectTab(tab)(page);
+        await assertFits(page.locator('#view-object'), width);
+      });
+    }
+    for (const tab of ['more', 'calendar', 'forecast', 'history', 'accounts', 'settings']) {
+      await run(`finance ${tab}`, async () => {
+        await nav('finance')(page);
+        await page.evaluate(() => ARHITTEKFinanceWorkspace.openTools('more'));
+        if (tab !== 'more') await click(`#financeWorkspace [data-fw-tab="${tab}"]`)(page);
+        const finance = page.locator('#view-finance.active #financeWorkspace');
+        await finance.locator('[data-fw-tab="overview"]').waitFor({ state: 'visible' });
+        await assertFits(finance, width);
+      });
+    }
+    for (const entry of sheets) await run(entry.name, () => checkSheet(page, width, entry, result));
+    await run('staff login: employee selection and PIN', async () => {
+      await page.goto(`${origin}/?staff-login=1`, { waitUntil: 'domcontentloaded' });
+      const login = page.locator('#loginOverlay');
+      const owner = login.locator('[onclick="selectLoginEmployee(\'admin\')"]');
+      await owner.waitFor({ state: 'visible' });
+      await assertFits(login, width);
+      await owner.click();
+      assert.ok(await login.locator('#loginPin').isVisible());
+      await assertFits(login, width);
+      await login.locator('#loginBackBtn').click();
+      assert.ok(await login.locator('#loginEmployeeList').isVisible());
+    });
+  } finally {
+    await context.close();
+  }
+}
+
+async function main() {
+  const selectedWidths = process.env.LAYOUT_WIDTHS?.split(',').map(Number);
+  const selected = profiles.filter(profile => !selectedWidths || selectedWidths.includes(profile.width));
+  assert.ok(selected.length, 'LAYOUT_WIDTHS did not select a profile');
+  const targets = { chromium, webkit };
+  const engines = (process.env.LAYOUT_ENGINES || 'chromium').split(',').map(item => item.trim());
+  const report = { results: [], failures: [], pageErrors: [] };
+  await Promise.all(engines.map(async engine => {
+    assert.ok(targets[engine], `Unsupported layout engine ${engine}`);
+    const browser = await targets[engine].launch(engine === 'chromium' ? {
+      executablePath: process.env.BROWSER_EXECUTABLE, args: ['--no-sandbox'],
+    } : {});
+    try {
+      for (const profile of selected) await auditProfile(browser, engine, profile, report);
+    } finally {
+      await browser.close();
+    }
+  }));
+  console.log(JSON.stringify(report, null, 2));
+  if (report.failures.length || report.pageErrors.length) process.exitCode = 1;
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });

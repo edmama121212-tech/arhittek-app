@@ -73,9 +73,9 @@
     </div>
 
     <button type="button" class="btn btn-secondary" id="invSheet-payment" hidden>Записать расход из бюджета</button>
-    <div style="display:flex;gap:8px;margin-top:6px;">
-      <button class="btn btn-primary" style="flex:1;" onclick="saveInvoiceSheet()">💾 Сохранить</button>
-      <button class="btn" style="flex:0 0 auto;background:rgba(224,82,82,0.15);color:var(--red);border:1px solid rgba(224,82,82,0.35);" onclick="deleteInvoiceSheet()">🗑 Удалить</button>
+    <div class="sheet-actions">
+      <button type="button" class="btn btn-primary" onclick="saveInvoiceSheet()">💾 Сохранить</button>
+      <button type="button" class="btn btn-danger" onclick="deleteInvoiceSheet()">🗑 Удалить</button>
     </div>
   </div>
 </div>
