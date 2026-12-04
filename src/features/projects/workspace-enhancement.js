@@ -144,18 +144,30 @@ function refresh(){
    card(construction?'Деньги на объекте':'Осталось получить',money(construction?objectMoney.cashRemaining:payment.remaining));
  overview.innerHTML=`<div class="project-eyebrow">${esc(findCategory(p.category_id)?.name||'Новый проект')}</div><h3>${esc($('pf-name').value||'Начнём с основного')}</h3><p class="project-note">${esc(findStatus(p.status_id)?.name||'В работе')} · ${$('pf-end').value?'Срок: '+esc(fmtDate($('pf-end').value)):'Укажите срок проекта'}</p>`+(admin?`<div class="project-metrics">${receipts}</div>`:'');
  economy.innerHTML=admin?(construction?'<p class="project-note">Бюджет стройки, накладные и прямые оплаты клиента доступны в карточке объекта.</p>':`<div class="project-equation"><span>Стоимость договора <b>${esc(money(p.price))}</b></span><span>− Прямые расходы <b>${esc(money(p.expenses))}</b></span><span>− Вознаграждения команды <b>${esc(money(total))}</b></span><span class="project-total">Компании при полной оплате <b>${esc(money(p.price-p.expenses-total))}</b></span></div><p class="project-note">Оклады, аренда и другие общие расходы учитываются за месяц отдельно.</p>`):'';
+ const mainRate=$('pf-feepercent'),mainRateField=mainRate.closest('.field');
+ mainRate.readOnly=false;mainRateField.hidden=false;
  if(construction){
    methods.hidden=true;baseField.hidden=true;
-   compensation.querySelector('.accent-title').textContent='Открытая наценка компании';
-   $('pf-feepercent').closest('.field').querySelector('label').textContent='Наценка ARHITTEK, %';
+   compensation.querySelector('.accent-title').textContent='Гонорар компании';
+   mainRateField.querySelector('label').textContent='Наценка ARHITTEK, %';
    $('pf-employee-fee').closest('.field').querySelector('label').textContent='Ответственный за объект';
    $('pf-co-feepercent').closest('.field').hidden=true;addSecond.hidden=true;
    const source=state.projects.find(item=>item.id===p.id)||p;
-   const fee=constructionCompanyMarkup({...source,fee_percent:p.fee_percent},getConstructionExpenses(source).expenses);
-   $('team-main-result').innerHTML='<span>Наценка компании по документам</span><strong>'+esc(constructionMoney(fee.companyMarkupAmount))+'</strong>';
-   teamSummary.innerHTML='<h3>Компания и команда объекта</h3><p class="project-note">Наценка начисляется на расходы объекта. Ответственный сотрудник не получает её автоматически; его выплаты учитываются отдельно.</p>';
-   baseNote.textContent='Материалы, работы, доставка и другие расходы × сохранённая ставка. Сам аванс наценку не создаёт.';
-   $('pf-compensation-summary').innerHTML='<p class="project-note">Суммы расходов, наценка и деньги заказчика показаны в карточке объекта.</p>';
+   const terms=state.financialJournal?.workspace;
+   const hasSavedTerms=!!source.id&&(Object.hasOwn(terms?.construction_fee_agreements||{},source.id)||
+     Object.hasOwn(terms?.construction_fee_percentage_terms||{},source.id));
+   const fee=hasSavedTerms?getConstructionFinancials(source):
+     constructionCompanyMarkup({...source,fee_percent:p.fee_percent},getConstructionExpenses(source).expenses);
+   mainRate.readOnly=hasSavedTerms;mainRateField.hidden=fee.feeMode==='fixed';
+   $('team-main-result').innerHTML='<span>'+(fee.feeMode==='fixed'?'Фиксированный гонорар':'Наценка компании по документам')+
+     '</span><strong>'+esc(constructionMoney(hasSavedTerms?fee.accruedFee:fee.companyMarkupAmount))+'</strong>';
+   teamSummary.innerHTML='<h3>Компания и команда объекта</h3><p class="project-note">'+
+     (fee.feeMode==='fixed'?'У объекта фиксированный гонорар компании.':'Наценка начисляется на расходы объекта.')+
+     ' Выплаты сотрудникам учитываются отдельно.</p>';
+   baseNote.textContent=hasSavedTerms
+     ? 'Условия гонорара меняются в карточке объекта.'
+     : 'Материалы, работы, доставка и другие расходы × сохранённая ставка. Сам аванс наценку не создаёт.';
+   $('pf-compensation-summary').innerHTML='<p class="project-note">Суммы расходов, гонорар и деньги заказчика показаны в карточке объекта.</p>';
  }else{
    compensation.querySelector('.accent-title').textContent='Вознаграждение команды';
    $('pf-feepercent').closest('.field').querySelector('label').textContent='Ставка, %';

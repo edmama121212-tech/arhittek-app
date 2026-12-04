@@ -44,20 +44,20 @@ const checks=[];async function check(name,fn){try{await fn();checks.push({name,p
  insert into public.invoices values('${ID(4)}','${ID(1)}','1',current_date,'Материал',100000,false,null,'Смеси для подготовки стен');`);
  await check('Prepared installation creates successfully against current referenced schema',()=>db.exec(fs.readFileSync(path.join(ROOT,'supabase/client-portal-draft.sql'),'utf8')));
  if(checks.some(c=>!c.pass))throw Error(checks[0].error);
- await db.exec("alter table public.projects add column client_name text default '',add column phone text default '',add column created_at timestamptz default now(),add column completed_at timestamptz,add column advance numeric,add column expenses numeric,add column balance numeric,add column fee_paid numeric;");
+ await db.exec("alter table public.projects add column client_name text default '',add column phone text default '',add column created_at timestamptz default now(),add column updated_at timestamptz default now(),add column completed_at timestamptz,add column advance numeric,add column expenses numeric,add column balance numeric,add column fee_paid numeric;");
  await db.exec(fs.readFileSync(path.join(ROOT,'supabase/client-portal-isolation.sql'),'utf8'));
  await db.exec(`
   create schema arhittek_finance;
   create table arhittek_finance.settings(singleton boolean primary key,active boolean,zero_start_date date,activated_at timestamptz);
   insert into arhittek_finance.settings values(true,true,current_date,now());
-  create table arhittek_finance.operations(id integer primary key,changes jsonb,reverses integer);
+  create table arhittek_finance.operations(id uuid primary key,changes jsonb,reverses uuid);
   insert into arhittek_finance.operations values
-    (1,'{"${ID(1)}":115000}',null),
-    (2,'{"${ID(1)}":-100000}',null),
-    (3,'{"${ID(1)}":-5000}',null),
-    (4,'{"${ID(2)}":900000}',null),
-    (5,'{"${ID(1)}":-8000}',null),
-    (6,'{"${ID(1)}":8000}',5);
+    ('${ID(1)}','{"${ID(1)}":115000}',null),
+    ('${ID(2)}','{"${ID(1)}":-100000}',null),
+    ('${ID(3)}','{"${ID(1)}":-5000}',null),
+    ('${ID(4)}','{"${ID(2)}":900000}',null),
+    ('${ID(5)}','{"${ID(1)}":-8000}',null),
+    ('${ID(6)}','{"${ID(1)}":8000}','${ID(5)}');
   create function arhittek_finance.object_cash_map(accounts jsonb) returns jsonb language sql stable as $$select accounts$$;
   create function arhittek_finance.balances() returns jsonb language sql stable as $$select jsonb_build_object('${ID(1)}',10000,'${ID(2)}',900000)$$;
   create function arhittek_finance.amount(b jsonb,k text) returns numeric language sql immutable as $$select coalesce((b->>k)::numeric,0)$$;
@@ -584,6 +584,113 @@ const checks=[];async function check(name,fn){try{await fn();checks.push({name,p
   await db.exec("set test.employee_session='admin'");
   await assert.rejects(clientSource(hash),/Access denied/);
   await setStaffHeader(null);
+ });
+ const changeFee=async(project,terms,op,revision)=>(await db.query(
+  "select public.confirm_financial_operation('set_site_fee_terms',$1,$2,$3) j",
+  [{project_id:project,...terms},ID(op),revision]
+ )).rows[0].j;
+ await check('Fee terms migration wraps the finance journal and restricts writes to the registered owner',async()=>{
+  await ownerMode();
+  // Use the existing portal and owner permissions with an isolated journal fixture.
+  await db.exec(`
+    alter table arhittek_finance.settings add column revision bigint not null default 9;
+    create table arhittek_finance.workspace_requests(id uuid primary key,request jsonb,revision bigint,actor uuid);
+    create table arhittek_finance.plan_history(request_id uuid,entity text,before_value jsonb,after_value jsonb,actor uuid);
+    create function arhittek_finance.actor() returns uuid language plpgsql as $$declare actor_id uuid; begin
+      select employee_id into actor_id from public.current_session_employee() where is_admin;
+      if actor_id is null then raise insufficient_privilege using message='Finance requires owner'; end if;
+      return actor_id;
+    end$$;
+    create function arhittek_finance.construction_readonly(p_id uuid) returns boolean language sql stable as $$
+      select exists(select 1 from public.projects p join public.categories c on c.id=p.category_id
+        join public.departments d on d.id=c.department_id where p.id=p_id and d.name='Строительный отдел')
+    $$;
+    create function arhittek_finance.money(n numeric) returns numeric language plpgsql as $$begin
+      if abs(n)>1000000000000 or n<>round(n,2) then raise invalid_parameter_value; end if; return n;
+    end$$;
+    create function arhittek_finance.workspace() returns jsonb language plpgsql security definer as $$begin
+      perform arhittek_finance.actor();
+      return jsonb_build_object('construction_fee_agreements',
+        (select coalesce(jsonb_object_agg(project_id,agreed_amount),'{}') from arhittek_finance.construction_fee_agreements));
+    end$$;
+    create function arhittek_finance.command(cmd text,p jsonb,op uuid,expected bigint)
+    returns jsonb language sql as $$select jsonb_build_object('prior_command',cmd)$$;
+    create function public.confirm_financial_operation(p_command text,p_payload jsonb,p_operation uuid,p_revision bigint)
+    returns jsonb language sql as $$select arhittek_finance.command(p_command,p_payload,p_operation,p_revision)$$;
+    create function public.get_financial_journal() returns jsonb language sql security definer as $$
+      select jsonb_build_object('revision',revision,'workspace',arhittek_finance.workspace())
+        from arhittek_finance.settings where singleton
+    $$;
+    grant usage on schema arhittek_finance to anon;
+  `);
+  const migration=fs.readdirSync(path.join(ROOT,'supabase/migrations')).find(name=>name.endsWith('_construction_fee_terms.sql'));
+  await db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations',migration),'utf8'));
+  const legacy=(await db.query("select public.confirm_financial_operation('set_site_fee_agreement','{}',$1,9) j",[ID(120)])).rows[0].j;
+  assert.deepEqual(legacy,{prior_command:'set_site_fee_agreement'});
+  await db.exec("set test.employee_session='legacy-admin';set role anon");
+  await assert.rejects(changeFee(ID(1),{mode:'percent',rate:20},121,9),/доступны только владельцу/);
+  await assert.rejects(db.query('select * from arhittek_finance.construction_fee_percentage_terms'),/permission denied/);
+  await assert.rejects(db.query("select arhittek_finance.command_before_site_fee_terms('set_site_fee_agreement','{}',$1,9)",[ID(122)]),/permission denied/);
+ });
+ await check('Switching published terms updates the rate atomically and preserves receipts and grants',async()=>{
+  await ownerMode();
+  const beforePublication=await settingsFor(ID(1));
+  await db.query('select public.configure_construction_client_project($1,true,true,true,$2)',[ID(1),beforePublication.revision]);
+  const basePublication=await settingsFor(ID(1));
+  const oldProject=(await db.query('select fee_percent,updated_at from public.projects where id=$1',[ID(1)])).rows[0];
+  assert.equal(Number(oldProject.fee_percent),15);
+  const current=await changeFee(ID(1),{mode:'percent',rate:22.25},123,9);
+  assert.equal(current.revision,10);
+  assert.deepEqual(current.workspace.construction_fee_agreements,{});
+  assert.deepEqual(current.workspace.construction_fee_percentage_terms,{[ID(1)]:22.25});
+  assert((await db.query('select updated_at from public.projects where id=$1',[ID(1)])).rows[0].updated_at>oldProject.updated_at);
+  const settings=await settingsFor(ID(1));
+  assert.equal(settings.revision,basePublication.revision+1);
+  assert.equal(settings.cost_facts_complete,true);
+  assert.equal(settings.cash_history_complete,true);
+  assert.equal((await changeFee(ID(1),{mode:'percent',rate:22.25},123,9)).revision,10);
+  await assert.rejects(changeFee(ID(1),{mode:'percent',rate:15},123,10),/уже подтверждена/);
+  await assert.rejects(changeFee(ID(1),{mode:'percent',rate:15},124,9),/Данные изменились/);
+  await serviceMode();
+  const currentSnapshot=await clientSource(activeAccountHash);
+  assert.equal(currentSnapshot.contract.company_fee_rate,22.25);
+  assert.deepEqual(currentSnapshot.accounting,{received:115000,spent:105000,remaining:10000,fee_from_budget:5000,fee_paid:35000,fee_agreed:null});
+  await ownerMode();
+  await db.query('update public.invoices set amount=amount+1 where id=$1',[ID(4)]);
+  const fixed=await changeFee(ID(1),{mode:'fixed',amount:0},125,10);
+  assert.equal(fixed.revision,11);
+  assert.deepEqual(fixed.workspace.construction_fee_agreements,{[ID(1)]:0});
+  assert.deepEqual(fixed.workspace.construction_fee_percentage_terms,{});
+  assert.equal((await settingsFor(ID(1))).cost_facts_complete,false);
+  await serviceMode();
+  assert.deepEqual((await clientSource(activeAccountHash)).accounting,{...currentSnapshot.accounting,fee_agreed:0});
+  await ownerMode();
+  assert.equal((await settingsFor(ID(1))).saved_markup_percent,22.25);
+  const zero=await changeFee(ID(1),{mode:'percent',rate:0},126,11);
+  assert.deepEqual(zero.workspace.construction_fee_agreements,{});
+  assert.deepEqual(zero.workspace.construction_fee_percentage_terms,{[ID(1)]:0});
+  await serviceMode();
+  const zeroSnapshot=await clientSource(activeAccountHash);
+  assert.equal(zeroSnapshot.contract.company_fee_rate,0);
+  assert.equal(zeroSnapshot.costFactsComplete,false);
+  assert.deepEqual(zeroSnapshot.accounting,currentSnapshot.accounting);
+ });
+ await check('A fixed agreement supports publication without a prior rate and rejects invalid terms',async()=>{
+  await ownerMode();
+  const draft=ID(130);
+  await db.query('insert into public.projects(id,name,category_id) values($1,$2,$3)',[draft,'Fixed fixture',ID(11)]);
+  for(const rate of [100.01,-1,14.555,'20']){
+    await assert.rejects(changeFee(draft,{mode:'percent',rate},131,12),/Укажите процент/);
+  }
+  await assert.rejects(changeFee(draft,{mode:'fixed',amount:-1},131,12),/не может быть отрицательным/);
+  await assert.rejects(changeFee(draft,{mode:'fixed',amount:1,rate:5},131,12),/фиксированную сумму/);
+  await assert.rejects(changeFee(ID(999),{mode:'fixed',amount:1},131,12),/объект недоступен/);
+  const fixed=await changeFee(draft,{mode:'fixed',amount:32000.50},132,12);
+  assert.equal(fixed.workspace.construction_fee_agreements[draft],32000.50);
+  assert.equal((await settingsFor(draft)).saved_markup_percent,0);
+  assert.equal((await settingsFor(draft)).published,false);
+  const published=(await db.query('select public.configure_construction_client_project($1,true,false,true,0) c',[draft])).rows[0].c;
+  assert.equal(published.published,true);
  });
  await db.close();for(const c of checks)console.log((c.pass?'PASS ':'FAIL ')+c.name+(c.pass?'':'\n'+c.error));console.log(JSON.stringify({passed:checks.filter(c=>c.pass).length,total:checks.length}));if(checks.some(c=>!c.pass))process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1;});

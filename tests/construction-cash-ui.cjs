@@ -74,7 +74,7 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
   const row=buildExportRows()['Проекты'][0];
   return [unpaid.cashRemaining,unpaid.cashOverspend,unpaid.advanceShortfall,paid.cashRemaining,paid.cashOverspend,paid.unpaidInvoices,
     labels,row['Остаток'],row['Перерасход по объекту']];
- },[1000,0,0.08,0,0.08,0,['Поступления в бюджет','Потрачено из бюджета','Сумма накладных','Сумма работ','Полученный гонорар','Остаток бюджета объекта','Остаток гонорара'],0,0.08]);
+ },[1000,0,0.08,0,0.08,0,['Поступления в бюджет','Потрачено из бюджета','Сумма накладных','Сумма работ','Остаток бюджета объекта','Начислено гонорара','Полученный гонорар','Осталось выплатить'],0,0.08]);
  await fresh();
  await check('A one-kopeck mismatch is caught and arithmetic noise is ignored',()=>{
   const p=state.projects[0];state.ledger=[];state.invoices=[{project_id:p.id,item_type:'Материал',amount:0.1},{project_id:p.id,item_type:'Работа',amount:0.2}];
@@ -131,15 +131,15 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
   const expectedBalance=fmtMoney(3210.54);
   const exportRow=buildExportRows()['Проекты'][0];
   return [
-    detail,list,detail.slice(0,-1).every(text=>__pdfText.includes(text)),__pdfText.some(text=>text.includes('по журналу')),
-    amounts.at(-2)===expectedBalance,
-    amounts.at(-1)===fmtMoney(373)+'Изменить сумму',
+    detail,list,detail.every(text=>__pdfText.includes(text)),__pdfText.some(text=>text.includes('по журналу')),
+    amounts[detail.indexOf('Остаток бюджета объекта')]===expectedBalance,
+    amounts.at(-1)===fmtMoney(373)&&document.querySelector('[data-edit-site-fee-terms]')?.textContent==='Условия гонорара',
     labels('#constructionList .obj-card:first-child .fee-row .fv').at(-1)===expectedBalance,
     __pdfText[__pdfText.indexOf('Остаток бюджета объекта')+1]===fmt(3210.54)+' руб.',
     amounts.slice(2,4).join('|')===[fmtMoney(40000),fmtMoney(1750.25)].join('|'),
     [exportRow['Сумма накладных'],exportRow['Сумма работ']],
   ];
- },[['Поступления в бюджет','Потрачено из бюджета','Сумма накладных','Сумма работ','Полученный гонорар','Остаток бюджета объекта','Остаток гонорара'],['Поступления в бюджет','Потрачено из бюджета','Полученный гонорар','Остаток бюджета объекта'],true,false,true,true,true,true,true,[40000,1750.25]]);
+ },[['Поступления в бюджет','Потрачено из бюджета','Сумма накладных','Сумма работ','Остаток бюджета объекта','Начислено гонорара','Полученный гонорар','Осталось выплатить'],['Поступления в бюджет','Потрачено из бюджета','Полученный гонорар','Остаток бюджета объекта'],true,false,true,true,true,true,true,[40000,1750.25]]);
  await fresh();
  await check('Completed objects retain their archived figures in the list and detail',()=>{
   const project=state.projects[0],status=state.statuses.find(item=>item.name==='Завершён');

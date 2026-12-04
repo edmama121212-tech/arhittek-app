@@ -49,22 +49,17 @@ function renderObjectSummary(p){
 
   if(state.financialDataReady===false||state.financialDataError){el.innerHTML='<div class="note">Финансовые данные не подтверждены. Обновите приложение.</div>';return;}
   const fin=getConstructionFinancials(p);
-  const editableAgreement=!!state.financialJournal?.workspace?.construction_fee_agreements;
-  const editAgreement=editableAgreement?
-    '<button type="button" class="btn btn-secondary" style="display:block;width:auto;margin-inline-start:auto;padding:6px 12px;font-size:12px;" data-edit-site-fee-agreement>'+
-    (fin.remainingFee===null?'Указать сумму':'Изменить сумму')+'</button>':'';
-  const remainingFee=fin.remainingFee===null?
-    '<span style="display:block;white-space:normal;">Сумма не указана</span>':fmtMoney(fin.remainingFee);
+  const editableTerms=isOwner()&&!!state.financialJournal?.workspace?.construction_fee_agreements;
+  const editTerms=editableTerms?
+    '<button type="button" class="btn btn-secondary" style="display:block;width:auto;margin-inline-start:auto;padding:6px 12px;font-size:12px;" data-edit-site-fee-terms>Условия гонорара</button>':'';
 
   el.innerHTML = `
-    <div class="fee-card">${constructionSummaryHtml(fin)}
-      <div class="fee-row"><div class="fl">Остаток гонорара</div><div class="fv">${remainingFee}${editAgreement}</div></div>
-    </div>
-    ${constructionFeeActionsHtml(p)}
+    <div class="fee-card">${constructionSummaryHtml(fin)}${editTerms}</div>
+    ${constructionFeeActionsHtml(p,fin)}
     <div id="objIncomeHistoryBlock"></div>
   `;
-  const agreementButton=el.querySelector('[data-edit-site-fee-agreement]');
-  if(agreementButton)agreementButton.onclick=()=>ARHITTEKJournal.editSiteFeeAgreement(p.id);
+  const termsButton=el.querySelector('[data-edit-site-fee-terms]');
+  if(termsButton)termsButton.onclick=()=>ARHITTEKJournal.editSiteFeeTerms(p.id);
   const feeButton=el.querySelector('[data-record-site-fee]');
   if(feeButton)feeButton.onclick=()=>ARHITTEKJournal.receiveSiteFee(p.id);
   el.querySelectorAll('[data-site-fee-plan]').forEach(button=>{
@@ -73,12 +68,13 @@ function renderObjectSummary(p){
   renderObjectIncomeHistory(p.id);
 }
 
-function constructionFeeActionsHtml(project){
+function constructionFeeActionsHtml(project,fin){
   const journal=state.financialJournal,fees=journal?.active&&journal.workspace?.construction_fees_received;
   const confirmed=fees&&typeof fees==='object',held=Number(journal?.balances?.['project:'+project.id]||0);
   const pending=window.ARHITTEKJournal?.pendingSiteFee?.(project.id);
-  const disabled=!confirmed||(!pending&&held<=0&&!journal.workspace.construction_fee_sources)||!!state.financialDataError;
-  const plans=(journal?.workspace?.items||[]).filter(item=>item.project_id===project.id&&item.direction==='release'&&Number(item.remaining)>0);
+  const supportsDirect=!!journal?.workspace?.construction_fee_sources,directOnly=fin.feeMode==='percent';
+  const disabled=!confirmed||(!pending&&!supportsDirect&&(directOnly||held<=0))||!!state.financialDataError;
+  const plans=directOnly?[]:(journal?.workspace?.items||[]).filter(item=>item.project_id===project.id&&item.direction==='release'&&Number(item.remaining)>0);
   const planned=plans.map(item=>'<button type="button" class="btn btn-secondary" data-site-fee-plan="'+escapeHtml(item.key)+'" '+(disabled||pending||held<=0?'disabled':'')+'>Подтвердить по плану «'+escapeHtml(item.label)+'» · '+fmtMoney(item.remaining)+'</button>').join('');
   return planned+'<button type="button" class="btn btn-primary" data-record-site-fee '+(disabled?'disabled':'')+'>'+(pending?'Проверить запись гонорара':plans.length?'Записать гонорар вне плана':'Записать полученный гонорар')+'</button>';
 }

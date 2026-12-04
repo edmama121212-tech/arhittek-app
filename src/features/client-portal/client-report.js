@@ -216,6 +216,7 @@
       y += 75;
       heading('Гонорар ARHITTEK');
       if (accounting) {
+        row('Начислено', '', accounting.fee_agreed_kopeks === null ? 'Сумма не указана' : amount(accounting.fee_agreed_kopeks));
         row('Выплачено', '', amount(accounting.fee_paid_kopeks));
         row('Осталось выплатить', '', accounting.fee_agreed_kopeks === null ? 'Сумма не указана' : amount(accounting.fee_remaining_kopeks));
         if (accounting.fee_from_budget_kopeks) row('На гонорар из бюджета', '', amount(accounting.fee_from_budget_kopeks));

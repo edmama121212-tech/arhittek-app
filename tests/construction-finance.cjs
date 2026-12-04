@@ -484,15 +484,15 @@ check('Existing card: an advance alone or a changed planned budget creates no ma
 });
 check('Existing card: unpaid documents affect the calculation but do not spend cash',()=>{
  const app=cardFixture({ledger:[operation('receipt','advance',115000)],invoices:[invoice('document',100000)]}),f=app.getConstructionFinancials(object());
- assert.equal(f.balance,115000);assert.equal(f.unpaidInvoices,100000);assert.equal(f.companyMarkupAmount,15000);assert.equal(f.calculatedAdvanceBalance,0);
+ assert.equal(f.balance,115000);assert.equal(f.unpaidInvoices,100000);assert.equal(f.companyMarkupAmount,15000);assert.equal(f.calculatedAdvanceBalance,15000);
 });
 check('Existing card: partial payment changes cash once without a second cost or fee',()=>{
  const app=cardFixture({ledger:[operation('receipt','advance',115000),operation('paid','project_expense',20000,{description:'[invoice-payment:document]'})],invoices:[invoice('document',100000)]}),f=app.getConstructionFinancials(object());
- assert.equal(f.balance,95000);assert.equal(f.unpaidInvoices,80000);assert.equal(f.companyMarkupBase,100000);assert.equal(f.companyMarkupAmount,15000);assert.equal(f.calculatedAdvanceBalance,0);
+ assert.equal(f.balance,95000);assert.equal(f.unpaidInvoices,80000);assert.equal(f.companyMarkupBase,100000);assert.equal(f.companyMarkupAmount,15000);assert.equal(f.calculatedAdvanceBalance,15000);
 });
 check('Existing card: direct client purchase is included in markup but never deducted twice from the advance',()=>{
  const app=cardFixture({ledger:[operation('receipt','advance',15000)],invoices:[invoice('direct',100000,{paid_by_client:true})]}),f=app.getConstructionFinancials(object());
- assert.equal(f.balance,15000);assert.equal(f.directPaid,100000);assert.equal(f.companyMarkupAmount,15000);assert.equal(f.calculatedAdvanceBalance,0);
+ assert.equal(f.balance,15000);assert.equal(f.directPaid,100000);assert.equal(f.companyMarkupAmount,15000);assert.equal(f.calculatedAdvanceBalance,15000);
 });
 check('Existing card: legacy rates and recorded company fee remain intact and generate no employee commission',()=>{
  const app=cardFixture({invoices:[invoice('document',100000)]});
@@ -536,8 +536,10 @@ check('Construction summary separates invoices, work, confirmed payments and com
   ['Потрачено из бюджета',94000.56],
   ['Сумма накладных',100000],
   ['Сумма работ',1750.25],
-  ['Полученный гонорар',9000],
   ['Остаток бюджета объекта',20999.44],
+  ['Начислено гонорара · 15% сверху',27262.54],
+  ['Полученный гонорар',9000],
+  ['Осталось выплатить',18262.54],
  ]);assert.equal(JSON.stringify(app.state),before);
 });
 check('Completed pre-journal objects show saved figures while recent objects use the live journal',()=>{

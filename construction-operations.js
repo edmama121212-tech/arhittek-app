@@ -493,13 +493,16 @@
         return;
       }
       const rate=settings.saved_markup_percent??project.fee_percent;
+      const fixedFee=state.financialJournal?.workspace?.construction_fee_agreements?.[project.id]??null;
+      const feeForReview=fixedFee!==null?'фиксированный гонорар '+fmtMoney(fixedFee):
+        'ставка наценки '+(rate===null||rate===undefined?'не указана':rate+'%');
       const account=settings.account,customTerm=accountAvailable(account)&&account.expires_at!==null;
       const showAccount=isOwner()&&settings.published&&Object.hasOwn(settings,'account');
       const editAccount=!account||editingAccount;
       if(linkTerm===null||(linkTerm==='current'&&!customTerm))linkTerm=customTerm?'current':'completion';
-      panel.innerHTML='<h3>Доступ заказчика</h3><p class="note">Заказчик увидит этот объект в режиме просмотра. В кабинете доступны поступления, расходы по накладным и работам, остаток бюджета, выплаченный и оставшийся гонорар, этапы и опубликованные документы. Данные команды и общий баланс компании скрыты.</p>'+
+      panel.innerHTML='<h3>Доступ заказчика</h3><p class="note">Заказчик увидит этот объект в режиме просмотра. В кабинете доступны поступления, расходы по накладным и работам, остаток бюджета, начисленный, выплаченный и оставшийся гонорар, этапы и опубликованные документы. Данные команды и общий баланс компании скрыты.</p>'+
         (!settings.portal_enabled?'<p class="note">Кабинет заказчика ещё не включён.</p>':'')+
-        '<label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0"><input type="checkbox" role="switch" data-confirm-markup><span>Расходы по документам и ставка наценки '+escapeHtml(rate===null||rate===undefined?'не указана':rate+'%')+' проверены</span></label>'+
+        '<label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0"><input type="checkbox" role="switch" data-confirm-markup><span>Расходы по документам и '+escapeHtml(feeForReview)+' проверены</span></label>'+
         '<label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0"><input type="checkbox" role="switch" data-confirm-cash><span>История поступлений и выплат объекта сверена</span></label>'+
         (showAccount?'<div class="field" style="margin:12px 0"><label for="client-link-term">Срок доступа</label><select id="client-link-term" data-link-term>'+
           (customTerm?'<option value="current">Текущий срок</option>':'')+'<option value="completion">До завершения объекта</option><option value="7">7 дней</option><option value="30">30 дней</option><option value="90">90 дней</option><option value="date">До даты</option></select></div>'+
@@ -533,7 +536,7 @@
       }
       bindAccount(panel.querySelector('[data-client-account]'),term,date);
       panel.querySelector('[data-publish]').onclick=()=>{
-        if(!panel.querySelector('[data-confirm-markup]').checked){notice('Подтвердите проверку расходов и ставки наценки');return;}
+        if(!panel.querySelector('[data-confirm-markup]').checked){notice('Подтвердите проверку расходов и условий гонорара');return;}
         perform(async()=>{
           settings=await portalRpc('configure_construction_client_project',{p_project_id:project.id,p_published:true,p_confirm_history:panel.querySelector('[data-confirm-cash]').checked,p_confirm_markup:true,p_expected_revision:settings.revision});
           draw();notice('Данные объекта подготовлены для заказчика');

@@ -38,7 +38,7 @@ function snapshot() {
     project: {reference: scope, name: 'Ремонт квартиры с перепланировкой прихожей и гостиной', address: 'Грозный, тестовый адрес объекта', status: 'В работе'},
     pricing: {terms_confirmed: false, fee_basis: 'actual_cost_markup', fee_rate_bps: 1500, fee_mode: 'on_top', cost_facts_complete: false, confirmed_cost_base_kopeks: null, fee_total_kopeks: null, chargeable_cost_total_kopeks: null},
     cash: {classification_ok: true, received_kopeks: 910000000000, direct_paid_kopeks: 0, company_spent_kopeks: 2000000, fee_allocated_kopeks: 0, refunded_kopeks: 0, held_kopeks: 909998000000, accountable_outstanding_kopeks: 0},
-    accounting: {received_kopeks: 910000000000, spent_kopeks: 2000000, remaining_kopeks: 909998000000, fee_from_budget_kopeks: 0, fee_paid_kopeks: 0, fee_agreed_kopeks: null, fee_remaining_kopeks: null},
+    accounting: {received_kopeks: 910000000000, spent_kopeks: 2000000, remaining_kopeks: 909998000000, fee_from_budget_kopeks: 0, fee_paid_kopeks: 600000, fee_agreed_kopeks: 27000000, fee_remaining_kopeks: 26400000},
     stages: [{id: 'stage-1', scope_ref: scope, name: 'Подготовка и проверка документации', status: 'planned', due_date: '2025-01-31', completed_at: null}],
     work_items: [], invoices: [bill, work], other_costs: [], refunds: [],
     receipts: [{id: 'receipt-1', scope_ref: scope, title: 'Пополнение бюджета', date: '2025-01-10', amount_kopeks: 910000000000}],
@@ -174,6 +174,10 @@ async function checkProfile(browser, engine, profile) {
     assert.equal(events.calls.filter(call => call.endpoint === 'login').length, 1);
     assert.equal(events.calls.filter(call => call.endpoint === 'snapshot').length, 2);
     assert.match(await page.locator('#money-content').textContent(), /Остаток бюджета/);
+    const fee = page.locator('#money-content .budget-panel').filter({hasText:'Гонорар ARHITTEK'});
+    assert.deepEqual((await fee.locator('.detail-row').allTextContents()).map(text=>text.replace(/\s/g,'')),[
+      'Начислено270000₽','Выплачено6000₽','Осталосьвыплатить264000₽'
+    ]);
     await fit('summary with large amounts');
     if (engine === 'chromium' && profile.width === 390) await touchGestures(context, page);
 

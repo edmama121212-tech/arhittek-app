@@ -103,6 +103,7 @@ async function units() {
    assert.match(money,/Остаток бюджета235\s000/);
    assert.match(money,/Поступило в бюджет410\s000/);
    assert.match(money,/Потрачено из бюджета175\s000/);
+   assert.match(money,/Начислено50\s000/);
    assert.match(money,/Выплачено35\s000/);
    assert.match(money,/Осталось выплатить15\s000/);
    assert.doesNotMatch(money,/15%/);
@@ -291,6 +292,28 @@ async function browsers() {
    }
   });
   await check('An approved fixture renders company cash and fee independently',async()=>{await open();assert.equal(await page.locator('#portal-content').isVisible(),true);const text=await page.locator('#money-content').textContent();for(const value of ['220','400','150','50'])assert(text.includes(value));assert(text.includes('15% услуг ARHITTEK'));assert(text.includes('сверху'));assert(text.includes('Поступление аванса само по себе не создаёт гонорар'));});
+  await check('Accrued, paid and due fees refresh separately from the project budget',async()=>{
+   const s=fixture();
+   Object.assign(s.invoices[0],{amount_kopeks:6500000,net_amount_kopeks:6500000,company_paid_kopeks:6500000,direct_paid_kopeks:0});
+   Object.assign(s.pricing,{confirmed_cost_base_kopeks:6500000,fee_total_kopeks:975000,chargeable_cost_total_kopeks:7475000});
+   Object.assign(s.cash,{received_kopeks:10000000,direct_paid_kopeks:0,company_spent_kopeks:6500000,fee_allocated_kopeks:0,held_kopeks:3500000});
+   s.receipts[0].amount_kopeks=10000000;
+   s.accounting={received_kopeks:10000000,spent_kopeks:6500000,remaining_kopeks:3500000,fee_from_budget_kopeks:0,fee_paid_kopeks:0,fee_agreed_kopeks:975000,fee_remaining_kopeks:975000};
+   await open({snapshot:s});
+   const accounting=page.locator('#money-content');
+   assert.match(await accounting.textContent(),/Начислено9\s750\s₽Выплачено0\s₽Осталось выплатить9\s750\s₽/);
+   Object.assign(s.pricing,{cost_facts_complete:false,confirmed_cost_base_kopeks:null,fee_total_kopeks:null,chargeable_cost_total_kopeks:null});
+   s.invoices.push({...s.invoices[0],id:'invoice-2',number:'Р-1',kind:'Работа',title:'Укладка плитки',amount_kopeks:3500000,net_amount_kopeks:3500000,company_paid_kopeks:0,documents:[]});
+   s.row_counts.invoices=2;
+   Object.assign(s.accounting,{fee_agreed_kopeks:1500000,fee_paid_kopeks:600000,fee_remaining_kopeks:900000});
+   await page.locator('#refresh-portal').click();
+   await page.locator('#money-content .detail-row').filter({hasText:/Начислено15\s000/}).waitFor();
+   const text=await accounting.textContent();
+   assert.match(text,/Начислено15\s000\s₽Выплачено6\s000\s₽Осталось выплатить9\s000\s₽/);
+   assert.match(text,/Остаток бюджета35\s000\s₽/);
+   assert.doesNotMatch(text,/На гонорар из бюджета/);
+   await open();
+  });
   await check('The saved twenty percent rate is visible in the portal without becoming fifteen',async()=>{const s=fixture();s.pricing.fee_rate_bps=2000;s.pricing.fee_total_kopeks=6000000;s.pricing.chargeable_cost_total_kopeks=36000000;await open({snapshot:s});const text=await page.locator('#money-content').textContent();assert(text.includes('20% услуг ARHITTEK'));assert(!text.includes('15% услуг ARHITTEK'));await open();});
   await check('Only the pinned read-only Supabase Edge API sees the secret in Authorization',async()=>{assert.deepEqual(calls.map(call=>call.endpoint),['login','snapshot']);const request=calls[1];assert.equal(request.method,'POST');assert.equal(request.body,'{}');assert.equal(request.headers.authorization,'Bearer '+TOKEN);assert(!request.url.includes(TOKEN));assert.equal(request.headers.referer,undefined);assert.equal(new URL(page.url()).hash,'');assert.equal(extraRequests.filter(x=>!x.endsWith('favicon.ico')).length,0);});
   await check('A client cannot edit staff, project money, work status or documents',async()=>{assert.equal(await page.locator('#portal-content input,#portal-content textarea,#portal-content select,#portal-content form').count(),0);assert.equal(await page.locator('#login-panel').isVisible(),false);assert.equal(await page.evaluate(()=>window.sb||window.supabase||null),null);});

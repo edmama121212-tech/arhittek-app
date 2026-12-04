@@ -193,6 +193,7 @@
     if (s.cash.refunded_kopeks) spending.append(row('Возвращено вам',rubles(s.cash.refunded_kopeks)));
     const fee = el('div','budget-panel');
     fee.append(el('h3','panel-title','Гонорар ARHITTEK'),
+      row('Начислено',a.fee_agreed_kopeks === null ? 'Сумма не указана' : rubles(a.fee_agreed_kopeks)),
       row('Выплачено',a.fee_paid_kopeks === null ? 'Данные уточняются' : rubles(a.fee_paid_kopeks)),
       row('Осталось выплатить',a.fee_remaining_kopeks !== null ? rubles(a.fee_remaining_kopeks) :
         a.fee_agreed_kopeks === null ? 'Общая сумма не указана' : 'Данные уточняются'));

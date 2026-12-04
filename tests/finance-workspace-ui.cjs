@@ -45,6 +45,13 @@ await db.exec(fs.readFileSync('supabase/migrations/20261202110510_construction_b
 await db.exec(fs.readFileSync('supabase/migrations/20261202111300_invoice_payment_integrity.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261202111325_paid_construction_invoices.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261203121500_correct_construction_fee_receipt_dates.sql','utf8'));
+await db.exec(`create schema arhittek_client_private;
+ create table arhittek_client_private.project_settings(
+  project_id uuid primary key, published boolean, revision bigint, source_fingerprint text, updated_by uuid
+ );`);
+const feeTermsMigration=fs.readdirSync('supabase/migrations').find(name=>name.endsWith('_construction_fee_terms.sql'));
+assert.ok(feeTermsMigration,'fee terms migration exists');
+await db.exec(fs.readFileSync(`supabase/migrations/${feeTermsMigration}`,'utf8'));
 await role(1);
 let j=await snapshot();const activatePayload={reason:'Isolated verified cash',confirmed:true,fingerprint:j.fingerprint,cash:100000,amortization:0,projects:[]};
 const path=require('path'),{chromium,webkit}=require('playwright'),root=path.resolve(__dirname,'..');
@@ -760,12 +767,13 @@ try{
  await denied(()=>db.query('select * from arhittek_finance.construction_fee_agreements'),['42501']);
  await denied(()=>cmd('set_site_fee_agreement',{...agreement,project_id:U(10)},5111,directFee.revision),['22023']);
  await page.evaluate(async id=>{await loadAll();openObjectView(id);},buildId);
- const agreementButton=page.locator('#objSummary [data-edit-site-fee-agreement]');
- eq(await agreementButton.innerText(),'Указать сумму');
- eq(await page.locator('#objSummary .fee-row').last().getByText('Сумма не указана',{exact:true}).isVisible(),true);
+ const agreementButton=page.locator('#objSummary [data-edit-site-fee-terms]');
+ eq(await agreementButton.innerText(),'Условия гонорара');
+ eq(await page.locator('#objSummary .fee-row').last().getByText('—',{exact:true}).isVisible(),true);
  await agreementButton.click();
+ await feeDialog.getByLabel('Способ расчёта').selectOption('fixed');
  await feeDialog.getByLabel('Весь гонорар за услуги по объекту, ₽').fill(String(agreement.amount));
- await feeDialog.getByRole('button',{name:'Сохранить сумму'}).click();
+ await feeDialog.getByRole('button',{name:'Сохранить условия'}).click();
  await feeDialog.waitFor({state:'detached'});
  await page.waitForFunction(()=>!loadAllInFlight);
  const withAgreement=await snapshot(),remaining=async()=>page.evaluate(id=>getConstructionFinancials(state.projects.find(p=>p.id===id)).remainingFee,buildId);
@@ -773,7 +781,7 @@ try{
  eq(withAgreement.workspace.balances,directFee.workspace.balances);
  eq(withAgreement.workspace.construction_month,directFee.workspace.construction_month);
  await denied(()=>cmd('set_site_fee_agreement',{...agreement,amount:100},5112,directFee.revision),['40001']);
- eq(await agreementButton.innerText(),'Изменить сумму');
+ eq(await agreementButton.innerText(),'Условия гонорара');
  const beforeInstallment=await remaining();
  await feeButton.click();
  await feeDialog.getByLabel('Как получен гонорар').selectOption('direct');

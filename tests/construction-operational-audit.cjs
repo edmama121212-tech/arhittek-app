@@ -260,6 +260,106 @@ async function check(name,fn){try{await fn();results.push({name,pass:true});}cat
  await check('A salaried responsible employee does not prevent saving the company markup on a repair',async()=>{
   assert.deepEqual(await run(`(async()=>{openProjectSheet(null);document.getElementById('pf-name').value='Новый ремонт с ответственным на окладе';const category=document.getElementById('pf-category');category.value='build';category.dispatchEvent(new Event('change',{bubbles:true}));document.getElementById('pf-status').value='active';const employee=document.getElementById('pf-employee-fee');employee.value='designer';employee.dispatchEvent(new Event('change',{bubbles:true}));await saveProject();const p=__db.projects.find(row=>row.name==='Новый ремонт с ответственным на окладе');return p?[p.employee_id,p.fee_percent,getProjectFee(p).feeAmount]:{saved:false,toast:document.getElementById('toast').textContent};})()`),['designer',15,0]);
  });
+ a.dom.window.close();a=await app();
+ await check('The repair card accrues 15% above materials and work, then records a separate partial payment',async()=>{
+  assert.deepEqual(await run(`(async()=>{
+    const amounts=()=>{const f=__cash();return [f.budgetRemaining,f.accruedFee,f.companyMarkupRecordedPaid,f.remainingFee];};
+    await __receive(100000);
+    __invoiceForm('Материалы объекта',65000);await addInvoice('repair');
+    await __payBill(__db.invoices[0].id,65000);
+    const materials=amounts();
+    __invoiceForm('Работы по объекту',35000,'Работа');await addInvoice('repair');
+    const materialsAndWork=amounts();
+    window.__journal={version:1,active:true,revision:1,balances:{'project:repair':35000,reserve:0},operations:[],
+      workspace:{as_of:financeToday(),construction_cash_by_project:{repair:35000},construction_budget_activity:{repair:{received:100000,spent:65000}},
+        construction_fees_received:{},construction_fee_agreements:{},construction_fee_sources:true,wallets:[{id:'cash',active:true,is_default:true}],
+        items:[{key:'old-release',project_id:'repair',direction:'release',remaining:10000,label:'План'}]}};
+    await loadAll();openObjectView('repair');
+    const noBudgetPlan=!document.querySelector('#objSummary [data-site-fee-plan]');
+    const entriesBefore=__db.ledger_entries.length;
+    const originalRpc=sb.rpc;
+    let sent=null;
+    sb.rpc=async function(name,args){
+      if(name!=='confirm_financial_operation')return originalRpc.apply(this,arguments);
+      sent=args;
+      if(args.p_command!=='receive_site_fee_direct')return {data:null,error:{message:'Expected a separate receipt'}};
+      __journal.revision++;
+      __journal.workspace.construction_fees_received.repair=args.p_payload.amount;
+      __journal.balances.reserve+=args.p_payload.amount;
+      return {data:__journal,error:null};
+    };
+    document.querySelector('#objSummary [data-record-site-fee]').click();
+    const noBudgetOption=!document.getElementById('journalSiteFeeSource');
+    document.getElementById('journalSiteFeeAmount').value='5000';
+    document.getElementById('journalReason').value='Частичная оплата услуг';
+    await document.getElementById('journalConfirm').onclick();
+    const feeRows=Array.from(document.querySelectorAll('#objSummary .fee-row')).slice(-3).map(row=>[
+      row.querySelector('.fl').textContent, row.querySelector('.fv').textContent.replace(/\\s+/g,' ')]);
+    const paid=amounts();
+    __journal.workspace.construction_fee_agreements.repair=12000;
+    const fixed=amounts();
+    __journal.workspace.construction_fee_agreements.repair=0;
+    const fixedZero=amounts();
+    delete __journal.workspace.construction_fee_agreements.repair;
+    __object().fee_percent=0;
+    const legacyZero=amounts();
+    sb.rpc=originalRpc;
+    return [materials,materialsAndWork,noBudgetPlan,noBudgetOption,sent?.p_command,sent?.p_payload.project_id,
+      entriesBefore===__db.ledger_entries.length,paid,feeRows,fixed,fixedZero,legacyZero];
+  })()`),[[35000,9750,0,9750],[35000,15000,0,15000],true,true,'receive_site_fee_direct','repair',true,
+    [35000,15000,5000,10000],[['Начислено гонорара · 15% сверху','15 000 ₽'],['Полученный гонорар','5 000 ₽'],['Осталось выплатить','10 000 ₽']],
+    [35000,12000,5000,7000],[35000,0,5000,0],[35000,null,5000,null]]);
+ });
+ await check('One fee terms editor switches percentage and fixed terms without posting any money',async()=>{
+  assert.deepEqual(await run(`(async()=>{
+    await loadAll();openObjectView('repair');
+    const find=id=>document.getElementById(id);
+    const open=()=>document.querySelector('#objSummary [data-edit-site-fee-terms]').click();
+    const select=mode=>{find('journalSiteFeeMode').value=mode;find('journalSiteFeeMode').dispatchEvent(new Event('change'));};
+    const submit=()=>find('journalConfirm').onclick();
+    const current=()=>[find('journalSiteFeeMode').value,find('journalSiteFeeRate').value,find('journalAgreedSiteFee').value,
+      find('journalSiteFeePercent').hidden,find('journalSiteFeeFixed').hidden];
+    const amounts=()=>[__cash().budgetRemaining,__cash().companyMarkupRecordedPaid,__cash().accruedFee,__cash().remainingFee];
+    const originalRpc=sb.rpc,commands=[];
+    sb.rpc=async function(name,args){
+      if(name!=='confirm_financial_operation')return originalRpc.apply(this,arguments);
+      const p=args.p_payload,ws=__journal.workspace;
+      commands.push([args.p_command,args.p_revision,p]);
+      if(args.p_command!=='set_site_fee_terms')return {data:null,error:{message:'Expected fee terms'}};
+      ws.construction_fee_percentage_terms??={};
+      if(p.mode==='fixed'){
+        ws.construction_fee_agreements.repair=p.amount;
+        delete ws.construction_fee_percentage_terms.repair;
+      }else{
+        delete ws.construction_fee_agreements.repair;
+        ws.construction_fee_percentage_terms.repair=p.rate;
+        __db.projects.find(project=>project.id==='repair').fee_percent=p.rate;
+      }
+      __journal.revision++;
+      return {data:__journal,error:null};
+    };
+    open();const start=current(),title=find('financialJournalHeading').textContent;
+    select('');await submit();const missingMode=find('journalFormError').textContent.includes('Выберите способ');
+    select('percent');find('journalSiteFeeRate').value='101';await submit();const invalidRate=find('journalFormError').textContent.includes('от 0 до 100%');
+    select('fixed');await submit();const missingSum=find('journalFormError').textContent.includes('Заполните');
+    const noChanges=commands.length===0;
+    find('journalAgreedSiteFee').value='12000';await submit();const fixed=amounts();
+    open();const fixedPrefill=current();
+    select('percent');find('journalSiteFeeRate').value='12.5';await submit();const percent=amounts();
+    open();const percentPrefill=current();
+    find('journalSiteFeeRate').value='0';await submit();const zero=amounts();
+    open();const zeroPrefill=current();find('journalCancel').click();
+    sb.rpc=originalRpc;
+    return [title,start,missingMode,invalidRate,missingSum,noChanges,fixed,fixedPrefill,percent,percentPrefill,zero,zeroPrefill,commands];
+  })()`),['Условия гонорара',['percent','15','',false,true],true,true,true,true,
+    [35000,5000,12000,7000],['fixed','15','12000',true,false],
+    [35000,5000,12500,7500],['percent','12.5','',false,true],
+    [35000,5000,0,0],['percent','0','',false,true],[
+      ['set_site_fee_terms',2,{project_id:'repair',mode:'fixed',amount:12000}],
+      ['set_site_fee_terms',3,{project_id:'repair',mode:'percent',rate:12.5}],
+      ['set_site_fee_terms',4,{project_id:'repair',mode:'percent',rate:0}],
+    ]]);
+ });
  a.dom.window.close();
  const report={role:'foreman_and_director',runtime:'isolated_jsdom_real_application_handlers',passed:results.filter(r=>r.pass).length,total:results.length,failed:results.filter(r=>!r.pass),runtimeErrors};
  console.log(JSON.stringify(report,null,2));if(report.failed.length||runtimeErrors.length)process.exitCode=1;

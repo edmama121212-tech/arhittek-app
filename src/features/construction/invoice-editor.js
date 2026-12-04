@@ -238,7 +238,7 @@ async function exportConstrPdf(projectId){
     doc.setFont('Roboto','bold');
     doc.text(label, margin, y);
     doc.setFont('Roboto','normal');
-    doc.text(fmt(amount)+' руб.', pageWidth-margin, y, {align:'right'});
+    doc.text(amount===null?'—':fmt(amount)+' руб.', pageWidth-margin, y, {align:'right'});
     y += 5.5;
   });
 

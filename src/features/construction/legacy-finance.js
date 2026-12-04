@@ -100,44 +100,52 @@ function getConstructionFinancials(p, ledgerOverride=null){
   const unpaidInvoices=sumConstructionMoney(projectInvoices,i=>window.ARHITTEKCash?.invoicePaymentState({ledger},i,today).remaining??i.amount);
   const undatedCashRows=ledger.filter(e=>e.project_id===p.id&&!e.entry_date&&(CONSTRUCTION_INCOME_TYPES.includes(e.type)||outgoingTypes.includes(e.type))).length;
   const pct = received > 0 ? Math.max(0,Math.min(100,Math.round(cashOutgoing/received*100))) : cashOutgoing>0?100:0;
-  const markup=constructionCompanyMarkup(p,directCosts);
+  const agreedFee=journal?.workspace?.construction_fee_agreements?.[p.id]??null;
+  const agreedRate=journal?.workspace?.construction_fee_percentage_terms?.[p.id]??null;
+  const markup=constructionCompanyMarkup(agreedRate===null?p:{...p,fee_percent:agreedRate},directCosts);
   const companyMarkupRecordedPaid=archivedBudget?sumConstructionMoney(
     [Math.max(0,Number(p.fee_paid)||0),journal.workspace.construction_fees_received?.[p.id]],amount=>amount):
     markup.companyMarkupRecordedPaid;
   const cashRemaining=Math.max(0,balance);
   const budgetRemaining=archivedBudget?Math.round(Number(p.balance||0)*100)/100:cashRemaining;
-  const agreedFee=journal?.workspace?.construction_fee_agreements?.[p.id]??null;
-  const remainingFee=agreedFee===null?null:Math.max(0,Math.round(agreedFee*100)-Math.round(companyMarkupRecordedPaid*100))/100;
+  const percentTerms=agreedRate!==null||(!archivedBudget&&markup.companyMarkupRate>0);
+  const feeMode=agreedFee!==null?'fixed':percentTerms?'percent':null;
+  const accruedFee=feeMode==='percent'?markup.companyMarkupAmount:agreedFee;
+  const remainingFee=accruedFee===null?null:Math.max(0,Math.round(accruedFee*100)-Math.round(companyMarkupRecordedPaid*100))/100;
   // A document-based advance calculation is separate from cash history. A
   // direct client purchase funds the same document without entering our cash.
-  const costFromAdvance=markup.companyMarkupBase===null?null:Math.round((markup.companyMarkupBase-directPaid)*100)/100;
-  const calculatedAdvanceBalance=markup.companyMarkupAmount===null||costFromAdvance===null?null:Math.round((received-costFromAdvance-markup.companyMarkupAmount)*100)/100;
-  const countedAgainstAdvance=markup.companyMarkupAmount===null||costFromAdvance===null?null:costFromAdvance+markup.companyMarkupAmount;
-  const documentaryPct=countedAgainstAdvance===null?null:received>0?Math.max(0,Math.min(100,Math.round(countedAgainstAdvance/received*100))):countedAgainstAdvance>0?100:0;
+  // Only object costs draw on its advance. Earned fees are tracked separately.
+  const costFromAdvance=Math.round((directCosts-directPaid)*100)/100;
+  const calculatedAdvanceBalance=Math.round((received-costFromAdvance)*100)/100;
+  const documentaryPct=received>0?Math.max(0,Math.min(100,Math.round(costFromAdvance/received*100))):costFromAdvance>0?100:0;
   return {received, directPaid, matTotal, workTotal, otherTotal, manualTotal, rolePayouts,
-    directCosts, expenses: totalCosts, cashOutgoing, budgetReceived, budgetSpent, budgetRemaining, archivedBudget, invoiceTotal, unpaidInvoices, undatedCashRows, remainingFee,
+    directCosts, expenses: totalCosts, cashOutgoing, budgetReceived, budgetSpent, budgetRemaining, archivedBudget, invoiceTotal, unpaidInvoices, undatedCashRows, feeMode, accruedFee, remainingFee,
     balance, hasJournalBalance, cashRemaining, cashOverspend:Math.max(0,-balance), pct, isOverspent: balance < 0,...markup,companyMarkupRecordedPaid,costFromAdvance,calculatedAdvanceBalance,documentaryPct,
-    advanceRemaining:calculatedAdvanceBalance===null?null:Math.max(0,calculatedAdvanceBalance),
-    advanceShortfall:calculatedAdvanceBalance===null?null:Math.max(0,-calculatedAdvanceBalance),
-    isCalculatedDeficit:calculatedAdvanceBalance!==null&&calculatedAdvanceBalance<0};
+    advanceRemaining:Math.max(0,calculatedAdvanceBalance),
+    advanceShortfall:Math.max(0,-calculatedAdvanceBalance),
+    isCalculatedDeficit:calculatedAdvanceBalance<0};
 }
 
 function constructionSummaryRows(fin,{includeDocumentTotals=true}={}){
+  const budgetBalance=[fin.archivedBudget?'Остаток при закрытии':'Остаток бюджета объекта',fin.budgetRemaining];
+  const feePaid=['Полученный гонорар',fin.companyMarkupRecordedPaid];
   return [
     ['Поступления в бюджет',fin.budgetReceived],
     ['Потрачено из бюджета',fin.budgetSpent],
     ...(includeDocumentTotals?[
       ['Сумма накладных',fin.invoiceTotal],
       ['Сумма работ',fin.workTotal],
-    ]:[]),
-    ['Полученный гонорар',fin.companyMarkupRecordedPaid],
-    [fin.archivedBudget?'Остаток при закрытии':'Остаток бюджета объекта',fin.budgetRemaining],
+      budgetBalance,
+      [fin.feeMode==='percent'?'Начислено гонорара · '+constructionAmount(fin.companyMarkupRate)+'% сверху':'Начислено гонорара',fin.accruedFee],
+      feePaid,
+      ['Осталось выплатить',fin.remainingFee],
+    ]:[feePaid,budgetBalance]),
   ];
 }
 
 function constructionSummaryHtml(fin,options){
   return constructionSummaryRows(fin,options).map(([label,amount])=>
-    '<div class="fee-row"><div class="fl">'+label+'</div><div class="fv">'+fmtMoney(amount)+'</div></div>'
+    '<div class="fee-row"><div class="fl">'+label+'</div><div class="fv">'+(amount===null?'—':fmtMoney(amount))+'</div></div>'
   ).join('');
 }
 

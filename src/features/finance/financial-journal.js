@@ -86,26 +86,43 @@ function siteFeeKey(id){return 'arhittek_site_fee_'+session.employeeId+'_'+id;}
 function pendingSiteFee(id){
  try{return JSON.parse(sessionStorage.getItem(siteFeeKey(id))||'null');}catch(_){return null;}
 }
-function editSiteFeeAgreement(id){
+function editSiteFeeTerms(id){
  const snap=state.financialJournal,agreements=snap?.workspace?.construction_fee_agreements;
  const project=state.projects.find(p=>p.id===id);
  if(!ready()||!agreements||!project||!isConstructionProject(project)||!canAccessConstructionProject(id)){
   showToast('Обновите данные объекта перед сохранением гонорара');return;
  }
- const amountId='journalAgreedSiteFee';
- sheet('Согласованный гонорар','<p>'+esc(project.name)+'</p>'+
-  row('Получено компанией',getConstructionFinancials(project).companyMarkupRecordedPaid)+
-  field('Весь гонорар за услуги по объекту, ₽',amountId,agreements[id]??'')+
-  '<p class="note">Укажите полную сумму с учётом уже полученных платежей. Чтобы убрать сумму, оставьте поле пустым.</p>',()=>{
-   const input=$(amountId);
-   if(input.validity.badInput)throw new Error('Проверьте сумму гонорара.');
-   const amount=input.value===''?null:positive(amountId);
-   if(amount!==null&&amount>1e12)throw new Error('Проверьте сумму гонорара.');
-   return {command:'set_site_fee_agreement',revision:snap.revision,payload:{project_id:id,amount},successMessage:'Согласованный гонорар сохранён'};
+ const fin=getConstructionFinancials(project),rateId='journalSiteFeeRate',amountId='journalAgreedSiteFee';
+ sheet('Условия гонорара','<p>'+esc(project.name)+'</p>'+
+  row('Получено компанией',fin.companyMarkupRecordedPaid)+
+  '<label class="field">Способ расчёта<select id="journalSiteFeeMode"><option value="">Выберите способ</option>'+
+  '<option value="percent">Процент от расходов</option><option value="fixed">Фиксированная сумма</option></select></label>'+
+  '<div id="journalSiteFeePercent">'+field('Ставка от расходов, %',rateId,fin.companyMarkupRate>0||fin.feeMode==='percent'?fin.companyMarkupRate:'')+
+  '<p class="note">Гонорар начисляется сверху расходов объекта. Заказчик оплачивает его отдельно.</p></div>'+
+  '<div id="journalSiteFeeFixed">'+field('Весь гонорар за услуги по объекту, ₽',amountId,agreements[id]??'')+'</div>',()=>{
+   const mode=$('journalSiteFeeMode').value,payload={project_id:id,mode};
+   if(mode==='percent'){
+    const rate=positive(rateId);
+    if(rate>100)throw new Error('Укажите ставку от 0 до 100%.');
+    payload.rate=rate;
+   }else if(mode==='fixed'){
+    const amount=positive(amountId);
+    if(amount>1e12)throw new Error('Проверьте фиксированную сумму гонорара.');
+    payload.amount=amount;
+   }else throw new Error('Выберите способ расчёта гонорара.');
+   return {command:'set_site_fee_terms',revision:snap.revision,payload,successMessage:'Условия гонорара сохранены'};
  });
- $(amountId).max='1000000000000';
- $(amountId).focus();
- $('journalConfirm').textContent='Сохранить сумму';
+ const method=$('journalSiteFeeMode'),rate=$(rateId),amount=$(amountId);
+ rate.max='100';amount.max='1000000000000';
+ method.value=fin.feeMode??'';
+ const syncFields=()=>{
+  rate.disabled=$('journalSiteFeePercent').hidden=method.value!=='percent';
+  amount.disabled=$('journalSiteFeeFixed').hidden=method.value!=='fixed';
+  $('journalFormError').textContent='';
+ };
+ method.onchange=syncFields;syncFields();
+ method.focus();
+ $('journalConfirm').textContent='Сохранить условия';
 }
 function receiveSiteFee(id){
  const project=(state.projects||[]).find(p=>p.id===id),snap=state.financialJournal;
@@ -113,30 +130,38 @@ function receiveSiteFee(id){
   showToast('Обновите данные объекта перед записью гонорара');return;
  }
  const from='project:'+id,available=num(snap.balances[from]),pending=pendingSiteFee(id),retry={key:siteFeeKey(id),pending};
+ const directOnly=getConstructionFinancials(project).feeMode==='percent';
  if(pending){
+  if(directOnly&&pending.proposal.command!=='receive_site_fee_direct'){
+   showToast('Проверьте прежнюю запись в журнале. Этот гонорар заказчик оплачивает отдельно.');
+   return;
+  }
   const prior=pending.proposal.payload;
   sheet('Проверить запись гонорара','<p>'+esc(project.name)+'</p>'+row('Гонорар к проверке',prior.amount)+
    '<p>'+esc(fmtDate(prior.date))+' · '+esc(prior.reason)+'</p>',()=>pending.proposal,retry);
   $('journalConfirm').textContent='Проверить запись';return;
  }
- const chooseSource=!!snap.workspace.construction_fee_sources;
- if(available<=0&&!chooseSource){showToast('На объекте нет свободных денег для выплаты гонорара');return;}
+ const supportsDirect=!!snap.workspace.construction_fee_sources,chooseSource=supportsDirect&&!directOnly;
+ if(directOnly&&!supportsDirect){showToast('Обновите данные для записи отдельной оплаты гонорара');return;}
+ if(available<=0&&!supportsDirect){showToast('На объекте нет свободных денег для выплаты гонорара');return;}
  const today=snap.workspace.as_of,start=snap.activated_at?ARHITTEKCash.day(new Date(snap.activated_at)):snap.workspace.start_date;
  const accounts=(snap.workspace.wallets||[]).filter(wallet=>wallet.active);
  const source=chooseSource?
   '<label class="field">Как получен гонорар<select id="journalSiteFeeSource"><option value="">Выберите источник</option>'+
-   '<option value="direct">Заказчик оплатил отдельно</option><option value="budget" '+(available<=0?'disabled':'')+'>Получен из бюджета объекта</option></select></label>'+
-   '<div id="journalSiteFeeWalletField" hidden><label class="field">Куда поступили деньги<select id="journalSiteFeeWallet">'+
+   '<option value="direct">Заказчик оплатил отдельно</option><option value="budget" '+(available<=0?'disabled':'')+'>Получен из бюджета объекта</option></select></label>':
+   directOnly?'<p class="note">Заказчик оплатил гонорар отдельно.</p>':'';
+ const walletField=supportsDirect?
+   '<div id="journalSiteFeeWalletField" '+(!directOnly||accounts.length===1?'hidden':'')+'><label class="field">Куда поступили деньги<select id="journalSiteFeeWallet">'+
     (accounts.length===1?'':'<option value="">Выберите счёт</option>')+accounts.map(wallet=>
     '<option value="'+esc(wallet.id)+'">'+esc(wallet.is_default?'Наличные':wallet.name)+'</option>').join('')+
     '</select></label></div>':'';
- sheet('Записать полученный гонорар','<p>'+esc(project.name)+'</p>'+source+
+ sheet('Записать полученный гонорар','<p>'+esc(project.name)+'</p>'+source+walletField+
   field('Сумма, полученная компанией, ₽','journalSiteFeeAmount','','number')+
   field('Дата получения','journalSiteFeeDate',today,'date')+
   field('Основание выплаты','journalReason','','text'),async()=>{
    const amount=positive('journalSiteFeeAmount'),date=$('journalSiteFeeDate').value,current=state.financialJournal;
    if(!date||date>today||start&&date<start)throw new Error('Укажите фактическую дату получения в действующем периоде учёта');
-   const mode=chooseSource?$('journalSiteFeeSource').value:'budget';
+   const mode=directOnly?'direct':chooseSource?$('journalSiteFeeSource').value:'budget';
    if(!mode)throw new Error('Выберите источник гонорара');
    if(amount<=0)throw new Error('Укажите полученную сумму');
    if(!canAccessConstructionProject(id)||current?.revision!==snap.revision)throw new Error('Данные объекта изменились. Откройте форму заново.');
@@ -158,7 +183,7 @@ function receiveSiteFee(id){
    if(mode==='budget')amount.max=String(available);else amount.removeAttribute('max');
    $('journalFormError').textContent='';
   };
- }else amount.max=String(available);
+ }else if(!directOnly)amount.max=String(available);
  $('journalConfirm').textContent='Подтвердить получение';amount.focus();
 }
 function transfer(){
@@ -301,5 +326,5 @@ document.addEventListener('click',async e=>{const button=e.target.closest('[data
  if(action==='adjust-reserve')await adjustReserve();else if(action==='history')await olderHistory();else if(action==='activate')await activate();else if(action==='close')await closeProject(id);else if(action==='transfer')transfer();else if(action==='reconcile')reconcile();else if(action==='reverse')reverse(id);else if(action==='income')openCompanyIncomeSheet(null);
  }catch(error){showToast(error.message);}finally{button.disabled=false;}});
 function clear(){modal?.remove();modal=null;$('journalSalaryField')?.remove();}
-window.ARHITTEKJournal={activate,adjustReserve,clear,active,valid,budget,renderFinance,pendingSiteFee,editSiteFeeAgreement,receiveSiteFee,reverseProjectPayment,salaryField,salaryDescription,payrollBalanceMarkup,renderPayrollBalanceChoice,payrollBalancePayment,safeFetch};
+window.ARHITTEKJournal={activate,adjustReserve,clear,active,valid,budget,renderFinance,pendingSiteFee,editSiteFeeTerms,receiveSiteFee,reverseProjectPayment,salaryField,salaryDescription,payrollBalanceMarkup,renderPayrollBalanceChoice,payrollBalancePayment,safeFetch};
 })();
