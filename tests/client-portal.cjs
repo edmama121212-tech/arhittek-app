@@ -1,5 +1,5 @@
 const fs = require('fs'), path = require('path'), assert = require('node:assert/strict');
-const {chromium} = require('playwright');
+const {chromium, devices} = require('playwright');
 const root = path.resolve(process.env.TEST_APP_ROOT || path.join(__dirname,'..'));
 const {validateSnapshot,exactFee,quantityAmount} = require(path.join(root,'client-portal.js'));
 const TOKEN = 'a'.repeat(64), SCOPE = 'scope-project-a', FILE = Buffer.from('%PDF-1.4\nfixture\n');
@@ -159,6 +159,7 @@ async function browsers() {
  async function open(options={}) {
   if(page)await page.close();page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));calls=[];extraRequests=[];
   if(options.standalone)await page.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true}));
+  if(options.userAgent)await page.addInitScript(userAgent=>Object.defineProperty(navigator,'userAgent',{value:userAgent}),options.userAgent);
   if(options.clock)await page.clock.install();
   const enabled=options.enabled!==false, access=options.access===undefined?TOKEN:options.access;
   await page.route('**/*',async route=>{
@@ -324,6 +325,37 @@ async function browsers() {
    await page.locator('#installer-login').click();
    await page.locator('#client-login-input').waitFor();
    assert.equal(new URL(page.url()).search,'?app=1');
+  });
+  await check('Android offers browser sign-in and a shortcut without invoking package installation',async()=>{
+   await open({query:'?install=1',access:null,wait:false,userAgent:devices['Pixel 7'].userAgent});
+   const actions=page.locator('#install-panel .portal-entry-actions button');
+   assert.deepEqual(await actions.allTextContents(),['Войти в браузере','Как добавить ярлык']);
+   assert.equal(await page.evaluate(()=>{
+    window.installPromptCalls=0;
+    const event=new Event('beforeinstallprompt',{cancelable:true});
+    event.prompt=()=>{window.installPromptCalls++;};
+    event.userChoice=Promise.resolve({outcome:'accepted'});
+    dispatchEvent(event);
+    return event.defaultPrevented;
+   }),true);
+   await page.locator('#install-button').click();
+   assert.equal(await page.evaluate(()=>window.installPromptCalls),0);
+   const help=page.locator('#install-help');
+   assert(await help.isVisible());
+   assert.match(await help.textContent(),/Chrome.*Создать ярлык/);
+   assert.equal(calls.length,0);
+   await page.locator('#installer-login').click();
+   await page.locator('#client-login-input').waitFor();
+   assert.equal(new URL(page.url()).search,'?app=1');
+   assert.equal(calls.length,0);
+  });
+  await check('iPhone keeps the Safari home-screen instructions',async()=>{
+   await open({query:'?install=1',access:null,wait:false,userAgent:devices['iPhone 13'].userAgent});
+   const install=page.locator('#install-button');
+   assert.equal(await install.textContent(),'Добавить на экран');
+   await install.click();
+   assert.match(await page.locator('#install-help').textContent(),/Safari.*Поделиться.*На экран/);
+   assert.equal(calls.length,0);
   });
   async function enterCredentials(){
    await page.locator('#client-login-input').fill('client-fixture');
