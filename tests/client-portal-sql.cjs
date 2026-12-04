@@ -7,6 +7,8 @@ const checks=[];async function check(name,fn){try{await fn();checks.push({name,p
  await db.exec(`create role anon; create role authenticated;create role service_role bypassrls;create schema extensions;create schema storage;
  create function extensions.gen_random_bytes(n integer) returns bytea language sql volatile as $$select decode(left(repeat(md5(random()::text),10),n*2),'hex')$$;
  create function extensions.digest(v text,a text) returns bytea language sql immutable as $$select decode(md5(v)||md5(v),'hex')$$;
+ create function extensions.gen_salt(a text,c integer) returns text language sql volatile as $$select md5(random()::text)$$;
+ create function extensions.crypt(p text,s text) returns text language sql immutable as $$select split_part(s,'|',1)||'|'||md5(p||split_part(s,'|',1))$$;
  create table public.employees(id uuid primary key,name text);create table public.departments(id uuid primary key,name text);create table public.categories(id uuid primary key,name text,department_id uuid);
  create table public.statuses(id uuid primary key,name text);create table public.projects(id uuid primary key,name text,address text,status_id uuid,category_id uuid,deleted_at timestamptz,fee_percent numeric);
  create table public.ledger_entries(id uuid primary key,project_id uuid,type text,amount numeric,entry_date date,created_at timestamptz default now(),deleted_at timestamptz,payee_employee_id uuid,description text);
@@ -58,6 +60,10 @@ const checks=[];async function check(name,fn){try{await fn();checks.push({name,p
  await db.exec(fs.readFileSync(path.join(ROOT,'supabase/client-portal-isolation.sql'),'utf8'));
  const lifetimeMigration=fs.readdirSync(path.join(ROOT,'supabase/migrations')).find(name=>name.endsWith('_construction_client_grants_until_completion.sql'));
  await check('Completion-scoped grants migration installs against existing authorization',()=>db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations',lifetimeMigration),'utf8')));
+ const accountMigration=fs.readdirSync(path.join(ROOT,'supabase/migrations')).find(name=>name.endsWith('_construction_customer_accounts.sql'));
+ await check('Customer credential schema installs alongside existing object links',()=>db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations',accountMigration),'utf8')));
+ const discussionMigration=fs.readdirSync(path.join(ROOT,'supabase/migrations')).find(name=>name.endsWith('_construction_customer_discussion.sql'));
+ await check('Customer discussion schema installs over the account-scoped grant schema',()=>db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations',discussionMigration),'utf8')));
  await db.exec(`grant all on all tables in schema storage to service_role;set test.employee_session='admin';`);
  let config;
  await check('Admin sees initial unpublished project, no raw tokens',async()=>{const r=await db.query(`select public.get_construction_client_settings('${ID(1)}') cfg`);config=r.rows[0].cfg;assert.equal(config.revision,0);assert.equal(config.published,false);assert.deepEqual(config.grants,[]);});
@@ -178,6 +184,201 @@ const checks=[];async function check(name,fn){try{await fn();checks.push({name,p
   await db.exec("set test.employee_session='';set role service_role;");
   await assert.rejects(db.query(`select public.construction_client_sources('${lifetimeHash}','https://edmama121212-tech.github.io')`),/Access denied/);
   await db.exec('reset role');
+ });
+ const ownerMode=()=>db.exec("reset role;set test.employee_session='admin'");
+ const serviceMode=()=>db.exec("reset role;set test.employee_session='';set role service_role");
+ const createAccount=async (project,login,password,expiry=null)=>
+  (await db.query('select public.configure_construction_client_account($1,$2,$3,$4) a',[project,login,password,expiry])).rows[0].a;
+ const settingsFor=async project=>(await db.query('select public.get_construction_client_settings($1) cfg',[project])).rows[0].cfg;
+ const signIn=async (login,password,key='1'.repeat(64))=>
+  (await db.query('select public.construction_client_login($1,$2,$3) response',[login,password,key])).rows[0].response;
+ const hashOf=async token=>(await db.query("select encode(extensions.digest($1,'sha256'),'hex') digest",[token])).rows[0].digest;
+ const clientSource=async hash=>
+  (await db.query("select public.construction_client_sources($1,'https://edmama121212-tech.github.io') data",[hash])).rows[0].data;
+ const originalPassword='Fixture-password-123';
+ const updatedPassword='Fixture-password-456';
+ await check('Only the owner can configure credentials and login RPC is restricted to the gateway',async()=>{
+  await db.exec("set test.employee_session='staff';set role anon");
+  await assert.rejects(createAccount(ID(1),'project.a',originalPassword),/Administrator session required/);
+  await assert.rejects(signIn('project.a',originalPassword),/permission denied/);
+  await assert.rejects(db.query("select public.construction_client_logout($1)",['2'.repeat(64)]),/permission denied/);
+  await assert.rejects(db.query('select * from arhittek_client_private.customer_accounts'),/permission denied/);
+  await ownerMode();
+ });
+ await check('Owner-created credentials normalize login and expose no stored hash, password or device grants',async()=>{
+  await ownerMode();
+  await assert.rejects(createAccount(ID(1),'project.a','short'),/Пароль/);
+  await assert.rejects(createAccount(ID(1),'project.a','🧪'.repeat(19)),/Пароль/);
+  const account=await createAccount(ID(1),' Project.A ',originalPassword);
+  assert.deepEqual(account,{login:'project.a',expires_at:null});
+  await assert.rejects(createAccount(ID(2),'project.a',originalPassword),/Логин уже используется/);
+  const privateRow=(await db.query('select password_hash from arhittek_client_private.customer_accounts where project_id=$1',[ID(1)])).rows[0];
+  assert.ok(privateRow.password_hash && !privateRow.password_hash.includes(originalPassword));
+  const grants=(await settingsFor(ID(1))).grants.length;
+  await serviceMode();
+  const access=await signIn('PROJECT.A',originalPassword);
+  assert.deepEqual(Object.keys(access).sort(),['access','expires_at','scope_ref']);
+  assert.match(access.access,/^[a-f0-9]{64}$/);
+  assert.match(access.scope_ref,/^[a-f0-9-]{36}$/);
+  assert.equal(access.expires_at,null);
+  const source=await clientSource(await hashOf(access.access));
+  assert.equal(source.scope_ref,access.scope_ref);
+  assert.notEqual(source.scope_ref,ID(1));
+  assert.equal(source.project.id,ID(1));
+  assert(!JSON.stringify(source).includes('Address B'));
+  await assert.rejects(db.query('select * from arhittek_client_private.customer_accounts'),/permission denied/);
+  await ownerMode();
+  const settings=await settingsFor(ID(1));
+  assert.deepEqual(settings.account,account);
+  assert.equal(settings.grants.length,grants);
+ });
+ await check('Incorrect and unknown credentials have the same denial and committed throttle limits',async()=>{
+  await serviceMode();
+  const expected={error:'access_denied'};
+  for(let i=0;i<10;i++){
+   assert.deepEqual(await signIn('project.a','wrong-password-1','2'.repeat(64)),expected);
+   assert.deepEqual(await signIn('unknown-1','wrong-password-1','2'.repeat(64)),expected);
+  }
+  for(const name of ['project.a','unknown-1']){
+   assert.deepEqual(await signIn(name,'wrong-password-1','3'.repeat(64)),{error:'rate_limited'});
+  }
+  await ownerMode();
+  await db.exec("update arhittek_client_private.customer_login_attempts set window_start=now()-interval '30 minutes'");
+ });
+ await check('Password reset and logout invalidate device sessions while preserving independent access links',async()=>{
+  await ownerMode();
+  const directLink=(await db.query('select public.issue_construction_client_grant($1) g',[ID(1)])).rows[0].g;
+  await serviceMode();
+  const old=await hashOf((await signIn('project.a',originalPassword)).access);
+  await ownerMode();
+  const deadline=(await db.query("select date_trunc('second',now()+interval '1 day')::text t")).rows[0].t;
+  const account=await createAccount(ID(1),'project.a',updatedPassword,deadline);
+  await serviceMode();
+  await assert.rejects(clientSource(old),/Access denied/);
+  assert.deepEqual(await signIn('project.a',originalPassword),{error:'access_denied'});
+  const first=await signIn('project.a',updatedPassword);
+  const second=await hashOf((await signIn('project.a',updatedPassword)).access);
+  const firstHash=await hashOf(first.access);
+  assert.equal(first.expires_at,account.expires_at);
+  const logout=async hash=>(await db.query('select public.construction_client_logout($1) ok',[hash])).rows[0].ok;
+  assert.equal(await logout(firstHash),true);
+  assert.equal(await logout(firstHash),false);
+  assert.equal(await logout(await hashOf(directLink.access)),false);
+  await assert.rejects(clientSource(firstHash),/Access denied/);
+  assert.equal((await clientSource(second)).project.id,ID(1));
+  assert.equal((await clientSource(await hashOf(directLink.access))).project.id,ID(1));
+ });
+ await check('Closing an object or revoking its customer account invalidates that object alone',async()=>{
+  await ownerMode();
+  await createAccount(ID(2),'project.b',originalPassword);
+  await serviceMode();
+  const first=await hashOf((await signIn('project.a',updatedPassword)).access);
+  const second=await hashOf((await signIn('project.b',originalPassword)).access);
+  await ownerMode();
+  await db.query('update public.projects set status_id=$2 where id=$1',[ID(1),ID(25)]);
+  assert.equal((await settingsFor(ID(1))).account,null);
+  assert.deepEqual((await settingsFor(ID(2))).account,{login:'project.b',expires_at:null});
+  await serviceMode();
+  assert.deepEqual(await signIn('project.a',updatedPassword),{error:'access_denied'});
+  await assert.rejects(clientSource(first),/Access denied/);
+  assert.equal((await clientSource(second)).project.id,ID(2));
+  await ownerMode();
+  assert.equal((await db.query('select public.revoke_construction_client_account($1) ok',[ID(2)])).rows[0].ok,true);
+  await serviceMode();
+  await assert.rejects(clientSource(second),/Access denied/);
+  await ownerMode();
+ });
+ const allowedOrigin='https://edmama121212-tech.github.io';
+ const discussion=async hash=>
+  (await db.query('select public.construction_client_messages($1,$2) messages',[hash,allowedOrigin])).rows[0].messages;
+ const postDiscussion=async (hash,id,body,invoice=null)=>
+  (await db.query('select public.construction_client_post_message($1,$2,$3,$4,$5) message',[hash,allowedOrigin,id,body,invoice])).rows[0].message;
+ const ownerDiscussion=async project=>
+  (await db.query('select public.get_construction_client_messages($1) messages',[project])).rows[0].messages;
+ const reply=async (project,id,body,invoice=null)=>
+  (await db.query('select public.post_construction_client_reply($1,$2,$3,$4) message',[project,id,body,invoice])).rows[0].message;
+ const publish=async project=>{
+  const {revision}=await settingsFor(project);
+  await db.query('select public.configure_construction_client_project($1,true,false,true,$2)',[project,revision]);
+ };
+ let discussionA,discussionB,legacyDiscussion;
+ await check('Only an account session can discuss its own object and approved invoices',async()=>{
+  await ownerMode();
+  await db.query('update public.projects set status_id=null where id=$1',[ID(1)]);
+  await publish(ID(1));
+  await createAccount(ID(1),'discussion.a',originalPassword);
+  await createAccount(ID(2),'discussion.b',originalPassword);
+  const oldLink=(await db.query('select public.issue_construction_client_grant($1) g',[ID(1)])).rows[0].g;
+  await db.query(`insert into public.invoices values($1,$2,'INTERNAL',current_date,'Материал',1000,false,null,'Внутренние затраты')`,[ID(28),ID(1)]);
+  await db.query(`insert into arhittek_client_private.cost_facts(id,project_id,invoice_id,cost_scope,amount,entry_date,confirmed_by)
+    values($1,$2,$3,'company_fee',1000,current_date,$4)`,[ID(29),ID(1),ID(28),ID(9)]);
+  await serviceMode();
+  legacyDiscussion=await hashOf(oldLink.access);
+  discussionA=await hashOf((await signIn('discussion.a',originalPassword)).access);
+  discussionB=await hashOf((await signIn('discussion.b',originalPassword)).access);
+  const general=await postDiscussion(discussionA,ID(30),'  Вопрос по объекту  ');
+  assert.equal(general.body,'Вопрос по объекту');
+  assert.equal(general.role,'customer');
+  assert.equal(general.invoice_id,null);
+  const invoice=await postDiscussion(discussionA,ID(31),'Вопрос по накладной',ID(4));
+  assert.equal(invoice.invoice_id,ID(4));
+  assert.deepEqual(await postDiscussion(discussionA,ID(31),'Вопрос по накладной',ID(4)),invoice);
+  await assert.rejects(postDiscussion(discussionA,ID(31),'Изменённый вопрос',ID(4)),/Сообщение изменилось/);
+  await assert.rejects(postDiscussion(discussionA,ID(32),'Чужая накладная',ID(20)),/Access denied/);
+  await assert.rejects(postDiscussion(discussionA,ID(33),'Внутренняя накладная',ID(28)),/Access denied/);
+  await assert.rejects(postDiscussion(discussionB,ID(34),'Попытка чужой привязки',ID(4)),/Access denied/);
+  await assert.rejects(discussion(legacyDiscussion),/Access denied/);
+  await assert.rejects(postDiscussion(legacyDiscussion,ID(35),'По старой ссылке'),/Access denied/);
+  assert.deepEqual(await discussion(discussionA),[general,invoice]);
+  assert.deepEqual(await discussion(discussionB),[]);
+ });
+ await check('Owner replies stay in the object and staff or anonymous RPCs cannot write',async()=>{
+  await ownerMode();
+  const answer=await reply(ID(1),ID(36),'Разъяснение компании',ID(4));
+  assert.equal(answer.role,'company');
+  assert.equal(answer.invoice_id,ID(4));
+  await assert.rejects(reply(ID(2),ID(37),'Привязка к чужой накладной',ID(4)),/Access denied/);
+  assert.deepEqual(await ownerDiscussion(ID(2)),[]);
+  assert.equal((await ownerDiscussion(ID(1))).length,3);
+  await db.exec("set test.employee_session='staff';set role anon");
+  await assert.rejects(ownerDiscussion(ID(1)),/Administrator session required/);
+  await assert.rejects(reply(ID(1),ID(38),'Ответ сотрудника'),/Administrator session required/);
+  await assert.rejects(discussion(discussionA),/permission denied/);
+  await assert.rejects(postDiscussion(discussionA,ID(39),'Прямой запрос'),/permission denied/);
+  await serviceMode();
+  await assert.rejects(db.query('select * from arhittek_client_private.discussion_messages'),/permission denied/);
+  const rows=await discussion(discussionA);
+  assert.deepEqual(rows[2],answer);
+  assert.deepEqual(await discussion(discussionB),[]);
+  await postDiscussion(discussionB,ID(40),'Вопрос по второму объекту');
+ });
+ await check('Completion denies discussion and reassignment isolates the replacement customer from prior messages',async()=>{
+  await ownerMode();
+  await db.query('update public.projects set status_id=$2 where id=$1',[ID(1),ID(25)]);
+  await assert.rejects(reply(ID(1),ID(41),'Ответ после завершения'),/Обсуждение объекта закрыто/);
+  await serviceMode();
+  await assert.rejects(discussion(discussionA),/Access denied/);
+  await assert.rejects(postDiscussion(discussionA,ID(42),'После завершения'),/Access denied/);
+  assert.deepEqual((await discussion(discussionB)).map(m=>m.id),[ID(40)]);
+  await ownerMode();
+  await db.query('update public.projects set status_id=null where id=$1',[ID(1)]);
+  await publish(ID(1));
+  await serviceMode();
+  await assert.rejects(discussion(discussionA),/Access denied/);
+  await ownerMode();
+  assert.equal((await ownerDiscussion(ID(1))).length,3);
+  await db.query("update public.projects set client_name='Replacement customer' where id=$1",[ID(1)]);
+  await publish(ID(1));
+  await createAccount(ID(1),'discussion.replacement',updatedPassword);
+  assert.deepEqual(await ownerDiscussion(ID(1)),[]);
+  await serviceMode();
+  const replacement=await hashOf((await signIn('discussion.replacement',updatedPassword)).access);
+  assert.deepEqual(await discussion(replacement),[]);
+  await assert.rejects(discussion(discussionA),/Access denied/);
+  await assert.rejects(discussion(legacyDiscussion),/Access denied/);
+  const posted=await postDiscussion(replacement,ID(43),'Вопрос нового заказчика');
+  assert.deepEqual(await discussion(replacement),[posted]);
+  assert.deepEqual((await discussion(discussionB)).map(m=>m.id),[ID(40)]);
  });
  await db.close();for(const c of checks)console.log((c.pass?'PASS ':'FAIL ')+c.name+(c.pass?'':'\n'+c.error));console.log(JSON.stringify({passed:checks.filter(c=>c.pass).length,total:checks.length}));if(checks.some(c=>!c.pass))process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -196,6 +196,21 @@
     "client-portal.js": [
       "src/features/client-portal/client-portal.js"
     ],
+    "client-portal-manifest.json": [
+      "src/features/client-portal/client-portal-manifest.json"
+    ],
+    "client-portal-install.js": [
+      "src/features/client-portal/client-portal-install.js"
+    ],
+    "client-portal-sw.js": [
+      "src/features/client-portal/client-portal-sw.js"
+    ],
+    "client-report.js": [
+      "src/features/client-portal/client-report.js"
+    ],
+    "client-portal-discussion.js": [
+      "src/features/client-portal/client-portal-discussion.js"
+    ],
     "client.css": [
       "src/features/client-portal/client.css",
       "src/app/styles/switches.css"

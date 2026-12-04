@@ -8,6 +8,11 @@
  const MAX_JSON=5*1024*1024,MAX_FILE=25*1024*1024;
  const TYPES=new Set(['application/pdf','image/jpeg','image/png','image/webp']);
  const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+ const TOKEN=/^[a-f0-9]{64}$/;
+ const INPUT_FIELDS=new Map([
+  ['login',['login','password']],['logout',[]],['snapshot',[]],['document',['document_id']],
+  ['discussion',[]],['message',['message_id','body','invoice_id']]
+ ]);
  class Denied extends Error{constructor(status=403){super('Access denied');this.status=status;}}
  function iso(value){const n=Date.parse(value);if(!Number.isFinite(n))throw new Denied(503);return new Date(n).toISOString();}
  function expiryTime(value){
@@ -16,6 +21,13 @@
   return Date.parse(value);
  }
  function grantIsCurrent(value){const expiry=expiryTime(value);return expiry===null||expiry>Date.now();}
+ const isUuid=value=>typeof value==='string'&&UUID.test(value);
+ const messageText=value=>typeof value==='string'&&value.trim().length>0&&[...value].length<=2000&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value);
+ function discussionRow(row){
+  if(!row||!isUuid(row.id)||(row.invoice_id!==null&&!isUuid(row.invoice_id))||
+     !['customer','company'].includes(row.role)||!messageText(row.body)||!Number.isFinite(expiryTime(row.created_at)))throw new Denied(503);
+  return {id:row.id,invoice_id:row.invoice_id,role:row.role,body:row.body,created_at:iso(row.created_at)};
+ }
  function day(value){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(value));}
  function incoming(row){return ['advance','final_payment','income','materials_budget','construction_budget'].includes(row.type);}
  function linked(row){return row.invoice_id||(String(row.description||'').match(/\[invoice-payment:([^\]]+)\]/)||[])[1]||null;}
@@ -55,10 +67,22 @@
   const facts=new Map(source.costFacts.filter(r=>r.source_type==='ledger'&&r.cost_scope==='project').map(r=>[r.source_id,r]));
   const credits=new Map();for(const c of source.costCredits)credits.set(c.cost_fact_id,(credits.get(c.cost_fact_id)||0)+finance.toMinor(c.amount));
   const excluded=new Set(source.invoices.filter(r=>r.cost_scope==='company_fee').map(r=>r.id));
+  const documentsByInvoice=new Map();
+  for(const file of source.documents){
+   const files=documentsByInvoice.get(file.invoice_id)||[];
+   files.push({id:file.id,scope_ref:scope,invoice_id:file.invoice_id,name:file.name,media_type:file.media_type,size_bytes:file.size_bytes});
+   documentsByInvoice.set(file.invoice_id,files);
+  }
+  const paidByInvoice=new Map();
+  for(const row of ledger){
+   const invoiceId=linked(row);
+   if(!invoiceId||!invoiceMap.has(invoiceId)||row.purpose==='cash_handover'||row.funding_source==='company_fee'||incoming(row)||['role_payout','bonus','client_refund'].includes(row.type))continue;
+   if(row.funding_source!=='client'&&(row.payee_employee_id||['fee_payment','salary_payment','withdrawal'].includes(row.type)))continue;
+   paidByInvoice.set(invoiceId,(paidByInvoice.get(invoiceId)??0)+finance.toMinor(row.amount));
+  }
   const invoices=calc.invoices.filter(r=>!excluded.has(r.id)).map(r=>{
-   const raw=invoiceMap.get(r.id),d=source.documents.filter(x=>x.invoice_id===r.id).map(x=>({id:x.id,scope_ref:scope,invoice_id:r.id,name:x.name,media_type:x.media_type,size_bytes:x.size_bytes}));
-   const paid=ledger.filter(x=>linked(x)===r.id&&x.purpose!=='cash_handover'&&x.funding_source!=='company_fee'&&!incoming(x)&&!['role_payout','bonus','client_refund'].includes(x.type)&&(x.funding_source==='client'||(!x.payee_employee_id&&!['fee_payment','salary_payment','withdrawal'].includes(x.type)))).reduce((a,x)=>a+finance.toMinor(x.amount),0);
-   return {id:r.id,scope_ref:scope,number:raw.number||'',date:raw.invoice_date,kind:raw.item_type||'Прочее',title:raw.public_title||'Накладная по объекту',amount_kopeks:r.minor.amount,credit_kopeks:r.minor.credit,net_amount_kopeks:r.minor.net_amount,company_paid_kopeks:paid,direct_paid_kopeks:r.minor.direct_paid,overpaid_kopeks:Math.max(0,paid+r.minor.direct_paid-r.minor.net_amount),documents:d};
+   const raw=invoiceMap.get(r.id),paid=paidByInvoice.get(r.id)??0;
+   return {id:r.id,scope_ref:scope,number:raw.number||'',date:raw.invoice_date,kind:raw.item_type||'Прочее',title:raw.public_title||'Накладная по объекту',amount_kopeks:r.minor.amount,credit_kopeks:r.minor.credit,net_amount_kopeks:r.minor.net_amount,company_paid_kopeks:paid,direct_paid_kopeks:r.minor.direct_paid,overpaid_kopeks:Math.max(0,paid+r.minor.direct_paid-r.minor.net_amount),documents:documentsByInvoice.get(r.id)||[]};
   });
   const other=ledger.filter(r=>!incoming(r)&&!linked(r)&&!['role_payout','bonus','client_refund'].includes(r.type)&&r.purpose!=='client_refund'&&r.purpose!=='cash_handover'&&r.funding_source!=='company_fee'&&!isImported(r)&&(r.funding_source==='client'||(!r.payee_employee_id&&!['fee_payment','salary_payment','withdrawal'].includes(r.type)))).map(r=>{
    const amount=finance.toMinor(r.amount),f=facts.get(r.id),credit=f?(credits.get(f.id)||0):0;
@@ -77,9 +101,17 @@
  function quantityAmount(q,unit){const [whole,fraction='']=q.split('.'),d=10n**BigInt(fraction.length);return Number((BigInt(whole+fraction)*BigInt(unit)+d/2n)/d);}
  function signature(b,t){const p=v=>v.every((x,i)=>b[i]===x);if(t==='application/pdf')return p([37,80,68,70,45]);if(t==='image/jpeg')return p([255,216,255]);if(t==='image/png')return p([137,80,78,71,13,10,26,10]);return t==='image/webp'&&p([82,73,70,70])&&b[8]===87&&b[9]===69&&b[10]===66&&b[11]===80;}
  async function bounded(response,max){const declared=response.headers.get('content-length');if(declared&&(!/^\d+$/.test(declared)||Number(declared)>max))throw new Denied(503);const reader=response.body?.getReader();if(!reader){const b=new Uint8Array(await response.arrayBuffer());if(b.length>max)throw new Denied(503);return b;}const parts=[];let size=0;try{for(;;){const r=await reader.read();if(r.done)break;size+=r.value.length;if(size>max){await reader.cancel();throw new Denied(503);}parts.push(r.value);}}finally{reader.releaseLock();}const bytes=new Uint8Array(size);let off=0;for(const b of parts){bytes.set(b,off);off+=b.length;}return bytes;}
+ const hex=buffer=>Array.from(new Uint8Array(buffer),byte=>byte.toString(16).padStart(2,'0')).join('');
+ function connectingAddress(headers){
+  // Supabase's hosted Cloudflare ingress supplies this field. Do not trust a forwarded IP list.
+  const address=headers.get('cf-connecting-ip')||'',ipv6=address.includes(':');
+  if(!/^[a-f0-9:.]{1,45}$/i.test(address)||(!ipv6&&!/^\d{1,3}(\.\d{1,3}){3}$/.test(address)))return 'unavailable';
+  try{return new URL('http://'+(ipv6?'['+address+']':address)).hostname;}catch(_){return 'unavailable';}
+ }
  function createHandler({supabaseUrl,serviceKey,fetcher=fetch,cryptoApi=globalThis.crypto,finance,validate,allowedOrigins=['https://edmama121212-tech.github.io']}){
   const base=new URL(supabaseUrl);if(base.protocol!=='https:'||base.pathname!=='/'||!serviceKey)throw Error('Invalid server configuration');
-  const origins=new Set(allowedOrigins);
+  const origins=new Set(allowedOrigins),encoder=new TextEncoder();
+  let loginHmacKey;
   return async function handler(req){
    const origin=req.headers.get('origin'),allowed=origins.has(origin),headers={'Cache-Control':'private, no-store, max-age=0','Pragma':'no-cache','Vary':'Origin','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
    if(allowed){headers['Access-Control-Allow-Origin']=origin;headers['Access-Control-Allow-Methods']='POST, OPTIONS';headers['Access-Control-Allow-Headers']='authorization, content-type';}
@@ -88,20 +120,54 @@
     if(!allowed)throw new Denied();
     if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
     if(req.method!=='POST')throw new Denied(405);
-    const url=new URL(req.url),endpoint=url.pathname.split('/').filter(Boolean).pop();if(url.search||!['snapshot','document'].includes(endpoint))throw new Denied(404);
-    const auth=req.headers.get('authorization');if(!auth||!/^Bearer [a-f0-9]{64}$/.test(auth)||req.headers.has('x-session-token'))throw new Denied();
+    const url=new URL(req.url),endpoint=url.pathname.split('/').filter(Boolean).pop();
+    const fields=INPUT_FIELDS.get(endpoint);if(!fields||url.search||url.hash)throw new Denied(404);
+    const auth=req.headers.get('authorization');
+    if(req.headers.has('x-session-token')||(endpoint==='login'?auth!==null:!/^Bearer [a-f0-9]{64}$/.test(auth||'')))throw new Denied();
     if(!/^application\/json(?:;|$)/i.test(req.headers.get('content-type')||''))throw new Denied(400);
-    const bodyBytes=await bounded(req,1024);let body;try{body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bodyBytes));}catch(e){throw new Denied(400);}
-    if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length!==(endpoint==='document'?1:0)||(endpoint==='document'&&(!UUID.test(body.document_id)||Object.keys(body)[0]!=='document_id')))throw new Denied(400);
-    const token=auth.slice(7),digest=[...new Uint8Array(await cryptoApi.subtle.digest('SHA-256',new TextEncoder().encode(token)))].map(x=>x.toString(16).padStart(2,'0')).join('');
+    const bodyBytes=await bounded(req,endpoint==='message'?9216:1024);let body;try{body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bodyBytes));}catch(e){throw new Denied(400);}
+    if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length!==fields.length||!fields.every(field=>Object.hasOwn(body,field)))throw new Denied(400);
+    if(endpoint==='document'&&!isUuid(body.document_id))throw new Denied(400);
+    if(endpoint==='message'&&(!isUuid(body.message_id)||(body.invoice_id!==null&&!isUuid(body.invoice_id))||!messageText(body.body)))throw new Denied(400);
     const rpc=async(name,params)=>{
      const response=await fetcher(new URL('rest/v1/rpc/'+name,base),{method:'POST',headers:{apikey:serviceKey,Authorization:'Bearer '+serviceKey,'Content-Type':'application/json'},body:JSON.stringify(params),redirect:'error',signal:AbortSignal.timeout(12000)});
-     if(!response.ok)throw new Denied([401,403,404,429].includes(response.status)?response.status:503);
+     if(!response.ok)throw new Denied([401,403,404,409,429].includes(response.status)?response.status:503);
      const bytes=await bounded(response,MAX_JSON);try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch(e){throw new Denied(503);}
     };
+    if(endpoint==='login'){
+     const login=typeof body.login==='string'?body.login.trim():'',password=body.password;
+     if(!/^[a-z0-9._-]{3,48}$/i.test(login)||typeof password!=='string'||[...password].length<8||encoder.encode(password).length>72||password.includes('\u0000'))throw new Denied();
+     loginHmacKey??=cryptoApi.subtle.importKey('raw',encoder.encode(serviceKey),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+     const address=encoder.encode('construction-client-login/ip:'+connectingAddress(req.headers));
+     const attemptKey=hex(await cryptoApi.subtle.sign('HMAC',await loginHmacKey,address));
+     const result=await rpc('construction_client_login',{p_login:login,p_password:password,p_attempt_key:attemptKey});
+     if(result?.error==='rate_limited')throw new Denied(429);
+     if(result?.error==='access_denied')throw new Denied();
+     if(typeof result?.access!=='string'||!TOKEN.test(result.access)||!grantIsCurrent(result.expires_at)||!isUuid(result.scope_ref))throw new Denied(503);
+     return reply(200,{access:result.access,expires_at:result.expires_at===null?null:iso(result.expires_at),scope_ref:result.scope_ref});
+    }
+    const digest=hex(await cryptoApi.subtle.digest('SHA-256',encoder.encode(auth.slice(7))));
+    if(endpoint==='logout'){
+     const revoked=await rpc('construction_client_logout',{p_token_digest:digest});
+     if(typeof revoked!=='boolean')throw new Denied(503);
+     return reply(200,{ok:true});
+    }
     const params={p_token_digest:digest,p_origin:origin};
     if(endpoint==='snapshot'){
      const raw=await rpc('construction_client_sources',params),safe=toSnapshot(raw,finance,validate);return reply(200,safe);
+    }
+    if(endpoint==='discussion'){
+     const rows=await rpc('construction_client_messages',params);
+     if(!Array.isArray(rows)||rows.length>1000)throw new Denied(503);
+     return reply(200,rows.map(discussionRow));
+    }
+    if(endpoint==='message'){
+     const result=await rpc('construction_client_post_message',{
+      ...params,p_message_id:body.message_id,p_body:body.body.trim(),p_invoice_id:body.invoice_id
+     });
+     const row=discussionRow(result);
+     if(row.id!==body.message_id.toLowerCase()||row.invoice_id!==(body.invoice_id?.toLowerCase()??null)||row.role!=='customer')throw new Denied(503);
+     return reply(200,row);
     }
     const doc=await rpc('construction_client_document',{...params,p_document_id:body.document_id});
     if(!doc||!UUID.test(doc.id)||doc.id!==body.document_id||!TYPES.has(doc.media_type)||!Number.isSafeInteger(doc.size_bytes)||doc.size_bytes<1||doc.size_bytes>MAX_FILE||typeof doc.bucket_id!=='string'||!/^[-a-z0-9]+$/.test(doc.bucket_id)||typeof doc.object_path!=='string'||doc.object_path.split('/').some(p=>!p||p==='.'||p==='..')||typeof doc.object_version!=='string'||!doc.object_version||typeof doc.name!=='string'||/[\\/\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(doc.name)||!grantIsCurrent(doc.access_expires_at))throw new Denied(503);

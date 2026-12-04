@@ -1,0 +1,112 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { test } = require('node:test');
+const portal = require('../client-portal.js');
+
+const source = fs.readFileSync(path.join(__dirname, '../src/features/client-portal/client-report.js'), 'utf8');
+const scope = 'report-object-1';
+
+function fixture(stageCount = 1) {
+  const snapshot = {
+    schema_version: 2,
+    scope: 'construction_client_readonly',
+    complete: true,
+    generated_at: new Date().toISOString(),
+    access_expires_at: null,
+    project: { reference: scope, name: '../Ремонт квартиры', address: 'Грозный, ул. Гимаева, 14', status: 'В работе' },
+    pricing: { terms_confirmed: false, fee_basis: 'actual_cost_markup', fee_rate_bps: 1500, fee_mode: 'on_top', cost_facts_complete: false, confirmed_cost_base_kopeks: null, fee_total_kopeks: null, chargeable_cost_total_kopeks: null },
+    cash: { classification_ok: true, received_kopeks: 40000000, direct_paid_kopeks: 1000000, company_spent_kopeks: 8500000, fee_allocated_kopeks: 3000000, refunded_kopeks: 1000000, held_kopeks: 27500000, accountable_outstanding_kopeks: 0 },
+    accounting: { received_kopeks: 40000000, spent_kopeks: 8500000, remaining_kopeks: 27500000, fee_from_budget_kopeks: 3000000, fee_paid_kopeks: 3500000, fee_agreed_kopeks: 5000000, fee_remaining_kopeks: 1500000 },
+    receipts: [{ id: 'receipt', scope_ref: scope, title: 'Аванс на ремонт', date: '2026-01-19', amount_kopeks: 40000000 }],
+    refunds: [{ id: 'refund', scope_ref: scope, title: 'Возврат остатка', date: '2026-01-19', amount_kopeks: 1000000 }],
+    invoices: [
+      { id: 'material', scope_ref: scope, number: 'Н-1', date: '2026-01-19', kind: 'Материалы', title: 'Шпаклёвка и грунтовка', amount_kopeks: 6000000, credit_kopeks: 0, net_amount_kopeks: 6000000, overpaid_kopeks: 0, company_paid_kopeks: 5000000, direct_paid_kopeks: 1000000, documents: [] },
+      { id: 'work', scope_ref: scope, number: 'А-2', date: '2026-01-19', kind: 'Работа', title: 'Укладка плитки', amount_kopeks: 5000000, credit_kopeks: 1000000, net_amount_kopeks: 4000000, overpaid_kopeks: 0, company_paid_kopeks: 3200000, direct_paid_kopeks: 0, documents: [] }
+    ],
+    other_costs: [{ id: 'cost', scope_ref: scope, title: 'Доставка материалов', date: '2026-01-19', amount_kopeks: 300000, credit_kopeks: 0, net_amount_kopeks: 300000 }],
+    work_items: [{ id: 'work-item', scope_ref: scope, stage_id: null, name: 'Подготовка стен', zone: 'Кухня', quantity: '10', unit: 'м²', unit_price_kopeks: 20000, amount_kopeks: 200000, status: 'in_progress', planned_date: '2026-01-20', completed_at: null, inspected_at: null, accepted_at: null }],
+    stages: Array.from({ length: stageCount }, (_, index) => ({
+      id: 'stage-' + index, scope_ref: scope, name: 'Отделка помещения № ' + (index + 1),
+      status: 'completed', due_date: '2026-01-19', completed_at: '2026-01-19T12:00:00Z'
+    })),
+    row_counts: { stages: stageCount, work_items: 1, invoices: 2, documents: 0, other_costs: 1, receipts: 1, refunds: 1 }
+  };
+  return portal.validateSnapshot(snapshot);
+}
+
+function browser() {
+  const downloads = [];
+  let blob;
+  const window = {
+    ARHITTEKClientPortal: portal,
+    document: {
+      body: { append() {} },
+      createElement(tag) {
+        assert.equal(tag, 'a');
+        return { click() { downloads.push({ name: this.download, blob }); }, remove() {} };
+      }
+    },
+    URL: {
+      createObjectURL(value) { blob = value; return 'blob:client-report'; },
+      revokeObjectURL() {}
+    },
+    setTimeout(callback, ms) { if (!ms) setTimeout(callback, ms); }
+  };
+  vm.runInNewContext(source, { window, Blob, TextEncoder, atob });
+  return { download: window.ARHITTEKCustomerReport.download, downloads };
+}
+
+async function extract(blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  assert.equal(Buffer.from(bytes.slice(0, 8)).toString(), '%PDF-1.7');
+  if (process.env.ARHITTEK_TEST_PDF) fs.writeFileSync(process.env.ARHITTEK_TEST_PDF, bytes);
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const loading = pdfjs.getDocument({ data: bytes, disableFontFace: true, useSystemFonts: false, verbosity: 0 });
+  const doc = await loading.promise;
+  try {
+    const pages = [];
+    for (let index = 1; index <= doc.numPages; index++) {
+      const page = await doc.getPage(index);
+      const content = await page.getTextContent();
+      pages.push(content.items.map(item => item.str || '').join(' '));
+    }
+    return pages;
+  } finally {
+    await loading.destroy();
+  }
+}
+
+test('customer downloads a paginated, searchable Cyrillic PDF with scoped totals and details', async () => {
+  const { download, downloads } = browser();
+  assert.equal(await download(fixture(45)), true);
+  assert.equal(downloads.length, 1);
+  const [{ name, blob }] = downloads;
+  assert.match(name, /^ARHITTEK-Ремонт-квартиры-[\d-]+\.pdf$/);
+  assert.equal(blob.type, 'application/pdf');
+  const pages = await extract(blob);
+  assert(pages.length > 1);
+  const text = pages.join(' ').replace(/\s+/g, ' ');
+  for (const required of [
+    'Отчёт по объекту', 'Остаток бюджета', '275 000 руб.', '35 000 руб.', '15 000 руб.',
+    'Аванс на ремонт', 'Шпаклёвка и грунтовка', 'Укладка плитки', 'Доставка материалов',
+    'Подготовка стен', 'м²', 'Возврат остатка', 'Отделка помещения № 45'
+  ]) {
+    assert(text.includes(required), 'missing report text ' + required);
+  }
+  assert(!text.includes(scope));
+  for (const [index, page] of pages.entries()) assert(page.includes('Страница ' + (index + 1)));
+});
+
+test('export rejects foreign rows and cancels without downloading after authorization changes', async () => {
+  const { download, downloads } = browser();
+  const foreign = fixture();
+  foreign.invoices[0].scope_ref = 'another-project';
+  await assert.rejects(download(foreign), /Invalid client portal response/);
+  let checks = 0;
+  assert.equal(await download(fixture(250), () => ++checks === 1), false);
+  assert(checks > 1);
+  assert.deepEqual(downloads, []);
+});
+

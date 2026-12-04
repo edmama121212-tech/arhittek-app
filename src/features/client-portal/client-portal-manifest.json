@@ -1,0 +1,16 @@
+{
+  "id": "./client-portal.html",
+  "name": "ARHITTEK Заказчик",
+  "short_name": "Заказчик",
+  "description": "Кабинет заказчика ARHITTEK",
+  "lang": "ru",
+  "start_url": "./client-portal.html?app=1",
+  "scope": "./client-portal.html",
+  "display": "standalone",
+  "theme_color": "#244f43",
+  "background_color": "#f7f6f2",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

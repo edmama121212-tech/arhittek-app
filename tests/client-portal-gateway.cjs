@@ -40,6 +40,19 @@ await check('Internal fee funded costs never reach client expenses',()=>{const f
 await check('Accountable handover has no fabricated outstanding settlement',()=>{const f=fixture();f.ledger.push({id:id(10),project_id:pid,type:'withdrawal',amount:'5000',entry_date:today(),funding_source:'client',purpose:'cash_handover'});const s=toSnapshot(f,finance,validateSnapshot);assert.equal(s.cash.classification_ok,false);assert.equal(s.cash.accountable_outstanding_kopeks,null);});
 await check('Unclassified employee payout is withheld from client cost list',()=>{const f=fixture();f.ledger.push({id:id(10),project_id:pid,type:'fee_payment',amount:'5000',entry_date:today(),payee_employee_id:'assigned'});f.costFactsComplete=false;const s=toSnapshot(f,finance,validateSnapshot);assert.equal(s.other_costs.length,0);assert.equal(s.cash.held_kopeks,null);});
 await check('Only strictly allowed document metadata is projected',()=>{const f=fixture();f.documents.push({id:id(11),project_id:pid,invoice_id:id(5),name:'Накладная.pdf',media_type:'application/pdf',size_bytes:20,bucket_id:'private',object_path:'PRIVATE_PATH'});const s=toSnapshot(f,finance,validateSnapshot);assert.equal(s.invoices[0].documents.length,1);assert(!JSON.stringify(s).includes('PRIVATE_PATH'));});
+await check('Payments and documents stay attached to their own invoice after indexing',()=>{
+ const f=fixture(),second=id(12);
+ f.invoices.push({...f.invoices[0],id:second,amount:'1000'});
+ f.costFacts.push({...f.costFacts[0],id:id(13),source_id:second,amount:'1000'});
+ f.ledger.push({...f.ledger[1],id:id(14),invoice_id:second,amount:'500'});
+ f.ledger.push({...f.ledger[1],id:id(15),invoice_id:second,amount:'250'});
+ f.documents.push({id:id(16),project_id:pid,invoice_id:second,name:'Отчёт.pdf',media_type:'application/pdf',size_bytes:20});
+ f.documents.push({...f.documents[0],id:id(17),invoice_id:id(5),name:'Документ.pdf'});
+ const invoices=toSnapshot(f,finance,validateSnapshot).invoices;
+ assert.deepEqual(invoices.map(row=>[row.id,row.company_paid_kopeks,row.documents.map(file=>file.id)]),[
+  [id(5),10000000,[id(17)]],[second,75000,[id(16)]]
+ ]);
+});
 const token='a'.repeat(64),origin='https://edmama121212-tech.github.io',base='https://chbkkoxwzpaghanofvqk.supabase.co';
 let calls=[],revoked=false,wrongVersion=false,firstDocumentOverride=null,currentDocumentOverride=null;const PDF=new TextEncoder().encode('%PDF-1.4\nfixture\n');
 const doc=()=>({id:id(11),name:'Накладная.pdf',media_type:'application/pdf',size_bytes:PDF.length,bucket_id:'construction-documents',object_path:pid+'/invoices/'+id(11)+'.pdf',object_version:'v1',access_expires_at:new Date(Date.now()+3600000).toISOString()});
@@ -68,5 +81,108 @@ await check('A project-duration grant still reauthorizes the document before del
 await check('Invalid document expiry or missing object version fails before Storage access',async()=>{try{for(const override of [{access_expires_at:'invalid'},{access_expires_at:undefined},{access_expires_at:new Date(Date.now()-1000).toISOString()},{object_version:''},{object_version:null}]){calls=[];firstDocumentOverride=override;const r=await handler(req('document',{document_id:id(11)}));assert.equal(r.status,503);assert.equal(calls.length,1);}}finally{firstDocumentOverride=null;}});
 await check('Download reauthorization checks the same document and Storage binding',async()=>{try{for(const override of [{id:id(99)},{bucket_id:'another-private-bucket'},{object_path:pid+'/other.pdf'},{access_expires_at:'invalid'}]){calls=[];currentDocumentOverride=override;const r=await handler(req('document',{document_id:id(11)}));assert.equal(r.status,403);}}finally{currentDocumentOverride=null;}});
 await check('SQL errors and server internals never reach error bodies',async()=>{const bad=createHandler({supabaseUrl:base,serviceKey:'SERVER_SECRET',finance,validate:validateSnapshot,cryptoApi:webcrypto,fetcher:async()=>{throw Error('SERVER_SECRET internal SQL password');}});const r=await bad(req());assert.equal(r.status,503);assert.equal(await r.text(),'{"error":"unavailable"}');});
+
+const scopedCalls=[];
+let scopedReply;
+const scopedGateway=createHandler({supabaseUrl:base,serviceKey:'SERVER_SECRET',finance,validate:validateSnapshot,cryptoApi:webcrypto,
+ fetcher:async(url,options)=>{
+  scopedCalls.push({url:new URL(url),params:JSON.parse(options.body),headers:options.headers});
+  return Response.json(scopedReply);
+ }
+});
+const credentials={login:' demo.client ',password:'   пароль123 '};
+const loginReq=(body=credentials,headers={})=>new Request(base+'/functions/v1/construction-client-portal/login',{
+ method:'POST',headers:{origin,'Content-Type':'application/json',...headers},body:JSON.stringify(body)
+});
+await check('Client login sends credentials only to the project RPC and exposes only the device grant',async()=>{
+ scopedCalls.length=0;
+ scopedReply={access:token,expires_at:null,scope_ref:scope,password_hash:'PRIVATE_HASH',project_id:pid};
+ const response=await scopedGateway(loginReq());
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),{access:token,expires_at:null,scope_ref:scope});
+ assert.equal(response.headers.get('cache-control'),'private, no-store, max-age=0');
+ assert.equal(scopedCalls.length,1);
+ const [{url,params,headers}]=scopedCalls;
+ assert.equal(url.pathname,'/rest/v1/rpc/construction_client_login');
+ assert.equal(url.search,'');
+ assert.equal(params.p_login,'demo.client');
+ assert.equal(params.p_password,credentials.password);
+ assert.match(params.p_attempt_key,/^[a-f0-9]{64}$/);
+ assert(!headers['x-session-token']);
+});
+await check('Login constrains requests and masks denied and rate-limited SQL details',async()=>{
+ for(const request of [loginReq({...credentials,project_id:pid}),loginReq({...credentials,password:'short'}),
+  loginReq({...credentials,password:'в'.repeat(37)}),loginReq(credentials,{'x-session-token':'staff-token'}),
+  loginReq(credentials,{authorization:'Bearer '+token}),loginReq(credentials,{origin:'https://other.example'})]){
+  scopedCalls.length=0;
+  assert([400,403].includes((await scopedGateway(request)).status));
+  assert.equal(scopedCalls.length,0);
+ }
+ for(const [code,status] of [['access_denied',403],['rate_limited',429]]){
+  scopedReply={error:code,password_hash:'PRIVATE_HASH'};
+  const response=await scopedGateway(loginReq());
+  assert.equal(response.status,status);
+  assert.deepEqual(await response.json(),{error:code});
+ }
+ for(const reply of [{access:token,scope_ref:scope},{access:token,expires_at:null,scope_ref:'invalid'}]){
+  scopedReply=reply;
+  assert.equal((await scopedGateway(loginReq())).status,503);
+ }
+});
+await check('Login uses a non-reversible throttle key from the Cloudflare address or a stable fallback',async()=>{
+ const attemptKey=async headers=>{
+  scopedCalls.length=0;
+  scopedReply={error:'access_denied'};
+  await scopedGateway(loginReq(credentials,headers));
+  return scopedCalls[0].params.p_attempt_key;
+ };
+ const one=await attemptKey({'cf-connecting-ip':'203.0.113.1','x-forwarded-for':'203.0.113.2'});
+ assert.equal(one,await attemptKey({'cf-connecting-ip':'203.0.113.1','x-forwarded-for':'203.0.113.3'}));
+ assert.notEqual(one,await attemptKey({'cf-connecting-ip':'203.0.113.2'}));
+ assert.equal(await attemptKey({'x-forwarded-for':'203.0.113.1'}),await attemptKey({'cf-connecting-ip':'203.0.113.1, 203.0.113.2'}));
+});
+await check('Client logout passes only a token digest and has an idempotent response',async()=>{
+ for(const revoked of [true,false]){
+  scopedCalls.length=0;
+  scopedReply=revoked;
+  const response=await scopedGateway(req('logout'));
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{ok:true});
+  assert.equal(scopedCalls[0].url.pathname,'/rest/v1/rpc/construction_client_logout');
+  assert.deepEqual(Object.keys(scopedCalls[0].params),['p_token_digest']);
+  assert.notEqual(scopedCalls[0].params.p_token_digest,token);
+ }
+});
+await check('Discussion returns only public message fields and receives a scoped digest',async()=>{
+ const message={id:id(70),invoice_id:null,role:'company',body:'Ответ ARHITTEK',created_at:now()};
+ scopedCalls.length=0;
+ scopedReply=[{...message,project_id:pid,created_by:'INTERNAL_ACTOR'}];
+ const response=await scopedGateway(req('discussion'));
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),[message]);
+ assert.equal(scopedCalls[0].url.pathname,'/rest/v1/rpc/construction_client_messages');
+ assert.deepEqual(Object.keys(scopedCalls[0].params),['p_token_digest','p_origin']);
+ scopedReply=[{...message,role:'internal'}];
+ assert.equal((await scopedGateway(req('discussion'))).status,503);
+});
+await check('Posting an invoice question keeps its idempotency ID and invoice scope',async()=>{
+ const message={id:id(71),invoice_id:id(11),role:'customer',body:'Доставка входит в сумму?',created_at:now()};
+ const payload={message_id:message.id,body:' '+message.body+' ',invoice_id:message.invoice_id};
+ scopedCalls.length=0;
+ scopedReply={...message,created_by:'INTERNAL_ACTOR'};
+ const response=await scopedGateway(req('message',payload));
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),message);
+ assert.equal(scopedCalls[0].url.pathname,'/rest/v1/rpc/construction_client_post_message');
+ assert.deepEqual(scopedCalls[0].params,{p_token_digest:scopedCalls[0].params.p_token_digest,p_origin:origin,
+  p_message_id:message.id,p_body:message.body,p_invoice_id:message.invoice_id});
+ scopedReply={...message,invoice_id:null};
+ assert.equal((await scopedGateway(req('message',payload))).status,503);
+ for(const invalid of [{...payload,invoice_id:'invalid'},{...payload,body:'🤝'.repeat(2001)},{...payload,project_id:pid},{...payload,role:'company'}]){
+  scopedCalls.length=0;
+  assert.equal((await scopedGateway(req('message',invalid))).status,400);
+  assert.equal(scopedCalls.length,0);
+ }
+});
 for(const t of tests)console.log((t.pass?'PASS':'FAIL')+' '+t.name+(t.pass?'':'\n'+t.error));console.log(JSON.stringify({passed:tests.filter(t=>t.pass).length,total:tests.length}));if(tests.some(t=>!t.pass))process.exitCode=1;
 })();

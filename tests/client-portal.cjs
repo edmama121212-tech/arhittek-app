@@ -3,6 +3,7 @@ const {chromium} = require('playwright');
 const root = path.resolve(process.env.TEST_APP_ROOT || path.join(__dirname,'..'));
 const {validateSnapshot,exactFee,quantityAmount} = require(path.join(root,'client-portal.js'));
 const TOKEN = 'a'.repeat(64), SCOPE = 'scope-project-a', FILE = Buffer.from('%PDF-1.4\nfixture\n');
+const ACCOUNT_SCOPE = '10000000-0000-4000-8000-000000000001';
 const results = [], errors = [];
 const clone = value => JSON.parse(JSON.stringify(value));
 function fixture() {
@@ -19,6 +20,7 @@ function fixture() {
   row_counts:{stages:1,work_items:1,invoices:1,documents:1,other_costs:0,receipts:1,refunds:0}
  };
 }
+function accountFixture(scope=ACCOUNT_SCOPE){return JSON.parse(JSON.stringify(fixture()).replaceAll(SCOPE,scope));}
 async function check(name,fn) { try { await fn(); results.push({name,pass:true}); } catch (error) { results.push({name,pass:false,error:error.message}); } }
 function rejected(mutate) { const s = fixture(); mutate(s); assert.throws(()=>validateSnapshot(s)); }
 async function units() {
@@ -139,6 +141,7 @@ async function browsers() {
  let page, calls=[], extraRequests=[];
  async function open(options={}) {
   if(page)await page.close();page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));calls=[];extraRequests=[];
+  if(options.standalone)await page.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true}));
   if(options.clock)await page.clock.install();
   const enabled=options.enabled!==false, access=options.access===undefined?TOKEN:options.access;
   await page.route('**/*',async route=>{
@@ -148,10 +151,18 @@ async function browsers() {
    const apiRoute={fulfill:options=>route.fulfill({...options,headers:{...options.headers,...cors}})};
    if(api&&request.method()==='OPTIONS')return apiRoute.fulfill({status:204,body:''});
    if(url.origin!=='https://portal.test'&&!api){extraRequests.push(url.href);return route.abort();}
+   if(api&&['/login','/logout','/discussion'].some(endpoint=>url.pathname.endsWith(endpoint))){
+    const endpoint=path.basename(url.pathname);
+    calls.push({endpoint,url:url.href,method:request.method(),headers:request.headers(),body:request.postData()});
+    if(endpoint==='login')return apiRoute.fulfill({status:options.loginStatus||200,json:{access:TOKEN,expires_at:null,scope_ref:ACCOUNT_SCOPE}});
+    if(endpoint==='logout')return apiRoute.fulfill({json:{ok:true}});
+    return apiRoute.fulfill({json:[]});
+   }
    if(api&&url.pathname.endsWith('/snapshot')){
     calls.push({endpoint:'snapshot',url:url.href,method:request.method(),headers:request.headers(),body:request.postData()});
     if(options.snapshotHandler)return options.snapshotHandler(apiRoute);
-    return apiRoute.fulfill({status:options.status||200,contentType:options.contentType||'application/json',body:options.rawBody===undefined?JSON.stringify(options.snapshot||fixture()):options.rawBody,headers:{'Cache-Control':'no-store'}});
+    const snapshot=options.snapshot||(options.query==='?app=1'?accountFixture():fixture());
+    return apiRoute.fulfill({status:options.status||200,contentType:options.contentType||'application/json',body:options.rawBody===undefined?JSON.stringify(snapshot):options.rawBody,headers:{'Cache-Control':'no-store'}});
    }
    if(api&&url.pathname.endsWith('/document')){
     calls.push({endpoint:'document',url:url.href,method:request.method(),headers:request.headers(),body:request.postData()});
@@ -160,7 +171,10 @@ async function browsers() {
    }
    if(url.pathname.endsWith('/client-portal.html'))return route.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(root,'client-portal.html'),'utf8').replace(/name="arhittek-client-portal-enabled" content="(?:false|true)"/,'name="arhittek-client-portal-enabled" content="'+enabled+'"')});
    const name=path.basename(url.pathname);
-   if(['client-portal.js','client-portal.css'].includes(name))return route.fulfill({path:path.join(root,name),contentType:name.endsWith('.js')?'text/javascript':'text/css'});
+   if(/^(client-[a-z-]+\.(js|css|json)|icon-\d+\.png)$/.test(name)&&fs.existsSync(path.join(root,name))){
+    const type={'.js':'text/javascript','.css':'text/css','.json':'application/manifest+json','.png':'image/png'}[path.extname(name)];
+    return route.fulfill({path:path.join(root,name),contentType:type});
+   }
    extraRequests.push(url.href);return route.fulfill({status:404,body:''});
   });
   const fragment=access===null?'':'#access='+access;
@@ -174,7 +188,7 @@ async function browsers() {
   await check('An approved fixture renders company cash and fee independently',async()=>{await open();assert.equal(await page.locator('#portal-content').isVisible(),true);const text=await page.locator('#money-content').textContent();for(const value of ['220','400','150','50'])assert(text.includes(value));assert(text.includes('15% услуг ARHITTEK'));assert(text.includes('сверху'));assert(text.includes('Поступление аванса само по себе не создаёт гонорар'));});
   await check('The saved twenty percent rate is visible in the portal without becoming fifteen',async()=>{const s=fixture();s.pricing.fee_rate_bps=2000;s.pricing.fee_total_kopeks=6000000;s.pricing.chargeable_cost_total_kopeks=36000000;await open({snapshot:s});const text=await page.locator('#money-content').textContent();assert(text.includes('20% услуг ARHITTEK'));assert(!text.includes('15% услуг ARHITTEK'));await open();});
   await check('Only the pinned read-only Supabase Edge API sees the secret in Authorization',async()=>{assert.equal(calls.length,1);const request=calls[0];assert.equal(request.method,'POST');assert.equal(request.body,'{}');assert.equal(request.headers.authorization,'Bearer '+TOKEN);assert(!request.url.includes(TOKEN));assert.equal(request.headers.referer,undefined);assert.equal(new URL(page.url()).hash,'');assert.equal(extraRequests.filter(x=>!x.endsWith('favicon.ico')).length,0);});
-  await check('A client cannot edit staff, project money, work status or documents',async()=>{assert.equal(await page.locator('input,textarea,select,form').count(),0);assert.equal(await page.evaluate(()=>window.sb||window.supabase||null),null);});
+  await check('A client cannot edit staff, project money, work status or documents',async()=>{assert.equal(await page.locator('#portal-content input,#portal-content textarea,#portal-content select,#portal-content form').count(),0);assert.equal(await page.locator('#login-panel').isVisible(),false);assert.equal(await page.evaluate(()=>window.sb||window.supabase||null),null);});
   await check('Secrets are absent from all browser key-value storage',async()=>{assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);assert(!await page.content().then(text=>text.includes(TOKEN)));});
   await check('An unconfirmed mode shows no made-up full contract price',async()=>{const s=fixture();s.pricing.terms_confirmed=false;for(const k of ['fee_total_kopeks','chargeable_cost_total_kopeks'])s.pricing[k]=null;s.cash.fee_allocated_kopeks=0;s.cash.held_kopeks=25000000;await open({snapshot:s});assert((await page.locator('#money-content').textContent()).includes('ещё не подтверждены'));assert(!(await page.locator('#money-content').textContent()).includes('Полная сумма по договорённости'));});
   await check('An old included-budget fee cannot be displayed as the new customer agreement',async()=>{const s=fixture();s.pricing.fee_mode='included';await open({snapshot:s});assert.equal(await page.locator('#portal-content').isVisible(),false);});
@@ -245,6 +259,100 @@ async function browsers() {
   });
   await check('The portal fits narrow mobile and desktop viewports without horizontal overflow',async()=>{await open();for(const width of [360,390,768,1280]){await page.setViewportSize({width,height:844});const sizes=await page.evaluate(()=>({inner:innerWidth,scroll:document.documentElement.scrollWidth}));assert(sizes.scroll<=sizes.inner,JSON.stringify(sizes));if(process.env.PORTAL_QA_DIR&&[390,1280].includes(width))await page.screenshot({path:path.join(process.env.PORTAL_QA_DIR,'client-portal-'+width+'.png'),fullPage:true});}await page.setViewportSize({width:390,height:844});});
   await check('The portal has no external script or style dependency and restrictive CSP',async()=>{const csp=await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');assert(csp.includes("connect-src 'self'"));assert(csp.includes("object-src 'none'"));assert.equal(await page.locator('script[src^="http"],link[href^="http"]').count(),0);assert.equal(await page.locator('meta[name="referrer"]').getAttribute('content'),'no-referrer');});
+  await check('The public installer contains no credential and offers account sign-in',async()=>{
+   await open({query:'?install=1',access:null,wait:false});
+   await page.locator('#install-button').waitFor();
+   assert(await page.locator('#install-button').isVisible());
+   assert.equal(calls.length,0);
+   await page.locator('#installer-login').click();
+   await page.locator('#client-login-input').waitFor();
+   assert.equal(new URL(page.url()).search,'?app=1');
+  });
+  async function enterCredentials(){
+   await page.locator('#client-login-input').fill('client-fixture');
+   await page.locator('#client-password-input').fill('fixture-password');
+   await page.locator('#client-login-form button[type=submit]').click();
+  }
+  await check('An installed account signs in and resumes only from a device token',async()=>{
+   await open({query:'?app=1',access:null,standalone:true});
+   assert.equal(calls.length,0);
+   await enterCredentials(); await page.locator('#portal-content').waitFor();
+   assert.deepEqual(calls.map(call=>call.endpoint),['login','snapshot']);
+   assert.equal(calls[0].headers.authorization,undefined);
+   assert.equal(calls[1].headers.authorization,'Bearer '+TOKEN);
+   assert.deepEqual(JSON.parse(calls[0].body),{login:'client-fixture',password:'fixture-password'});
+   assert.equal(await page.locator('#client-password-input').inputValue(),'');
+   assert.deepEqual(await page.evaluate(()=>Object.values(localStorage).map(JSON.parse)),[{access:TOKEN,scope_ref:ACCOUNT_SCOPE}]);
+   assert(await page.locator('#project-money').isVisible());
+   assert.equal(await page.locator('#project-documents').isVisible(),false);
+   await page.reload(); await page.locator('#portal-content').waitFor();
+   assert.deepEqual(calls.map(call=>call.endpoint),['login','snapshot','snapshot']);
+   assert.equal(new URL(page.url()).hash,'');
+  });
+  await check('Installed customer can open a scoped file at full size and close the preview',async()=>{
+   await page.locator('[data-portal-view=documents]').click();
+   assert(await page.locator('#project-documents').isVisible());
+   assert.equal(await page.locator('#project-money').isVisible(),false);
+   await page.locator('[data-document=document-1]').click();
+   await page.locator('#document-viewer').waitFor();
+   assert.match(await page.locator('#document-viewer-content iframe').getAttribute('src'),/^blob:/);
+   assert.equal(await page.locator('#document-viewer-download').getAttribute('download'),'Накладная.pdf');
+   await page.locator('#document-viewer-close').click();
+   assert.equal(await page.locator('#document-viewer').isVisible(),false);
+   assert.equal(await page.locator('#document-viewer-content iframe').count(),0);
+  });
+  await check('Installed customer report is based on a freshly authorized snapshot',async()=>{
+   await page.evaluate(()=>{window.ARHITTEKCustomerReport={download:(snapshot,active)=>{window.reportFixture=[snapshot.project.reference,active()];return true;}};});
+   await page.locator('[data-portal-view=summary]').click();
+   const before=calls.length;
+   await page.locator('#download-report').click();
+   await page.waitForFunction(()=>window.reportFixture);
+   assert.deepEqual(await page.evaluate(()=>window.reportFixture),[ACCOUNT_SCOPE,true]);
+   assert.deepEqual(calls.slice(before).map(call=>call.endpoint),['snapshot']);
+  });
+  await check('Questions opened from an invoice are pinned to that invoice and account scope',async()=>{
+   await page.evaluate(()=>{window.ARHITTEKCustomerDiscussion={mount:({snapshot,call})=>({openInvoice:async id=>{
+    await call('discussion',{});window.questionFixture=[snapshot.project.reference,id];
+   }})};});
+   await page.locator('[data-portal-view=documents]').click();
+   await page.locator('[data-invoice-question=invoice-1]').click();
+   await page.waitForFunction(()=>window.questionFixture);
+   assert.deepEqual(await page.evaluate(()=>window.questionFixture),[ACCOUNT_SCOPE,'invoice-1']);
+   assert(await page.locator('[data-portal-section=questions]').isVisible());
+   assert.equal(calls.find(call=>call.endpoint==='discussion').headers.authorization,'Bearer '+TOKEN);
+  });
+  await check('Sign-out removes the remembered account and revokes the opaque session',async()=>{
+   const revoked=page.waitForRequest(request=>new URL(request.url()).pathname.endsWith('/logout'));
+   await page.locator('#close-portal').click();
+   assert.equal((await revoked).headers().authorization,'Bearer '+TOKEN);
+   await page.locator('#client-login-input').waitFor();
+   assert.equal(await page.evaluate(()=>localStorage.length),0);
+   assert.equal(await page.locator('#project-name').textContent(),'');
+  });
+  await check('Wrong credentials and rate limiting keep the login form ready for another attempt',async()=>{
+   for(const [status,label] of [[403,'Проверьте логин и пароль.'],[429,'Слишком много попыток. Попробуйте позже.']]){
+    await open({query:'?app=1',access:null,loginStatus:status});
+    await enterCredentials();
+    await page.waitForFunction(label=>document.getElementById('client-login-status').textContent===label,label);
+    assert.equal(await page.locator('#client-password-input').inputValue(),'');
+    assert.equal(await page.locator('#portal-content').isVisible(),false);
+    assert.equal(await page.evaluate(()=>localStorage.length),0);
+   }
+  });
+  await check('A crossed first or remembered account snapshot cannot render another customer project',async()=>{
+   const wrong=accountFixture('10000000-0000-4000-8000-000000000002');wrong.project.name='FOREIGN_CUSTOMER_SECRET';
+   await open({query:'?app=1',access:null,standalone:true,snapshot:wrong});
+   await enterCredentials();
+   await page.waitForFunction(()=>document.getElementById('client-login-status').textContent.startsWith('Доступ закрыт.'));
+   assert.equal(await page.locator('#portal-content').isVisible(),false);
+   assert.equal(await page.evaluate(()=>localStorage.length),0);
+   await page.evaluate(({token,scope})=>localStorage.setItem('arhittek.customer.session.v1:'+location.pathname,JSON.stringify({access:token,scope_ref:scope})),{token:TOKEN,scope:ACCOUNT_SCOPE});
+   await page.reload();
+   await page.waitForFunction(()=>document.getElementById('client-login-status').textContent.startsWith('Доступ закрыт.'));
+   assert.equal(await page.locator('#portal-content').isVisible(),false);
+   assert.equal(await page.evaluate(()=>localStorage.length),0);
+   assert(!(await page.content()).includes('FOREIGN_CUSTOMER_SECRET'));
+  });
   await check('All browser scenarios complete without uncaught script errors',()=>assert.deepEqual(errors,[]));
  } finally {await browser.close();}
 }

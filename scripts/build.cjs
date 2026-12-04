@@ -4,7 +4,7 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const read = name => fs.readFileSync(path.join(root, name));
 const entries = dir => fs.readdirSync(path.join(root, dir), { withFileTypes: true });
-const isOutput = name => /^(?:[\w-]+\.(?:html|js|css)|manifest\.json)$/.test(name);
+const isOutput = name => /^(?:[\w-]+\.(?:html|js|css)|(?:manifest|client-portal-manifest)\.json)$/.test(name);
 
 function* sources(dir) {
   for (const entry of entries(dir)) {

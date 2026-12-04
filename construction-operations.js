@@ -140,9 +140,13 @@
   // The owner publishes the existing card; links never create a second object.
   let portalGeneration=0;
   const expiryLabel=value=>new Date(value).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'short'});
-  async function portalRpc(name,args){
+  async function portalRpc(name,args,collection=false){
     const result=await sb.rpc(name,args);
     if(result.error)throw new Error(result.error.message||'Не удалось изменить доступ заказчика');
+    if(collection){
+      if(!Array.isArray(result.data))throw new Error('Не удалось получить сообщения.');
+      return result.data;
+    }
     const data=Array.isArray(result.data)?result.data[0]:result.data;
     if(data===null||data===undefined)throw new Error('Не удалось проверить ответ. Обновите доступ перед повтором.');
     return data;
@@ -155,16 +159,21 @@
     document.getElementById('objSummary')?.append(panel);
     const active=()=>generation===portalGeneration&&session?.token===token&&session?.isAdmin&&currentObjectId===project.id&&panel.isConnected;
     let settings=null,busy=false,customerLink=null,previewLink=null;
-    let linkTerm='completion',linkDate='';
+    let linkTerm=null,linkDate='',messagesPanel=null;
     const completed=()=>settings?.completed??(findStatus(project.status_id)?.name==='Завершён');
+    const accountAvailable=account=>!!account?.login&&(account.expires_at===null||Date.parse(account.expires_at)>Date.now());
     function notice(message){if(!active())return;let node=panel.querySelector('[data-access-status]');if(!node){node=document.createElement('p');node.className='note';node.dataset.accessStatus='';node.setAttribute('role','status');panel.append(node);}node.textContent=message;}
+    async function copyPortalLink(input,message){
+      try{await navigator.clipboard.writeText(input.value);notice(message);}
+      catch(_){input.hidden=false;input.focus();input.select();notice('Ссылка выделена для копирования');}
+    }
     function showLinks(){
       const result=panel.querySelector('[data-link-result]');
       result.replaceChildren();
       if(customerLink){
         const input=document.createElement('textarea');input.readOnly=true;input.value=customerLink.url;input.setAttribute('aria-label','Ссылка для заказчика');input.style.cssText='width:100%;min-height:75px;margin-top:12px';
         const copy=document.createElement('button');copy.type='button';copy.className='btn btn-secondary';copy.textContent='Копировать ссылку';
-        copy.onclick=async()=>{try{await navigator.clipboard.writeText(input.value);notice('Ссылка скопирована');}catch(_){input.focus();input.select();notice('Ссылка выделена для копирования');}};
+        copy.onclick=()=>copyPortalLink(input,'Ссылка скопирована');
         result.append(input,copy);
       }
       if(previewLink?.fallback&&Date.parse(previewLink.expiresAt)>Date.now()){
@@ -173,10 +182,22 @@
       }
     }
     function syncButtons(){
-      panel.querySelectorAll('button,[data-link-term],[data-link-date]').forEach(control=>{
-        if(control.closest('[data-link-result]'))return;
-        control.disabled=busy||(control.matches('[data-issue],[data-preview],[data-link-term],[data-link-date]')&&!settings?.portal_enabled);
+      panel.querySelectorAll('button,[data-link-term],[data-link-date],[data-client-account] input').forEach(control=>{
+        if(control.closest('[data-link-result],[data-client-messages]'))return;
+        const requiresPortal=control.matches('[data-issue],[data-preview],[data-link-term],[data-link-date]')||(control.closest('[data-client-account]')&&!control.matches('[data-revoke-account]'));
+        control.disabled=busy||!!(requiresPortal&&!settings?.portal_enabled);
       });
+    }
+    function selectedDeadline(term,date){
+      if(term.value==='completion')return null;
+      if(term.value==='current'&&accountAvailable(settings.account))return settings.account.expires_at;
+      if(term.value==='date'){
+        const end=Date.parse(date.value+'T23:59:59.999+03:00');
+        if(date.checkValidity()&&end>Date.now())return new Date(end).toISOString();
+        notice('Укажите сегодняшний или более поздний день.');date.focus();return undefined;
+      }
+      if(['7','30','90'].includes(term.value))return new Date(Date.now()+Number(term.value)*86400000).toISOString();
+      notice('Выберите срок доступа.');term.focus();return undefined;
     }
     async function issueLink(expiresAt){
       const args={p_project_id:project.id};
@@ -187,26 +208,166 @@
       return {id:grant.grant_id,url:url.href,expiresAt:grant.expires_at};
     }
     async function refreshAfterIssue(message){
-      try{await refresh();}catch(_){message+=' Список ссылок пока не обновился.';}
+      try{await refresh();}catch(_){message+=' Настройки доступа пока не обновились.';}
       if(!completed())notice(message);
+    }
+    function bindAccount(form,term,date){
+      if(!form)return;
+      const login=form.querySelector('[name="login"]'),password=form.querySelector('[name="password"]');
+      const account=settings.account,available=accountAvailable(account);
+      login.value=account?.login||'';
+      if(account){
+        form.querySelector('[data-account-state]').textContent=available?
+          (account.expires_at===null?'Вход доступен до завершения объекта.':'Вход доступен до '+expiryLabel(account.expires_at)+' (МСК).'):
+          'Срок входа истёк.';
+      }
+      if(available){
+        const link=form.querySelector('[data-install-url]');
+        link.value=new URL('client-portal.html?install=1',location.href).href;
+        form.querySelector('[data-copy-installer]').onclick=()=>copyPortalLink(link,'Ссылка для установки скопирована. Передайте заказчику логин и пароль для входа.');
+      }
+      form.querySelector('[data-revoke-account]')?.addEventListener('click',()=>perform(async()=>{
+        await portalRpc('revoke_construction_client_account',{p_project_id:project.id});
+        if(!active())return;
+        settings={...settings,account:null};linkTerm='completion';draw();
+        await refreshAfterIssue('Вход по логину и паролю закрыт.');
+      }));
+      form.onsubmit=event=>{
+        event.preventDefault();
+        if(busy||!active()||!settings.portal_enabled)return;
+        const chosenLogin=login.value.trim(),chosenPassword=password.value;
+        if(!/^[a-z0-9._-]{3,48}$/i.test(chosenLogin)){
+          notice('Логин должен содержать от 3 до 48 знаков. Подойдут латинские буквы, цифры, точка, дефис и подчёркивание.');login.focus();return;
+        }
+        if([...chosenPassword].length<8||new TextEncoder().encode(chosenPassword).length>72){
+          notice('Пароль должен содержать не менее 8 символов. Слишком длинный пароль сократите.');password.focus();return;
+        }
+        const expiresAt=selectedDeadline(term,date);
+        if(expiresAt===undefined)return;
+        perform(async()=>{
+          const saved=await portalRpc('configure_construction_client_account',{
+            p_project_id:project.id,p_login:chosenLogin,p_password:chosenPassword,p_expires_at:expiresAt
+          });
+          password.value='';
+          if(!active())return;
+          settings={...settings,account:saved};linkTerm=saved.expires_at===null?'completion':'current';draw();
+          await refreshAfterIssue('Данные входа сохранены. Скопируйте ссылку для установки и передайте заказчику логин и пароль.');
+        });
+      };
+    }
+    function createMessagesPanel(){
+      const details=document.createElement('details');
+      details.dataset.clientMessages='';
+      details.style.marginTop='16px';
+      details.innerHTML='<summary>Вопросы заказчика</summary><div data-message-list role="list"></div>'+
+        '<p class="note" data-message-status role="status"></p>'+
+        '<form data-reply-form><div class="field"><label for="client-reply-body">Ответ заказчику</label>'+
+        '<p class="note" data-reply-target hidden></p><textarea id="client-reply-body" rows="3" required></textarea></div>'+
+        '<button type="submit" class="btn btn-secondary" data-send-reply>Отправить ответ</button>'+
+        '<button type="button" class="btn btn-secondary" data-clear-reply hidden>Ответить без привязки</button></form>'+
+        '<button type="button" class="btn btn-secondary" data-refresh-messages>Обновить сообщения</button>';
+      const list=details.querySelector('[data-message-list]');
+      const status=details.querySelector('[data-message-status]');
+      const form=details.querySelector('form'),body=form.querySelector('textarea');
+      const replyTarget=form.querySelector('[data-reply-target]'),clearTarget=form.querySelector('[data-clear-reply]');
+      const send=form.querySelector('[data-send-reply]'),reload=details.querySelector('[data-refresh-messages]');
+      const canReply=()=>active()&&!completed()&&settings.published&&settings.portal_enabled;
+      let messages=[],target=null,pending=false,loaded=false;
+      function invoiceLabel(invoiceId){
+        const invoice=state.invoices?.find(row=>row.id===invoiceId&&row.project_id===project.id);
+        return invoice?.number?'Накладная № '+invoice.number:'Накладная';
+      }
+      function selectTarget(message){
+        target=message;replyTarget.hidden=clearTarget.hidden=!target;
+        replyTarget.textContent=target?(target.invoice_id?'Ответ · '+invoiceLabel(target.invoice_id):'Ответ на вопрос заказчика'):'';
+      }
+      function sync(){
+        form.hidden=!canReply();
+        reload.disabled=pending;
+        for(const control of [send,clearTarget,body,...list.querySelectorAll('button')])control.disabled=pending||!canReply();
+      }
+      function render(){
+        list.replaceChildren();
+        for(const message of messages){
+          const row=document.createElement('article');row.className='list-item';row.setAttribute('role','listitem');
+          const copy=document.createElement('div');copy.style.minWidth='0';
+          const author=document.createElement('strong');author.textContent=message.role==='company'?'ARHITTEK':'Заказчик';
+          const date=document.createElement('div');date.className='note';date.textContent=expiryLabel(message.created_at)+(message.invoice_id?' · '+invoiceLabel(message.invoice_id):'');
+          const line=document.createElement('p');line.style.whiteSpace='pre-wrap';line.style.overflowWrap='anywhere';line.textContent=message.body;
+          copy.append(author,date,line);row.append(copy);
+          if(message.role==='customer'&&canReply()){
+            const reply=document.createElement('button');reply.type='button';reply.className='btn btn-secondary';reply.textContent='Ответить';
+            reply.addEventListener('click',()=>{selectTarget(message);body.focus();});row.append(reply);
+          }
+          list.append(row);
+        }
+        sync();
+      }
+      async function loadMessages(){
+        if(pending||!active())return;
+        pending=true;status.textContent='Загрузка сообщений…';sync();
+        try{
+          const result=await portalRpc('get_construction_client_messages',{p_project_id:project.id},true);
+          if(!active())return;
+          messages=result;loaded=true;render();status.textContent=messages.length?'':'Вопросов пока нет.';
+        }catch(error){if(active())status.textContent=error.message;}
+        finally{pending=false;if(active())sync();}
+      }
+      clearTarget.onclick=()=>{selectTarget(null);body.focus();};
+      reload.onclick=loadMessages;
+      details.addEventListener('toggle',()=>{if(details.open&&!loaded)loadMessages();});
+      form.onsubmit=async event=>{
+        event.preventDefault();
+        if(pending||!canReply())return;
+        const message=body.value.trim();
+        if(!message||[...message].length>2000){status.textContent='Введите ответ до 2 000 символов.';body.focus();return;}
+        pending=true;status.textContent='Отправляем ответ…';sync();
+        try{
+          const reply=await portalRpc('post_construction_client_reply',{
+            p_project_id:project.id,p_message_id:target?.id??null,p_body:message,p_invoice_id:target?.invoice_id??null
+          });
+          if(!active())return;
+          messages.push(reply);body.value='';selectTarget(null);render();status.textContent='Ответ сохранён в кабинете заказчика.';
+        }catch(error){if(active())status.textContent=error.message;}
+        finally{pending=false;if(active())sync();}
+      };
+      return {element:details,render};
+    }
+    function showMessages(){
+      if(!Object.hasOwn(settings,'account'))return;
+      if(!messagesPanel)messagesPanel=createMessagesPanel();
+      panel.append(messagesPanel.element);messagesPanel.render();
     }
     function draw(){
       if(!active())return;
       if(completed()){
         customerLink=null;previewLink=null;
         panel.innerHTML='<h3>Доступ заказчика</h3><p class="note" role="status">Объект завершён. Доступ заказчика закрыт.</p>';
+        showMessages();
         return;
       }
       const rate=settings.saved_markup_percent??project.fee_percent;
+      const account=settings.account,customTerm=accountAvailable(account)&&account.expires_at!==null;
+      const showAccount=settings.published&&Object.hasOwn(settings,'account');
+      if(linkTerm===null||(linkTerm==='current'&&!customTerm))linkTerm=customTerm?'current':'completion';
       if(!settings.published){customerLink=null;previewLink=null;}
       panel.innerHTML='<h3>Доступ заказчика</h3><p class="note">Заказчик увидит этот объект в режиме просмотра. В кабинете доступны поступления, расходы по накладным и работам, остаток бюджета, выплаченный и оставшийся гонорар, этапы и опубликованные документы. Данные команды и общий баланс компании скрыты.</p>'+
         (!settings.portal_enabled?'<p class="note">Клиентский доступ ещё не включён. Новые ссылки пока недоступны.</p>':'')+
         '<label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0"><input type="checkbox" role="switch" data-confirm-markup><span>Расходы по документам и ставка наценки '+escapeHtml(rate===null||rate===undefined?'не указана':rate+'%')+' проверены</span></label>'+
         '<label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0"><input type="checkbox" role="switch" data-confirm-cash><span>История поступлений и выплат объекта сверена</span></label>'+
-        (settings.published?'<div class="field" style="margin:12px 0"><label for="client-link-term">Срок ссылки</label><select id="client-link-term" data-link-term>'+
-          '<option value="completion">До завершения объекта</option><option value="7">7 дней</option><option value="30">30 дней</option><option value="90">90 дней</option><option value="date">До даты</option></select></div>'+
+        (settings.published?'<div class="field" style="margin:12px 0"><label for="client-link-term">'+(showAccount?'Срок доступа':'Срок ссылки')+'</label><select id="client-link-term" data-link-term>'+
+          (customTerm?'<option value="current">Текущий срок</option>':'')+'<option value="completion">До завершения объекта</option><option value="7">7 дней</option><option value="30">30 дней</option><option value="90">90 дней</option><option value="date">До даты</option></select></div>'+
           '<div class="field" style="margin:12px 0" data-link-date-field hidden><label for="client-link-date">Последний день доступа (МСК)</label><input id="client-link-date" data-link-date type="date" required></div>'+
-          '<p class="note">Доступ по любой ссылке закрывается при завершении объекта.</p>':'')+
+          '<p class="note">Доступ закрывается при завершении объекта.</p>':'')+
+        (showAccount?'<form data-client-account autocomplete="off" novalidate><h4>Приложение заказчика</h4>'+
+          '<p class="note" data-account-state></p><div class="field-row">'+
+          '<div class="field"><label for="client-account-login">Логин заказчика</label><input id="client-account-login" name="login" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="48" required></div>'+
+          '<div class="field"><label for="client-account-password">'+(account?'Новый пароль заказчика':'Пароль заказчика')+'</label><input id="client-account-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required></div></div>'+
+          (account?'<p class="note">При сохранении новых данных заказчик войдёт на телефоне повторно.</p>':'')+
+          '<div class="btn-row"><button type="submit" class="btn btn-secondary">'+(account?'Обновить логин и пароль':'Сохранить логин и пароль')+'</button>'+
+          (account?'<button type="button" class="btn btn-secondary" data-revoke-account>Закрыть вход по паролю</button>':'')+'</div>'+
+          (accountAvailable(account)?'<div class="field" style="margin-top:10px"><input type="text" readonly hidden data-install-url aria-label="Ссылка для установки приложения заказчика">'+
+            '<button type="button" class="btn btn-secondary" data-copy-installer>Скопировать ссылку для установки</button></div>':'')+'</form>':'')+
         '<div class="btn-row"><button type="button" class="btn btn-secondary" data-publish>'+ (settings.published?'Обновить опубликованные данные':'Подготовить доступ')+'</button>'+
         (settings.published?'<button type="button" class="btn btn-secondary" data-preview>Посмотреть как заказчик</button><button type="button" class="btn btn-secondary" data-issue>Создать ссылку</button><button type="button" class="btn btn-secondary" data-unpublish>Закрыть доступ к объекту</button>':'')+'</div>'+
         '<div data-grants></div><div data-link-result></div><p class="note" data-access-status role="status"></p>';
@@ -219,6 +380,7 @@
         term.onchange=()=>{linkTerm=term.value;dateField.hidden=linkTerm!=='date';};
         date.oninput=()=>{linkDate=date.value;};
       }
+      bindAccount(panel.querySelector('[data-client-account]'),term,date);
       const grants=panel.querySelector('[data-grants]');
       (settings.grants||[]).forEach(grant=>{
         const untilCompletion=grant.expires_at===null;
@@ -243,12 +405,8 @@
       };
       panel.querySelector('[data-issue]')?.addEventListener('click',()=>{
         if(busy||!active()||!settings.portal_enabled)return;
-        let expiresAt;
-        if(term.value==='date'){
-          const end=Date.parse(date.value+'T23:59:59.999+03:00');
-          if(!date.checkValidity()||!(end>Date.now())){notice('Укажите сегодняшний или более поздний день.');date.focus();return;}
-          expiresAt=new Date(end).toISOString();
-        }else if(term.value!=='completion')expiresAt=new Date(Date.now()+Number(term.value)*86400000).toISOString();
+        const expiresAt=selectedDeadline(term,date);
+        if(expiresAt===undefined)return;
         perform(async()=>{
           const link=await issueLink(expiresAt);
           if(!active())return;
@@ -276,7 +434,7 @@
       panel.querySelector('[data-unpublish]')?.addEventListener('click',()=>perform(async()=>{
         settings=await portalRpc('configure_construction_client_project',{p_project_id:project.id,p_published:false,p_confirm_history:false,p_confirm_markup:false,p_expected_revision:settings.revision});draw();notice('Доступ к объекту закрыт');
       }));
-      showLinks();syncButtons();
+      showLinks();showMessages();syncButtons();
     }
     async function refresh(){const result=await portalRpc('get_construction_client_settings',{p_project_id:project.id});if(active()){settings=result;draw();}}
     async function perform(operation){if(busy||!active())return;busy=true;syncButtons();try{await operation();}catch(error){notice(error.message);}finally{busy=false;if(active())syncButtons();}}
