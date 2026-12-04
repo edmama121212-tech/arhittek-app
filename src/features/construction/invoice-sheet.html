@@ -72,10 +72,11 @@
       <span id="invSheet-photo-name" style="font-size:11px;color:var(--text-dim);"></span>
     </div>
 
+    <p class="note" id="invSheet-delete-status" role="status" hidden></p>
     <button type="button" class="btn btn-secondary" id="invSheet-payment" hidden>Записать расход из бюджета</button>
     <div class="sheet-actions">
       <button type="button" class="btn btn-primary" onclick="saveInvoiceSheet()">💾 Сохранить</button>
-      <button type="button" class="btn btn-danger" onclick="deleteInvoiceSheet()">🗑 Удалить</button>
+      <button type="button" class="btn btn-danger" aria-describedby="invSheet-delete-status" onclick="deleteInvoiceSheet()">🗑 Удалить</button>
     </div>
   </div>
 </div>

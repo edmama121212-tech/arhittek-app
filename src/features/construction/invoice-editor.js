@@ -5,7 +5,22 @@ let invSheetCurrentId = null;
 let invSheetNewPhotoBlob = null;
 let invoiceFormGeneration = 0;
 let invSheetRemoveAttachment = false;
-const invoiceSheetSavesInFlight = new Set();
+const invoiceSheetWritesInFlight = new Set();
+
+function setInvoiceDeleteStatus(message){
+  const status=document.getElementById('invSheet-delete-status');
+  status.textContent=message;
+  status.hidden=!message;
+  if(message)status.scrollIntoView?.({block:'nearest'});
+}
+
+function syncInvoiceSheetActions(){
+  const overlay=document.getElementById('invoiceSheetOverlay');
+  const busy=invoiceSheetWritesInFlight.has(invSheetCurrentId);
+  overlay.querySelector('button[onclick="saveInvoiceSheet()"]').disabled=busy;
+  overlay.querySelector('button[onclick="deleteInvoiceSheet()"]').disabled=busy;
+  document.getElementById('invSheet-payment').disabled=busy;
+}
 
 function openInvoiceSheet(invId){
   const inv = state.invoices.find(i=>i.id===invId);
@@ -32,20 +47,21 @@ function openInvoiceSheet(invId){
 
   const overlay = document.getElementById('invoiceSheetOverlay');
   overlay.dataset.dirty='0';
+  setInvoiceDeleteStatus('');
   const paymentButton=document.getElementById('invSheet-payment');
   paymentButton.hidden=!session?.isAdmin||!!inv.paid_by_client;
   const payment=window.ARHITTEKCash?.invoicePaymentState(state,inv);
-  paymentButton.textContent=payment?.remaining===0?'История оплаты':'Записать расход из бюджета';
+  paymentButton.textContent=payment?.rows.length?'История оплаты':'Записать расход из бюджета';
   paymentButton.onclick=()=>{
     if(!session?.isAdmin||!canAccessConstructionProject(inv.project_id))return;
     if(overlay.dataset.dirty==='1'){
-      showToast('Сохраните изменения накладной перед записью оплаты');return;
+      setInvoiceDeleteStatus('Сохраните изменения накладной перед открытием истории оплаты.');return;
     }
     closeInvoiceSheet();
     window.openInvoicePayment(inv.id);
   };
   overlay.querySelector('button[onclick="closeInvoiceSheet()"]').classList.add('sheet-close');
-  overlay.querySelector('button[onclick="saveInvoiceSheet()"]').disabled=invoiceSheetSavesInFlight.has(invId);
+  syncInvoiceSheetActions();
   overlay.style.display = 'flex';
 }
 
@@ -95,7 +111,7 @@ function onInvSheetPhotoChange(input){
 async function saveInvoiceSheet(){
   if(!invSheetCurrentId) return;
   const invoiceId=invSheetCurrentId,generation=invoiceFormGeneration;
-  if(invoiceSheetSavesInFlight.has(invoiceId))return;
+  if(invoiceSheetWritesInFlight.has(invoiceId))return;
   const currentInvoice = state.invoices.find(i=>i.id===invoiceId);
   if(!currentInvoice) return;
   if(!canAccessConstructionProject(currentInvoice.project_id)){showToast('Нет доступа к этому объекту');return;}
@@ -120,9 +136,9 @@ async function saveInvoiceSheet(){
   }
   if(!invoice_date){ showToast('Укажите дату накладной'); return; }
 
-  invoiceSheetSavesInFlight.add(invoiceId);
-  const saveButton=document.querySelector('#invoiceSheetOverlay button[onclick="saveInvoiceSheet()"]');
-  saveButton.disabled=true;
+  invoiceSheetWritesInFlight.add(invoiceId);
+  setInvoiceDeleteStatus('');
+  syncInvoiceSheetActions();
   let persisted=false;
   showToast('Сохранение…');
   try{
@@ -162,40 +178,80 @@ async function saveInvoiceSheet(){
     console.error(e);
     showToast(persisted?'Накладная сохранена. Не удалось обновить итог проекта — повторите обновление':'Ошибка сохранения накладной');
   }finally{
-    invoiceSheetSavesInFlight.delete(invoiceId);
-    saveButton.disabled=invoiceSheetSavesInFlight.has(invSheetCurrentId);
+    invoiceSheetWritesInFlight.delete(invoiceId);
+    syncInvoiceSheetActions();
   }
 }
 
 async function deleteInvoiceSheet(){
   if(!invSheetCurrentId) return;
   const invoiceId=invSheetCurrentId,generation=invoiceFormGeneration;
+  if(invoiceSheetWritesInFlight.has(invoiceId))return;
+  const sameForm=()=>invSheetCurrentId===invoiceId&&invoiceFormGeneration===generation;
+  const explain=message=>{if(sameForm())setInvoiceDeleteStatus(message);};
   const inv = state.invoices.find(i=>i.id===invoiceId);
-  if(!inv) return;
-  if(!canAccessConstructionProject(inv.project_id)){showToast('Нет доступа к этому объекту');return;}
+  if(!inv){explain('Накладная не найдена. Обновите объект.');return;}
+  if(!canAccessConstructionProject(inv.project_id)){explain('Нет доступа к этому объекту.');return;}
   const actor={employeeId:session.employeeId,token:session.token,isAdmin:!!session.isAdmin};
-  if(!confirm('Удалить эту накладную? Это необратимо.')) return;
-  if(typeof ARHITTEKCash!=='undefined'&&ARHITTEKCash.invoicePaymentState(state,inv).rows.length){
-    showToast('У накладной есть связанные оплаты. Сначала отмените их в истории.');return;
+  const payment=window.ARHITTEKCash?.invoicePaymentState(state,inv);
+  const linkedPaymentNotice=actor.isAdmin
+    ?'Если оплату внесли ошибочно, её запись можно отменить в истории оплаты. Это увеличит остаток бюджета.'
+    :'Исправить связанную оплату может владелец.';
+  if(payment?.rows.length){
+    const linked=payment.paid>0?'К накладной привязана оплата на '+fmtMoney(payment.paid)+'.':'К накладной привязана запись об оплате.';
+    explain(linked+' '+linkedPaymentNotice);
+    return;
   }
+  setInvoiceDeleteStatus('');
+  if(!confirm('Удалить эту накладную? Это необратимо.')) return;
+  invoiceSheetWritesInFlight.add(invoiceId);
+  setInvoiceDeleteStatus('Удаляем накладную…');
+  syncInvoiceSheetActions();
   let persisted=false;
   try{
     if(!canAccessConstructionProject(inv.project_id,actor))throw new Error('Сеанс или доступ к объекту изменился');
-    const {error} = await sb.from('invoices').delete().eq('id', invoiceId);
+    const {data,error}=await sb.from('invoices').delete().eq('id',invoiceId).eq('project_id',inv.project_id).select('id').maybeSingle();
     if(error) throw error;
+    if(data?.id!==invoiceId){
+      explain('Накладная не найдена или доступ к ней изменился. Обновите объект.');
+      return;
+    }
     persisted=true;
+    if(sameForm()){
+      document.getElementById('invoiceSheetOverlay').dataset.dirty='0';
+      closeInvoiceSheet();
+    }
 
-    // Пересчитываем p.expenses
-    const projInvs = state.invoices.filter(i=>i.project_id===inv.project_id && i.id!==invoiceId);
-    const newTotal  = projInvs.reduce((s,i)=>s+Number(i.amount||0),0)+getConstructionExpenses(state.projects.find(p=>p.id===inv.project_id)).manualTotal;
+    const totals=await fetchAllRows(()=>sb.from('invoices').select('id,amount',{count:'exact'}).eq('project_id',inv.project_id).order('id'));
+    if(totals.error)throw totals.error;
+    const newTotal=(totals.data||[]).reduce((sum,row)=>sum+Number(row.amount||0),0)+getConstructionExpenses(state.projects.find(p=>p.id===inv.project_id)).manualTotal;
     if(!canAccessConstructionProject(inv.project_id,actor))throw new Error('Сеанс или доступ к объекту изменился');
-    await sb.from('projects').update({expenses: newTotal}).eq('id', inv.project_id);
+    const {error:totalError}=await sb.from('projects').update({expenses:newTotal}).eq('id',inv.project_id);
+    if(totalError)throw totalError;
 
-    if(invSheetCurrentId===invoiceId&&invoiceFormGeneration===generation)closeInvoiceSheet();
-    await loadAll();
+    const refreshed=await loadAll();
     if(currentObjectId === inv.project_id){ const p=state.projects.find(x=>x.id===inv.project_id); if(p) renderObjectSummary(p); renderObjTabContent(); }
-    showToast('Накладная удалена');
-  }catch(e){ console.error(e); showToast(persisted?'Накладная удалена. Не удалось обновить итоги — обновите объект':'Ошибка удаления'); }
+    showToast(refreshed===false?'Накладная удалена. Обновите список накладных.':'Накладная удалена');
+  }catch(e){
+    if(persisted){
+      await loadAll();
+      showToast('Накладная удалена. Не удалось обновить итоги объекта.');
+    }else if(e?.code==='23514'&&/linked invoice payments/i.test(e.message||'')){
+      const refreshed=await loadAll();
+      if(sameForm()&&canAccessConstructionProject(inv.project_id,actor)){
+        const paymentButton=document.getElementById('invSheet-payment');
+        if(refreshed!==false&&actor.isAdmin)paymentButton.textContent='История оплаты';
+        explain('Сервер обнаружил связанную оплату. '+(refreshed===false?'Обновите объект перед повторной попыткой.':linkedPaymentNotice));
+      }
+    }else if(e?.code==='23503'){
+      explain('Накладная связана с документами или записями учёта. Изменения можно внести в её карточке.');
+    }else{
+      explain('Не удалось удалить накладную. Обновите объект и повторите попытку.');
+    }
+  }finally{
+    invoiceSheetWritesInFlight.delete(invoiceId);
+    syncInvoiceSheetActions();
+  }
 }
 
 

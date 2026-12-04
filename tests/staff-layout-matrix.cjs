@@ -33,10 +33,16 @@ function seed() {
     supplier: 'Учебный склад', item_type: 'Материал', amount: 37000, invoice_date: date, created_at: timestamp,
     photo_url: 'https://app.test/qa-invoice.svg' },
   { id: 'invoice-work', project_id: 'site', number: '43', description: 'Возведение перегородок',
-    item_type: 'Работа', amount: 9000, invoice_date: date, created_at: timestamp }];
+    item_type: 'Работа', amount: 9000, invoice_date: date, created_at: timestamp },
+  { id: 'invoice-paid', project_id: 'site', number: '44', description: 'Оплаченные материалы',
+    item_type: 'Материал', amount: 65000, invoice_date: date, created_at: timestamp },
+  { id: 'invoice-direct', project_id: 'site', number: '45', description: 'Прямая оплата заказчика',
+    paid_by_client: true, item_type: 'Материал', amount: 4000, invoice_date: date, created_at: timestamp }];
   __db.ledger_entries = [{ id: 'build-advance', project_id: 'site', type: 'construction_budget', amount: 420000,
     entry_date: date, created_at: timestamp },
-  { id: 'home-advance', project_id: 'home', type: 'advance', amount: 120000, entry_date: date, created_at: timestamp }];
+  { id: 'home-advance', project_id: 'home', type: 'advance', amount: 120000, entry_date: date, created_at: timestamp },
+  { id: 'invoice-paid-expense', project_id: 'site', type: 'expense', amount: 65000,
+    description: '[invoice-payment:invoice-paid] Оплаченные материалы', entry_date: date, created_at: timestamp }];
   __db.tz_forms = [{ id: 'brief-home', project_id: 'home', token: 'brief-fixture', form_type: 'arch',
     status: 'submitted', answers: {}, created_at: timestamp }];
   __db.project_cards = [{ id: 'qa-card', title: 'Учебная карточка', project_number: '17', floors: 1, area: 94,
@@ -245,6 +251,101 @@ async function checkSheet(page, width, entry, result) {
   }
 }
 
+async function checkInvoiceDeletion(page, width) {
+  const overlay = page.locator('#invoiceSheetOverlay');
+  const remove = overlay.locator('button[onclick="deleteInvoiceSheet()"]');
+  const status = overlay.locator('#invSheet-delete-status');
+  const history = page.locator('#cashInvoiceOverlay');
+  const open = id => click(`.inv-row[onclick*="'${id}'"]`)(page);
+  const confirmations = () => page.evaluate(() => window.__invoiceDeleteQA.confirmations);
+  const readLedger = () => page.evaluate(() => structuredClone(__db.ledger_entries));
+  const deletions = () => page.evaluate(() => __writes.filter(write => write.table === 'invoices' && write.op === 'delete').length);
+
+  await objectView(page);
+  await objectTab('materials')(page);
+  const ledgerBefore = await readLedger();
+  const deletionsBefore = await deletions();
+  await page.evaluate(() => {
+    const previousConfirm = window.confirm;
+    window.__invoiceDeleteQA = { previousConfirm, confirmations: [], allow: false };
+    window.confirm = message => {
+      window.__invoiceDeleteQA.confirmations.push(message);
+      return window.__invoiceDeleteQA.allow;
+    };
+  });
+  try {
+    await open('invoice-paid');
+    await remove.click();
+    assert.deepEqual(await confirmations(), [], 'linked invoice should explain the restriction before any destructive confirmation');
+    await status.waitFor({ state: 'visible' });
+    assert.match(await status.textContent(), /привязана оплата на 65\s000\s*₽/i);
+    await assertFits(page.locator('#invoiceSheet'), width);
+    assert.ok(await status.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom <= innerHeight + 1 &&
+        element.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    }), 'payment warning should be on screen, above the invoice backdrop');
+    assert.equal(await deletions(), deletionsBefore);
+    assert.deepEqual(await readLedger(), ledgerBefore);
+
+    const payments = overlay.locator('#invSheet-payment');
+    assert.match(await payments.textContent(), /История оплаты/i);
+    await payments.click();
+    await overlay.waitFor({ state: 'hidden' });
+    await history.waitFor({ state: 'visible' });
+    assert.match(await history.textContent(), /Оплаченные материалы/);
+    assert.equal(await history.locator('[data-cash-action="cancel-invoice"][data-id="invoice-paid-expense"]').count(), 1);
+    await history.locator('#cashInvoiceClose').click();
+    await history.waitFor({ state: 'hidden' });
+    assert.deepEqual(await readLedger(), ledgerBefore);
+
+    await open('invoice-material');
+    await status.waitFor({ state: 'hidden' });
+    await remove.click();
+    assert.deepEqual(await confirmations(), ['Удалить эту накладную? Это необратимо.']);
+    assert.equal(await deletions(), deletionsBefore);
+    assert.ok(await overlay.isVisible());
+    await overlay.locator('button[onclick="closeInvoiceSheet()"]').click();
+
+    await open('invoice-direct');
+    await status.waitFor({ state: 'hidden' });
+    await page.evaluate(() => { window.__invoiceDeleteQA.allow = true; });
+    await remove.click();
+    await overlay.waitFor({ state: 'hidden' });
+    assert.equal((await confirmations()).length, 2);
+    assert.equal(await deletions(), deletionsBefore + 1);
+    assert.ok(await page.evaluate(() => __db.invoices.some(invoice => invoice.id === 'invoice-paid') &&
+      !__db.invoices.some(invoice => invoice.id === 'invoice-direct')));
+    assert.deepEqual(await readLedger(), ledgerBefore);
+
+    await open('invoice-material');
+    await page.evaluate(() => {
+      const date = '2026-11-07';
+      __db.ledger_entries.push({ id: 'late-invoice-expense', project_id: 'site', type: 'expense', amount: 37000,
+        description: '[invoice-payment:invoice-material] Оплата с другого устройства',
+        entry_date: date, created_at: date + 'T10:00:00Z' });
+      __fail = { table: 'invoices', op: 'delete', error: { code: '23514',
+        message: 'Resolve linked invoice payments before changing or deleting this document' } };
+    });
+    await remove.click();
+    await status.waitFor({ state: 'visible' });
+    assert.match(await status.textContent(), /Сервер обнаружил связанную оплату/);
+    assert.equal(await deletions(), deletionsBefore + 1);
+    assert.equal((await confirmations()).length, 3);
+    await overlay.locator('#invSheet-payment').click();
+    await history.waitFor({ state: 'visible' });
+    assert.equal(await history.locator('[data-cash-action="cancel-invoice"][data-id="late-invoice-expense"]').count(), 1);
+    await history.locator('#cashInvoiceClose').click();
+    await history.waitFor({ state: 'hidden' });
+  } finally {
+    await page.evaluate(() => {
+      window.confirm = window.__invoiceDeleteQA.previousConfirm;
+      delete window.__invoiceDeleteQA;
+      __fail = null;
+    });
+  }
+}
+
 async function auditProfile(browser, engine, profile, report) {
   const { width, height, mobile } = profile;
   const phone = devices[engine === 'webkit' ? 'iPhone 13' : 'Pixel 7'];
@@ -328,6 +429,7 @@ async function auditProfile(browser, engine, profile, report) {
       });
     }
     for (const entry of sheets) await run(entry.name, () => checkSheet(page, width, entry, result));
+    await run('invoice deletion and linked payment history', () => checkInvoiceDeletion(page, width));
     await run('staff login: employee selection and PIN', async () => {
       await page.goto(`${origin}/?staff-login=1`, { waitUntil: 'domcontentloaded' });
       const login = page.locator('#loginOverlay');
