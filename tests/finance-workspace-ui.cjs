@@ -52,6 +52,8 @@ await db.exec(`create schema arhittek_client_private;
 const feeTermsMigration=fs.readdirSync('supabase/migrations').find(name=>name.endsWith('_construction_fee_terms.sql'));
 assert.ok(feeTermsMigration,'fee terms migration exists');
 await db.exec(fs.readFileSync(`supabase/migrations/${feeTermsMigration}`,'utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261205094937_construction_invoice_payment_dates.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261205101515_construction_invoice_overdraft.sql','utf8'));
 await role(1);
 let j=await snapshot();const activatePayload={reason:'Isolated verified cash',confirmed:true,fingerprint:j.fingerprint,cash:100000,amortization:0,projects:[]};
 const path=require('path'),{chromium,webkit}=require('playwright'),root=path.resolve(__dirname,'..');
@@ -848,11 +850,24 @@ try{
   await db.query('select public.save_paid_construction_invoice($1,$2)',[invoice.id,invoice]);
  }
  eq((await snapshot()).revision,withDocuments.revision);
- const excess={...paidDocuments[0].invoice,number:'Расход выше остатка',amount:withDocuments.workspace.construction_cash_by_project[buildId]+1};
- const savePaid=()=>db.query('select public.save_paid_construction_invoice($1,$2)',[U(5122),excess]);
+ const excessId=U(5122),excess={...paidDocuments[0].invoice,number:'Расход выше остатка',
+   amount:withDocuments.workspace.construction_cash_by_project[buildId]+1,payment_date:receiptDay};
+ const savePaid=()=>db.query('select public.save_paid_construction_invoice($1,$2)',[excessId,excess]);
  await role(2);await denied(savePaid,['42501']);await role(1);
- await denied(savePaid,['23514']);
- eq((await db.query('select count(*)::int count from public.invoices where id=$1',[U(5122)])).rows[0].count,0);
+ await db.exec('begin');
+ try{
+  await savePaid();
+  const overdrawn=await snapshot();
+  eq(overdrawn.workspace.construction_cash_by_project,{...withDocuments.workspace.construction_cash_by_project,[buildId]:-1});
+  eq(overdrawn.workspace.company_cash,withDocuments.workspace.company_cash);
+  eq(Math.round((overdrawn.workspace.construction_budget_activity[buildId].spent-activity.spent)*100),Math.round(excess.amount*100));
+  eq(overdrawn.revision,withDocuments.revision+1);
+  await savePaid();
+  eq((await snapshot()).revision,overdrawn.revision);
+  const linked=(await db.query('select amount::float8 amount,entry_date::text date from public.ledger_entries where id=$1 and deleted_at is null',
+    [excessId])).rows;
+  eq(linked,[{amount:excess.amount,date:receiptDay}]);
+ }finally{await db.exec('rollback');}
  eq((await snapshot()).revision,withDocuments.revision);
 
  // Older source corrections replaced a budget transfer with an independent fee

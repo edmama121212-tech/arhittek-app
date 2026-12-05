@@ -112,3 +112,34 @@ test('export rejects foreign rows and cancels without downloading after authoriz
   assert.deepEqual(downloads, []);
 });
 
+test('customer PDF preserves a signed object deficit and the actual paid invoice', async () => {
+  const snapshot = fixture();
+  snapshot.invoices = [{
+    ...snapshot.invoices[0],
+    title: 'Оплаченная накладная',
+    amount_kopeks: 1200000,
+    net_amount_kopeks: 1200000,
+    company_paid_kopeks: 1200000,
+    direct_paid_kopeks: 0
+  }];
+  snapshot.other_costs = [];
+  snapshot.refunds = [];
+  snapshot.receipts[0].amount_kopeks = 800000;
+  Object.assign(snapshot.row_counts, { invoices: 1, other_costs: 0, refunds: 0 });
+  Object.assign(snapshot.cash, {
+    received_kopeks: 800000, direct_paid_kopeks: 0, company_spent_kopeks: 1200000,
+    fee_allocated_kopeks: 0, refunded_kopeks: 0, held_kopeks: -400000
+  });
+  snapshot.accounting = {
+    received_kopeks: 800000, spent_kopeks: 1200000, remaining_kopeks: -400000,
+    fee_from_budget_kopeks: 0, fee_paid_kopeks: 0, fee_agreed_kopeks: null, fee_remaining_kopeks: null
+  };
+
+  const {download, downloads} = browser();
+  assert.equal(await download(snapshot), true);
+  const text = (await extract(downloads[0].blob)).join(' ').replace(/\s+/g, ' ');
+  assert.match(text, /Остаток бюджета -4 000 руб\./);
+  assert.match(text, /Потрачено из бюджета 12 000 руб\./);
+  assert.match(text, /Оплаченная накладная/);
+});
+

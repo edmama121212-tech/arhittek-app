@@ -406,6 +406,19 @@ async function check(name,fn){try{await fn();results.push({name,pass:true});}cat
       ['set_site_fee_terms',4,{project_id:'repair',mode:'percent',rate:0}],
     ]]);
  });
+ a.dom.window.close();a=await app();
+ await check('A negative object budget leaves the company balance visible and unchanged',async()=>{
+  assert.deepEqual(await run(`(()=>{
+    const balances={reserve:20000,'project:repair':-7000};
+    state.financialJournal={version:1,active:true,revision:5,balances,operations:[],
+      workspace:{version:2,active:true,revision:5,as_of:financeToday(),cash:13000,reserve:20000,
+        company_cash:20000,object_cash:-7000,construction_cash_by_project:{repair:-7000},
+        wallets:[{id:'cash',active:true,is_default:true,balance:13000}],items:[],forecast:Array(91).fill({})}};
+    ARHITTEKFinanceWorkspace.render();
+    const company=document.querySelector('.fw-company-balance strong').textContent.replace(/\\D/g,'');
+    return [company,getConstructionFinancials(__object()).budgetRemaining];
+  })()`),['20000',-7000]);
+ });
  a.dom.window.close();
  const report={role:'foreman_and_director',runtime:'isolated_jsdom_real_application_handlers',passed:results.filter(r=>r.pass).length,total:results.length,failed:results.filter(r=>!r.pass),runtimeErrors};
  console.log(JSON.stringify(report,null,2));if(report.failed.length||runtimeErrors.length)process.exitCode=1;

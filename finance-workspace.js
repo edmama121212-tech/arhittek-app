@@ -255,7 +255,7 @@ function companyCash(workspace){
  if(!workspace)return null;
  const {cash,company_cash,object_cash}=workspace;
  const cents=value=>Math.round(value*100);
- if(Number.isFinite(company_cash)&&Number.isFinite(object_cash)&&object_cash>=0&&
+ if(Number.isFinite(company_cash)&&Number.isFinite(object_cash)&&
     cents(company_cash)+cents(object_cash)===cents(cash))return company_cash;
  // Older snapshots with only studio-wide accounts cannot contain an object balance.
  if(company_cash===undefined&&object_cash===undefined&&workspace.balances&&

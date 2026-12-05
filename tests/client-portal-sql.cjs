@@ -73,6 +73,8 @@ const checks=[];async function check(name,fn){try{await fn();checks.push({name,p
  `);
  const accountingMigration=fs.readdirSync(path.join(ROOT,'supabase/migrations')).find(name=>name.endsWith('_construction_client_accounting.sql'));
  await check('Customer accounting migration installs against the journal and grant schema',()=>db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations',accountingMigration),'utf8')));
+ const signedBalanceMigration=fs.readdirSync(path.join(ROOT,'supabase/migrations')).find(name=>name.endsWith('_construction_client_signed_balance.sql'));
+ await check('Signed live accounting installs without changing the legacy projection',()=>db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations',signedBalanceMigration),'utf8')));
  await db.exec(fs.readFileSync(path.join(ROOT,'supabase/client-portal-isolation.sql'),'utf8'));
  const lifetimeMigration=fs.readdirSync(path.join(ROOT,'supabase/migrations')).find(name=>name.endsWith('_construction_client_grants_until_completion.sql'));
  await check('Completion-scoped grants migration installs against existing authorization',()=>db.exec(fs.readFileSync(path.join(ROOT,'supabase/migrations',lifetimeMigration),'utf8')));
@@ -127,6 +129,33 @@ const checks=[];async function check(name,fn){try{await fn();checks.push({name,p
   await db.exec('reset role;set role authenticated;');
   await assert.rejects(db.query(`select arhittek_client_private.project_accounting('${ID(2)}',true)`),/permission denied/);
   await db.exec('reset role;');
+ });
+ await check('A scoped customer sees the signed live balance after a 12,000 invoice payment',async()=>{
+  await db.exec(`
+   begin;
+   insert into arhittek_finance.operations values('${ID(103)}','{"${ID(1)}":-12000}',null);
+   create or replace function arhittek_finance.balances() returns jsonb language sql stable
+     as $$select jsonb_build_object('${ID(1)}',-2000,'${ID(2)}',900000)$$;
+   set local role service_role;
+  `);
+  try{
+   const {s}= (await db.query("select public.construction_client_sources($1,'https://edmama121212-tech.github.io') s",[digest])).rows[0];
+   assert.equal(s.project.id,ID(1));
+   assert.equal(s.accounting.received,115000);
+   assert.equal(s.accounting.spent,117000);
+   assert.equal(s.accounting.remaining,-2000);
+   assert.equal(s.accounting.fee_paid,35000);
+   await db.exec(`
+    reset role;
+    update arhittek_finance.settings set active=false;
+    insert into public.ledger_entries(id,project_id,type,amount,entry_date)
+      values('${ID(104)}','${ID(1)}','project_expense',120000,current_date);
+   `);
+   const {legacy}= (await db.query('select arhittek_client_private.project_accounting($1,true) legacy',[ID(1)])).rows[0];
+   assert.equal(legacy.remaining,0);
+  }finally{
+   await db.exec('rollback;reset role');
+  }
  });
  await check('Wrong origin/token are rejected by database itself',async()=>{await db.exec('set role service_role');for(const [d,o] of [[digest,'https://evil.example'],['0'.repeat(64),'https://edmama121212-tech.github.io']])await assert.rejects(db.query(`select public.construction_client_sources('${d}','${o}')`),/Access denied/);await db.exec('reset role');});
  await check('A customer cannot fetch another project document',async()=>{await db.exec('set role service_role');await assert.rejects(db.query(`select public.construction_client_document('${digest}','https://edmama121212-tech.github.io','${ID(999)}')`),/Access denied/);await db.exec('reset role');});

@@ -88,23 +88,44 @@ function app(){
  await check('The compatibility writer is used only while the named server function is absent',async()=>{
   const a=app();a.setMode('missing');a.open();await a.save();assert.equal(a.calls.length,1);assert.equal(a.rawWrites.length,1);assert.equal(a.rawWrites[0].value.id,a.calls[0].args.p_operation_id);assert.equal(a.db.ledger_entries.filter(r=>r.type==='expense').length,1);a.dom.window.close();
  });
+ await check('An unfunded invoice payment requires the atomic RPC even in compatibility mode',async()=>{
+  const a=app(),doc=a.w.document;
+  a.w.state.financialJournal.balances['project:repair']=0;
+  a.setMode('missing');a.open();await a.save();
+  assert.equal(a.calls.length,1);
+  assert.equal(a.rawWrites.length,0);
+  assert.equal(a.db.ledger_entries.filter(r=>r.type==='expense').length,0);
+  assert.match(a.w.toasts.at(-1),/Оплата сверх бюджета/);
+  doc.getElementById('cashInvoiceAmount').value='8000';
+  a.setMode('success');await a.save();
+  assert.equal(a.calls[1].args.p_amount,8000);
+  assert.equal(a.rawWrites.length,0);
+  assert.equal(a.db.ledger_entries.filter(r=>r.type==='expense').length,1);
+  a.dom.window.close();
+ });
  await check('Linking an already paid expense uses its existing UUID and creates no new outflow',async()=>{
   const a=app(),id='44f4c4c6-45eb-4333-840a-f891bb5f26fe';a.db.ledger_entries.push({id,project_id:'repair',type:'expense',amount:10000,entry_date:'2026-10-19',created_at:'2026-10-19T08:00:00Z',description:'Оплачено ранее'});a.w.state.financialJournal.operations=[{id:'original-payment',source_id:id,source_table:'ledger_entries',changes:{'project:repair':-10000}}];
   a.w.state.financialJournal.balances={'project:repair':0};
   await a.w.loadAll();a.open();const field=a.w.document.getElementById('cashInvoiceExisting');field.value=id;field.onchange();await a.save();assert.equal(a.calls.length,1);assert.equal(a.calls[0].args.p_operation_id,id);assert.equal(a.calls[0].args.p_existing_entry_id,id);assert.equal(a.rawWrites.length,0);assert.equal(a.db.ledger_entries.filter(r=>r.type==='expense').length,1);assert.equal(a.w.ARHITTEKCash.invoicePaymentState(a.w.state,a.invoice).paid,10000);a.dom.window.close();
  });
- await check('An invoice can spend only the budget of its own site including its funded costs',async()=>{
+ await check('An invoice can exceed its site budget while the unpaid invoice balance limits payment',async()=>{
   const a=app(),doc=a.w.document,balances=a.w.state.financialJournal.balances;
   Object.assign(balances,{'project:repair':100.25,'costs:repair':50.75,'project:other':900000,reserve:700000});
   a.w.openInvoicePayment(a.invoice.id);
-  const field=doc.getElementById('cashInvoiceAmount'),save=doc.getElementById('cashInvoiceSave');
-  assert.equal(field.value,'151');assert.equal(field.max,'151');assert.match(doc.getElementById('cashInvoiceSource').textContent,/Бюджет объекта/);
-  field.value='151.01';field.dispatchEvent(new a.w.Event('input'));assert.equal(save.disabled,true);
+  const field=doc.getElementById('cashInvoiceAmount'),save=doc.getElementById('cashInvoiceSave'),source=doc.getElementById('cashInvoiceSource');
+  assert.equal(field.value,'40000');assert.equal(field.max,'40000');assert.equal(save.disabled,false);
+  assert.match(source.textContent,/Доступно 151.*увеличит перерасход/);
+  field.value='40000.01';field.dispatchEvent(new a.w.Event('input'));assert.equal(save.disabled,true);
   await a.save();assert.equal(a.calls.length,0);
   field.value='151';field.dispatchEvent(new a.w.Event('input'));assert.equal(save.disabled,false);
-  balances['project:repair']=100.24;await a.save();assert.equal(a.calls.length,0);
-  field.value='150.99';field.dispatchEvent(new a.w.Event('input'));await a.save();
-  assert.equal(a.calls.length,1);assert.equal(a.calls[0].args.p_amount,150.99);a.dom.window.close();
+  assert.doesNotMatch(source.textContent,/перерасход/);
+  balances['project:repair']=-100;balances['costs:repair']=0;
+  field.value='40000';field.dispatchEvent(new a.w.Event('input'));assert.equal(save.disabled,false);
+  assert.match(source.textContent,/Доступно 0.*увеличит перерасход/);
+  await a.save();
+  assert.equal(a.calls.length,1);assert.equal(a.calls[0].args.p_amount,40000);assert.equal(a.rawWrites.length,0);
+  assert.equal(a.db.ledger_entries.find(r=>r.type==='expense').project_id,'repair');
+  a.dom.window.close();
  });
  await check('Money from the company or another site cannot be linked as an expense of this site',async()=>{
   const a=app(),doc=a.w.document;

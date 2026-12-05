@@ -107,7 +107,7 @@ function getConstructionFinancials(p, ledgerOverride=null){
     [Math.max(0,Number(p.fee_paid)||0),journal.workspace.construction_fees_received?.[p.id]],amount=>amount):
     markup.companyMarkupRecordedPaid;
   const cashRemaining=Math.max(0,balance);
-  const budgetRemaining=archivedBudget?Math.round(Number(p.balance||0)*100)/100:cashRemaining;
+  const budgetRemaining=archivedBudget?Math.round(Number(p.balance||0)*100)/100:balance;
   const percentTerms=agreedRate!==null||(!archivedBudget&&markup.companyMarkupRate>0);
   const feeMode=agreedFee!==null?'fixed':percentTerms?'percent':null;
   const accruedFee=feeMode==='percent'?markup.companyMarkupAmount:agreedFee;

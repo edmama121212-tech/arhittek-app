@@ -333,7 +333,26 @@ async function browsers() {
   await check('An advance larger than net resources shows the signed cash deficit explicitly',async()=>{const s=fixture();s.cash.accountable_outstanding_kopeks=23000000;await open({snapshot:s});const text=await page.locator('#money-content').textContent();assert(text.includes('Расчётный остаток без подотчёта'));assert(text.includes('дефицит'));assert(!text.includes('В том числе'));assert((await page.locator('.metric.featured .metric-value').textContent()).includes('220'));});
   await check('An unknown advance is not converted into zero by derived arithmetic',async()=>{const s=fixture();s.cash.classification_ok=false;s.cash.company_spent_kopeks=s.cash.held_kopeks=s.cash.accountable_outstanding_kopeks=null;await open({snapshot:s});const text=await page.locator('#money-content').textContent();assert(!text.includes('Расчётный остаток без подотчёта'));assert(!text.includes('Непогашенный подотчёт'));assert.equal(await page.locator('.metric.featured .metric-value').textContent(),'—');});
   await check('A client refund is visible and reduces the same project remainder',async()=>{const s=fixture();s.refunds=[{id:'refund-1',scope_ref:SCOPE,title:'Возврат вам',date:'2026-10-19',amount_kopeks:1000000}];s.row_counts.refunds=1;s.cash.refunded_kopeks=1000000;s.cash.held_kopeks-=1000000;await open({snapshot:s});assert.equal(await page.locator('#refunds-section').isVisible(),true);assert((await page.locator('.metric.featured .metric-value').textContent()).includes('210'));assert((await page.locator('#refunds-content').textContent()).includes('Возврат вам'));});
-  await check('A confirmed shortage shows zero available and the precise overspend separately',async()=>{const s=fixture();s.cash.received_kopeks=1000000;s.receipts[0].amount_kopeks=1000000;s.cash.held_kopeks=-17000000;await open({snapshot:s});assert.match(await page.locator('.metric.featured .metric-value').textContent(),/^0\s₽$/);assert.match(await page.locator('.warning').textContent(),/Перерасход по журналу — 170\s000\s₽/);});
+  await check('A confirmed shortage keeps the signed balance and exact overspend',async()=>{
+   const s=fixture();
+   s.cash.received_kopeks=s.receipts[0].amount_kopeks=1000000;
+   s.cash.held_kopeks=-17000000;
+   await open({snapshot:s});
+   assert.match(await page.locator('.metric.featured.negative .metric-value').textContent(),/^[-−]170\s000\s₽$/);
+   assert.match(await page.locator('.warning').textContent(),/Перерасход по журналу — 170\s000\s₽/);
+  });
+  await check('A paid 12,000 invoice displays the negative object balance without hiding the payment',async()=>{
+   const s=fixture();
+   Object.assign(s.invoices[0],{amount_kopeks:1200000,net_amount_kopeks:1200000,company_paid_kopeks:1200000,direct_paid_kopeks:0});
+   Object.assign(s.pricing,{confirmed_cost_base_kopeks:1200000,fee_total_kopeks:180000,chargeable_cost_total_kopeks:1380000});
+   Object.assign(s.cash,{received_kopeks:800000,direct_paid_kopeks:0,company_spent_kopeks:1200000,fee_allocated_kopeks:0,held_kopeks:-400000});
+   s.receipts[0].amount_kopeks=800000;
+   s.accounting={received_kopeks:800000,spent_kopeks:1200000,remaining_kopeks:-400000,fee_from_budget_kopeks:0,fee_paid_kopeks:0,fee_agreed_kopeks:180000,fee_remaining_kopeks:180000};
+   await open({snapshot:s});
+   assert.match(await page.locator('.accounting-metrics .metric.featured.negative .metric-value').textContent(),/^[-−]4\s000\s₽$/);
+   assert.match(await page.locator('.accounting-metrics').textContent(),/Потрачено из бюджета12\s000\s₽/);
+   assert.match(await page.locator('#money-content').textContent(),/По накладным12\s000\s₽/);
+  });
 
   await check('A fully valid foreign snapshot on refresh is blocked by the pinned object',async()=>{
    let count=0;

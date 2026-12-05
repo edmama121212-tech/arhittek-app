@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   const WIDTH = 595.28, HEIGHT = 841.89, MARGIN = 42, BODY = WIDTH - 2 * MARGIN;
-  const INK = '0.10 0.16 0.25', MUTED = '0.30 0.36 0.45', BLUE = '0.08 0.24 0.50';
+  const INK = '0.10 0.16 0.25', MUTED = '0.30 0.36 0.45', BLUE = '0.08 0.24 0.50', DANGER = '0.65 0.15 0.17';
   const HAIRLINE = '0.84 0.88 0.93', PALE = '0.95 0.97 1';
   const STATUS = { planned: 'Запланировано', in_progress: 'В работе', completed: 'Выполнено', accepted: 'Принято' };
   const amountFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
@@ -211,7 +211,7 @@
         const size = Math.min(15, 15 * (box - 22) / measure(clean(total), 15));
         commands.push('q ' + PALE + ' rg ' + coord(x) + ' ' + coord(HEIGHT - y - 51) + ' ' + coord(box) + ' 64 re f Q\n');
         text(label, x + 11, y + 6, 9, MUTED);
-        text(total, x + 11, y + 31, Number(coord(size)), BLUE);
+        text(total, x + 11, y + 31, Number(coord(size)), value < 0 ? DANGER : BLUE);
       }
       y += 75;
       heading('Гонорар ARHITTEK');

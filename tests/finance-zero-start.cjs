@@ -129,5 +129,53 @@ try{
  await savePaidInvoice(99,cachedInvoice);
  eq((await db.query('select entry_date::text date from public.ledger_entries where id=$1',[U(99)])).rows[0].date,
   cachedInvoice.invoice_date,'Older callers that omit payment_date continue to use the document date');
+ await db.exec('reset role');
+ await db.exec(sql('supabase/migrations/20261120020000_finance_spending_limits.sql'));
+ await db.exec(sql('supabase/migrations/20261129124055_company_and_construction_cash.sql'));
+ await db.exec(sql('supabase/migrations/20261129145701_separate_department_funds.sql'));
+ const overdraftMigration=fs.readdirSync('supabase/migrations').find(name=>name.endsWith('_construction_invoice_overdraft.sql'));
+ await db.exec(sql('supabase/migrations/'+overdraftMigration));
+ await db.query("insert into public.projects(id,name,category_id,created_at) values($1,'Другой объект',$2,'2026-11-01')",[U(100),U(91)]);
+ await roles(true);
+ const deposit=async (id,project,amount)=>db.query(`insert into public.ledger_entries(id,project_id,type,amount,entry_date)
+  values($1,$2,'construction_budget',$3,'2026-12-01')`,[U(id),project,amount]);
+ await deposit(101,U(100),500);
+ const beforeOverdraft=await read();
+ const objectA='project:'+U(90),objectB='project:'+U(100);
+ const overdrawnInvoice={...backdatedInvoice,number:'Оплата сверх бюджета',amount:12000,payment_date:'2026-12-01'};
+ const overdraft=await savePaidInvoice(102,overdrawnInvoice);
+ const withOverdraft=await read();
+ eq(withOverdraft.balances[objectA],beforeOverdraft.balances[objectA]-12000,
+  'A linked invoice debits the selected object even when its budget becomes negative');
+ assert.ok(withOverdraft.balances[objectA]<0&&withOverdraft.workspace.cash<0,'Both signed balances can show the actual shortfall');
+ eq(withOverdraft.balances[objectB],beforeOverdraft.balances[objectB],'The invoice does not use another construction budget');
+ eq(withOverdraft.workspace.company_cash,beforeOverdraft.workspace.company_cash,'The organization’s own funds remain unchanged');
+ const cents=amount=>Math.round(Number(amount)*100);
+ const walletTotal=workspace=>workspace.wallets.reduce((sum,row)=>sum+cents(row.balance),0);
+ eq(walletTotal(withOverdraft.workspace),cents(withOverdraft.workspace.cash),'Negative venue wallet still reconciles with the cash journal');
+ eq(await savePaidInvoice(102,overdrawnInvoice),overdraft,'A negative-balance invoice still replays identically');
+ eq((await read()).revision,withOverdraft.revision,'Replay never charges the wallet or object twice');
+
+ const spendUnlinked=type=>db.query(`insert into public.ledger_entries(id,project_id,type,amount,entry_date,description)
+  values($1,$2,$3,1,'2026-12-01','Непривязанная операция')`,[U(103),U(90),type]);
+ await assert.rejects(spendUnlinked('expense'),/Недостаточно денег на объекте/);
+ await assert.rejects(spendUnlinked('withdrawal'),/Недостаточно денег на объекте/);
+ await assert.rejects(db.query(`insert into public.ledger_entries(id,project_id,type,amount,entry_date,description)
+  values($1,$2,'expense',1,'2026-12-01',$3)`,[U(103),U(100),'[invoice-payment:'+U(102)+'] Чужая накладная']),/Invalid invoice payment/);
+ eq((await read()).balances,withOverdraft.balances,'Unlinked spending, withdrawals and mismatched invoices cannot use the exception');
+ await deposit(103,U(90),500);
+ const afterDeposit=await read();
+ eq(afterDeposit.balances[objectA],withOverdraft.balances[objectA]+500,'Incoming customer funds first reduce the same object’s deficit');
+ eq(afterDeposit.workspace.company_cash,withOverdraft.workspace.company_cash,'An incoming object payment does not change company funds');
+ const original=afterDeposit.operations.find(entry=>entry.source_id===U(102));
+ await db.query('select public.confirm_financial_operation($1,$2,$3,$4)',
+  ['reverse',{operation:original.id,reason:'Отмена ошибочной оплаты по документу'},U(104),afterDeposit.revision]);
+ const reversedOverdraft=await read();
+ eq(reversedOverdraft.balances[objectA],beforeOverdraft.balances[objectA]+500,'The original reversal restores only the amount charged to the object');
+ eq(reversedOverdraft.balances[objectB],beforeOverdraft.balances[objectB],'An invoice reversal still leaves the other object intact');
+ eq(reversedOverdraft.workspace.company_cash,beforeOverdraft.workspace.company_cash,'The reversal leaves company funds as they were');
+ eq(walletTotal(reversedOverdraft.workspace),cents(reversedOverdraft.workspace.cash),'The reversal repairs the corresponding wallet and journal together');
+ eq((await db.query('select deleted_at is not null canceled from public.ledger_entries where id=$1',[U(102)])).rows[0].canceled,
+  true,'The normal journal reversal marks the expense source canceled');
  console.log(JSON.stringify({passed,failed:[]}));
 }finally{await db.close()}})().catch(e=>{console.error(e);process.exitCode=1});

@@ -71,10 +71,11 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
   state.ledger.push(...items.map(item=>({id:'pay-'+item.id,type:'project_expense',amount:item.amount,project_id:project.id,entry_date:'2026-10-10',description:'[invoice-payment:'+item.id+']'})));
   const paid=getConstructionFinancials(project);openObjectView(project.id);
   const labels=[...document.querySelectorAll('#objSummary .fee-row .fl')].map(e=>e.textContent);
+  const displayedBalance=document.querySelectorAll('#objSummary .fee-row .fv')[labels.indexOf('Остаток бюджета объекта')].textContent;
   const row=buildExportRows()['Проекты'][0];
   return [unpaid.cashRemaining,unpaid.cashOverspend,unpaid.advanceShortfall,paid.cashRemaining,paid.cashOverspend,paid.unpaidInvoices,
-    labels,row['Остаток'],row['Перерасход по объекту']];
- },[1000,0,0.08,0,0.08,0,['Поступления в бюджет','Потрачено из бюджета','Сумма накладных','Сумма работ','Остаток бюджета объекта','Начислено гонорара','Полученный гонорар','Осталось выплатить'],0,0.08]);
+    labels,paid.budgetRemaining,displayedBalance,row['Остаток'],row['Перерасход по объекту']];
+ },[1000,0,0.08,0,0.08,0,['Поступления в бюджет','Потрачено из бюджета','Сумма накладных','Сумма работ','Остаток бюджета объекта','Начислено гонорара','Полученный гонорар','Осталось выплатить'],-0.08,'-0,08 ₽',-0.08,0.08]);
  await fresh();
  await check('A one-kopeck mismatch is caught and arithmetic noise is ignored',()=>{
   const p=state.projects[0];state.ledger=[];state.invoices=[{project_id:p.id,item_type:'Материал',amount:0.1},{project_id:p.id,item_type:'Работа',amount:0.2}];
@@ -120,7 +121,7 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
   return[getProjectFee(p).feeAmount,fin.companyMarkupAmount,fin.totalWithMarkup,fin.directCosts,__writes.length];
  },[0,6000,46000,40000,0]);
  await check('The object and exports show both document totals while the construction list shows cash figures',async()=>{
-  state.financialJournal={active:true,workspace:{construction_cash_by_project:{'build-a':3210.54},construction_fees_received:{'build-a':827},construction_fee_agreements:{'build-a':1200}}};
+  state.financialJournal={active:true,workspace:{construction_cash_by_project:{'build-a':-3210.54},construction_fees_received:{'build-a':827},construction_fee_agreements:{'build-a':1200}}};
   state.invoices.push({id:'work-bill',project_id:'build-a',item_type:'Работа',amount:1750.25,invoice_date:'2026-10-10'});
   openObjectView('build-a');
   const Original=window.jspdf.jsPDF;window.__pdfText=[];window.jspdf.jsPDF=function(...args){const doc=new Original(...args),text=doc.text;doc.text=function(value,...rest){__pdfText.push(String(value));return text.call(this,value,...rest);};doc.save=()=>{};return doc;};try{await exportConstrPdf('build-a');}finally{window.jspdf.jsPDF=Original;}
@@ -128,14 +129,14 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
   const labels=selector=>Array.from(document.querySelectorAll(selector),node=>node.textContent);
   const detail=labels('#objSummary .fee-row .fl'),list=labels('#constructionList .obj-card:first-child .fee-row .fl');
   const amounts=labels('#objSummary .fee-row .fv');
-  const expectedBalance=fmtMoney(3210.54);
+  const expectedBalance=fmtMoney(-3210.54);
   const exportRow=buildExportRows()['Проекты'][0];
   return [
     detail,list,detail.every(text=>__pdfText.includes(text)),__pdfText.some(text=>text.includes('по журналу')),
     amounts[detail.indexOf('Остаток бюджета объекта')]===expectedBalance,
     amounts.at(-1)===fmtMoney(373)&&document.querySelector('[data-edit-site-fee-terms]')?.textContent==='Условия гонорара',
     labels('#constructionList .obj-card:first-child .fee-row .fv').at(-1)===expectedBalance,
-    __pdfText[__pdfText.indexOf('Остаток бюджета объекта')+1]===fmt(3210.54)+' руб.',
+    __pdfText[__pdfText.indexOf('Остаток бюджета объекта')+1]===fmt(-3210.54)+' руб.',
     amounts.slice(2,4).join('|')===[fmtMoney(40000),fmtMoney(1750.25)].join('|'),
     [exportRow['Сумма накладных'],exportRow['Сумма работ']],
   ];

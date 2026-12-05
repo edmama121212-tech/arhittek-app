@@ -16,7 +16,7 @@ function render(records) {
     getConstrProjects:()=>records.map(({project})=>project),
     getConstructionFinancials:p=>{
       const f=records.find(({project})=>project.id===p.id).financials;
-      return {...f,budgetRemaining:Math.max(0,f.balance)};
+      return {...f,budgetRemaining:f.balance};
     },
     getProjectFee:()=>{throw new Error('Construction summary must not use employee commission');},
     sumConstructionMoney:(rows,amount)=>rows.reduce((kopeks,row)=>kopeks+Math.round(amount(row)*100),0)/100,
@@ -72,7 +72,7 @@ const mixed=render([
   {project:{id:'low',name:'Объект А'},financials:{...none,budgetReceived:18,balance:-0.08}},
   {project:{id:'positive',name:'Объект Б'},financials:{...none,budgetReceived:12.34,balance:12.34,companyMarkupRecordedPaid:5}}
 ]);
-assert.deepEqual(cells(mixed,'tbody'),[['Объект А','0 ₽','0 ₽'],['Объект Б','12,34 ₽','5 ₽']]);
-assert.deepEqual(cells(mixed,'tfoot'),[['Итого','12,34 ₽','5 ₽']]);
+assert.deepEqual(cells(mixed,'tbody'),[['Объект А','-0,08 ₽','0 ₽'],['Объект Б','12,34 ₽','5 ₽']]);
+assert.deepEqual(cells(mixed,'tfoot'),[['Итого','12,26 ₽','5 ₽']]);
 assert.match(render([]),/Нет строительных объектов/);
 console.log('Construction overview: recorded fees and object budget balances OK');

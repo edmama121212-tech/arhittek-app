@@ -314,18 +314,20 @@ function openInvoicePayment(invoiceId){
  amountInput.setAttribute('aria-describedby',source.id);
  function updateInvoiceBudget(){
   const current=scopedBudget(),link=$('cashInvoiceExisting').value;
-  const message=current?(link?'Проверим источник прежней оплаты. Дополнительное списание — 0 ₽.':current.message):'';
+  let message=current?.message||'';
+  if(current&&link)message='Проверим источник прежней оплаты. Дополнительное списание — 0 ₽.';
+  else if(current?.available!=null&&amountInput.valueAsNumber>current.available)
+   message+=' Недостающая сумма увеличит перерасход по объекту.';
   source.hidden=!message;if(source.textContent!==message)source.textContent=message;
   if(current&&!link&&!attempt){
-   amountInput.max=String(Math.min(payment.remaining,current.available??0));
+   amountInput.max=String(payment.remaining);
    save.disabled=busy||current.available==null||!amountInput.valueAsNumber||!amountInput.validity.valid;
   }else{amountInput.removeAttribute('max');save.disabled=busy;}
  }
- if(budget&&budget.available!==null&&!attempt)amountInput.value=String(Math.min(payment.remaining,budget.available));
  amountInput.addEventListener('input',updateInvoiceBudget);
  overlay.updateConstructionBudget=updateInvoiceBudget;
  if(attempt){$('cashInvoiceExisting').value=attempt.mode==='link'?attempt.id:'';$('cashInvoiceAmount').value=attempt.payload.amount;$('cashInvoiceDate').value=attempt.payload.entry_date;$('cashInvoiceNote').value=attempt.note||'';const notice=document.createElement('p');notice.className='note';notice.id='cashInvoicePending';notice.textContent='Предыдущая попытка пока не подтверждена. Сохранение сначала проверит её номер и не спишет деньги повторно.';$('cashInvoiceSave').before(notice);}
- $('cashInvoiceExisting').onchange=()=>{const r=existing.find(r=>r.id===$('cashInvoiceExisting').value);$('cashInvoiceAmount').disabled=!!r;$('cashInvoiceDate').disabled=!!r;if(r){$('cashInvoiceAmount').value=r.amount;$('cashInvoiceDate').value=r.entry_date;}else{const current=scopedBudget();amountInput.value=String(current?Math.min(payment.remaining,current.available??0):payment.remaining);$('cashInvoiceDate').value=day();}updateInvoiceBudget();};
+ $('cashInvoiceExisting').onchange=()=>{const r=existing.find(r=>r.id===$('cashInvoiceExisting').value);amountInput.disabled=!!r;$('cashInvoiceDate').disabled=!!r;amountInput.value=r?r.amount:payment.remaining;$('cashInvoiceDate').value=r?r.entry_date:day();updateInvoiceBudget();};
  updateInvoiceBudget();
  $('cashInvoiceClose').onclick=()=>{if(ownsForm()){invoicePaymentFormGeneration++;overlay.classList.remove('active');}};
  overlay.onclick=e=>{const b=e.target.closest('[data-cash-action="cancel-invoice"]');if(b)cancelInvoicePayment(b.dataset.id,invoiceId);};
@@ -349,7 +351,7 @@ function openInvoicePayment(invoiceId){
     const fresh=invoicePaymentState({ledger:check.data||[]},currentInvoice),effectiveAmount=attempt?.payload.amount??amount;
     if(effectiveAmount>fresh.remaining+0.009)throw new InvoicePaymentNotice('Оплата больше неподтверждённого остатка');
     const budgetNow=scopedBudget(),linking=attempt?attempt.mode==='link':!!linked;
-    if(budgetNow&&!linking&&!attempt&&(budgetNow.available===null||effectiveAmount>budgetNow.available))
+    if(budgetNow&&!linking&&!attempt&&budgetNow.available===null)
      throw new InvoicePaymentNotice(budgetNow.message);
     if(budgetNow&&linking&&!await verifyInvoiceExpenseSource(linked||{id:attempt.id,...attempt.payload}))
      throw new InvoicePaymentNotice('Источник прежней оплаты не подтверждён для этого объекта. Обновите историю операций.');
@@ -359,7 +361,7 @@ function openInvoicePayment(invoiceId){
      else attempt={version:1,mode:'insert',id:draftId,note,payload:{type:'expense',project_id:invoice.project_id,amount,entry_date:date,description:marker+' '+(invoice.description||invoice.number||'Накладная')+(note?' · '+note:''),received_by:receivedBy}};
      rememberInvoiceDraft(key,attempt);
     }
-    let saveError=null;
+    let saveError=null,blockedLegacy=false;
     try{
      // The server locks the invoice and checks the remaining amount in the
      // same transaction. Only a missing-function response uses the old path
@@ -372,6 +374,10 @@ function openInvoicePayment(invoiceId){
       else if(!result.data)throw new InvoicePaymentNotice('Сервер не подтвердил оплату. Повторите проверку сохранения.');
      }
      if(legacy){
+      if(!linking&&budgetNow&&(budgetNow.available===null||effectiveAmount>budgetNow.available)){
+       blockedLegacy=true;
+       throw new InvoicePaymentNotice('Оплата сверх бюджета пока недоступна. Обновите приложение.');
+      }
       if(attempt.mode==='link'){
        let query=sb.from('ledger_entries').update({description:attempt.payload.description}).eq('id',attempt.id).eq('project_id',invoice.project_id).eq('type',attempt.payload.type).eq('amount',attempt.payload.amount).eq('entry_date',attempt.payload.entry_date).is('deleted_at',null);
        query=attempt.originalDescription==null?query.is('description',null):query.eq('description',attempt.originalDescription);
@@ -381,7 +387,7 @@ function openInvoicePayment(invoiceId){
     }catch(error){saveError=error;}
     confirmed=await readInvoicePaymentRow(attempt.id);
     const shortage=insufficientFundsNotice(saveError);
-    if((shortage||saveError?.code==='23514')&&(!confirmed||attempt.mode==='link'&&confirmed.description===attempt.originalDescription&&!confirmed.deleted_at)){
+    if((blockedLegacy||shortage||saveError?.code==='23514')&&(!confirmed||attempt.mode==='link'&&confirmed.description===attempt.originalDescription&&!confirmed.deleted_at)){
      // A definite rejection can be corrected. An uncertain response must keep its payload and UUID.
      forgetInvoiceDraft(key,attempt.id);
      attempt=null;
