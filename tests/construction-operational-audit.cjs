@@ -151,6 +151,32 @@ async function check(name,fn){try{await fn();results.push({name,pass:true});}cat
   assert.deepEqual(await run(`(async()=>{for(const amount of['',0,-1,'Infinity']){__invoiceForm('Неверная сумма',1);const input=document.getElementById('inv-amount-obj');input.type='text';input.value=String(amount);await addInvoice('repair');}__invoiceForm('Неверная дата',1000);document.getElementById('inv-date-obj').value='2026-99-99';await addInvoice('repair');return[__db.invoices.length,__operationAttempts.filter(r=>r.table==='invoices').length];})()`),[0,0]);
  });
  a.dom.window.close();a=await app();
+ await check('A pre-opening invoice retains its document date and sends the chosen payment date only once',async()=>{
+  assert.deepEqual(await run(`(async()=>{
+    __invoiceForm('Накладная за 2 ноября',65000);
+    state.financialJournal={activated_at:'2026-11-13T21:00:00Z'};
+    document.getElementById('inv-date-obj').value='2026-11-02';
+    document.getElementById('inv-budget-expense-obj').checked=true;
+    const calls=[],rpc=sb.rpc;
+    sb.rpc=async function(name,args){
+      if(name!=='save_paid_construction_invoice')return rpc.apply(this,arguments);
+      calls.push([args.p_invoice.invoice_date,args.p_invoice.payment_date]);
+      const {payment_date,...invoice}=args.p_invoice;
+      const row={...invoice,id:args.p_id};
+      __db.invoices.push(row);
+      __db.ledger_entries.push({id:args.p_id,project_id:'repair',type:'expense',amount:invoice.amount,entry_date:payment_date,description:'[invoice-payment:'+args.p_id+']'});
+      return {data:row,error:null};
+    };
+    const input=document.getElementById('inv-payment-date-obj');
+    const range=syncConstructionInvoicePaymentDate();
+    await addInvoice('repair');
+    const before=[calls.length,__db.invoices.length,range.value,range.start];
+    input.value='2026-11-29';input.dispatchEvent(new Event('input'));
+    await addInvoice('repair');
+    return [before,calls,__db.invoices.map(i=>i.invoice_date),__db.ledger_entries.map(e=>e.entry_date)];
+  })()`),[[0,0,'','2026-11-14'],[['2026-11-02','2026-11-29']],['2026-11-02'],['2026-11-29']]);
+ });
+ a.dom.window.close();a=await app();
  await check('A partial payment after a lost successful response remains one10000payment',async()=>{
   assert.deepEqual(await run(`(async()=>{await __receive(100000);__invoiceForm('Оплата с потерянным ответом',40000);await addInvoice('repair');const id=__db.invoices[0].id;__operationFault={table:'ledger_entries',afterCommit:1,readFailures:0};openInvoicePayment(id);document.getElementById('cashInvoiceAmount').value='10000';document.getElementById('cashInvoiceDate').value='2026-10-19';await document.getElementById('cashInvoiceSave').onclick();await document.getElementById('cashInvoiceSave').onclick();await loadAll();return[__db.ledger_entries.filter(r=>r.type==='expense'&&!r.deleted_at).length,__cash().balance,__cash().unpaidInvoices]})()`),[1,90000,30000]);
  });

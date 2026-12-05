@@ -254,6 +254,32 @@ function buildInvoiceGroupsHtml(invoices){
       </div>`;
     }).join('');
 }
+function syncConstructionInvoicePaymentDate(){
+  const payment = document.getElementById('inv-payment-date-obj');
+  if(!payment) return;
+  const invoice = document.getElementById('inv-date-obj');
+  const journal = state.financialJournal;
+  const activation = new Date(journal?.activated_at || NaN);
+  const start = (Number.isFinite(activation.getTime()) ? window.ARHITTEKCash?.day(activation) : null)
+    || journal?.workspace?.start_date || '';
+  const direct = document.getElementById('inv-paid-client-obj').checked;
+  const budget = document.getElementById('inv-budget-expense-obj').checked;
+  document.getElementById('inv-budget-expense-wrap-obj').hidden = direct;
+  document.getElementById('inv-payment-date-wrap-obj').hidden = direct || !budget;
+  payment.disabled = direct || !budget;
+  payment.required = !payment.disabled;
+  payment.min = start;
+  payment.max = financeToday();
+  const beforeStart = start && invoice.value && invoice.value < start;
+  if(payment.dataset.manual !== '1'){
+    payment.value = !beforeStart && invoice.value <= payment.max ? invoice.value : '';
+  }
+  document.getElementById('inv-payment-date-note-obj').textContent = beforeStart
+    ? 'Дата накладной сохранится. Для списания укажите фактическую дату оплаты начиная с '+fmtDate(start)+'. Накладную можно сохранить без списания.'
+    : 'В журнал попадёт дата фактической оплаты. Дата накладной сохраняется отдельно.';
+  return {value:payment.value,start};
+}
+
 function renderObjTabContent(){
   const el = document.getElementById('objTabContent');
   const projInvoices = state.invoices.filter(inv=>inv.project_id===currentObjectId&&!inv.deleted_at);
@@ -282,7 +308,7 @@ function renderObjTabContent(){
       <div class="add-invoice-form">
         <label for="inv-num-obj">Номер накладной</label>
         <input type="text" id="inv-num-obj" placeholder="например: БИ 14.04.26">
-        <label for="inv-date-obj">Дата</label>
+        <label for="inv-date-obj">Дата накладной</label>
         <input type="date" id="inv-date-obj" value="${financeToday()}">
         <label for="inv-cat-obj">Категория</label>
         <select id="inv-cat-obj" onchange="(function(s){var c=document.getElementById('inv-cat-obj-custom');c.style.display=s.value==='__other__'?'block':'none';})(this)">
@@ -304,13 +330,18 @@ function renderObjTabContent(){
         <label for="inv-amount-obj">Сумма, ₽</label>
         <input type="number" id="inv-amount-obj" min="0.01" step="0.01" placeholder="0">
         <div style="display:flex;align-items:center;gap:8px;margin:6px 0;">
-          <input type="checkbox" role="switch" id="inv-paid-client-obj" onchange="document.getElementById('inv-budget-expense-wrap-obj')?.toggleAttribute('hidden',this.checked)">
+          <input type="checkbox" role="switch" id="inv-paid-client-obj">
           <label style="margin:0;" for="inv-paid-client-obj">🤝 Оплачено заказчиком напрямую (минуя компанию)</label>
         </div>
         ${session?.isAdmin?`<div id="inv-budget-expense-wrap-obj">
           <div style="display:flex;align-items:center;gap:8px;margin:6px 0;">
             <input type="checkbox" role="switch" id="inv-budget-expense-obj" checked>
             <label style="margin:0;" for="inv-budget-expense-obj">Учесть как расход из бюджета объекта</label>
+          </div>
+          <div id="inv-payment-date-wrap-obj">
+            <label for="inv-payment-date-obj">Фактическая дата оплаты</label>
+            <input type="date" id="inv-payment-date-obj" aria-describedby="inv-payment-date-note-obj">
+            <p class="note" id="inv-payment-date-note-obj"></p>
           </div>
         </div>`:''}
         <label>Документы и фотографии (необязательно)</label>
@@ -325,6 +356,19 @@ function renderObjTabContent(){
         <button class="btn btn-primary" onclick="addInvoiceFromView()">Добавить запись</button>
       </div>
     </div>`;
+    const payment = document.getElementById('inv-payment-date-obj');
+    if(payment){
+      for(const field of ['inv-paid-client-obj','inv-budget-expense-obj']){
+        document.getElementById(field).addEventListener('change',syncConstructionInvoicePaymentDate);
+      }
+      const invoice = document.getElementById('inv-date-obj');
+      invoice.addEventListener('input',syncConstructionInvoicePaymentDate);
+      invoice.addEventListener('change',syncConstructionInvoicePaymentDate);
+      const markManual = ()=>{payment.dataset.manual='1';};
+      payment.addEventListener('input',markManual);
+      payment.addEventListener('change',markManual);
+      syncConstructionInvoicePaymentDate();
+    }
   }
   else if(activeObjTab === 'photos'){
     const photoMap=new Map();

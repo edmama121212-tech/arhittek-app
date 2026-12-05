@@ -90,5 +90,44 @@ try{
  await db.query('select public.confirm_financial_operation($1,$2,$3,$4)', ['reverse',{operation:U(94),reason:'Отмена подтверждения'},U(96),(await read()).revision]);
  eq(await actual('2026-11-30'),{revenue:0,expense:0},'Reversed fee no longer contributes to earnings');
  await roles(false);await denied(()=>actual('2026-11-30'));
+ await db.exec('reset role');
+ await db.exec(sql('supabase/migrations/20261202111300_invoice_payment_integrity.sql')
+  .replaceAll("timezone('Europe/Moscow',now())::date","current_setting('test.finance_day')::date"));
+ await db.exec(sql('supabase/migrations/20261202111325_paid_construction_invoices.sql'));
+ const invoiceDatesMigration=fs.readdirSync('supabase/migrations').find(name=>name.endsWith('_construction_invoice_payment_dates.sql'));
+ await db.exec(sql('supabase/migrations/'+invoiceDatesMigration));
+ await db.exec("update arhittek_finance.settings set activated_at='2026-11-14 00:00:00+03',opening_mode='reconciled',zero_start_date='2026-11-14' where singleton");
+ await roles(true);
+ await db.query("insert into public.ledger_entries(id,project_id,type,amount,entry_date) values($1,$2,'construction_budget',65000,'2026-11-29')",[U(97),U(90)]);
+ const beforeInvoice=await read();
+ const backdatedInvoice={project_id:U(90),number:'Учебный документ',invoice_date:'2026-11-02',
+  category:'Материалы',item_type:'Материал',description:'Материалы для объекта',amount:65000,photo_url:'',paid_by_client:false};
+ const savePaidInvoice=async (id,expense)=>
+  (await db.query('select public.save_paid_construction_invoice($1,$2) invoice',[U(id),expense])).rows[0].invoice;
+ const absent=async id=>(await db.query(`select (select count(*)::int from public.invoices where id=$1) invoice,
+  (select count(*)::int from public.ledger_entries where id=$1) payment`,[U(id)])).rows[0];
+ await assert.rejects(savePaidInvoice(98,{...backdatedInvoice,payment_date:'2026-11-02'}),
+  /дату не раньше начала учёта/);
+ eq(await absent(98),{invoice:0,payment:0},'Pre-opening payment fails without creating either source row');
+ eq((await read()).balances,beforeInvoice.balances,'Refusing a pre-opening payment leaves the verified opening and current budget intact');
+ const withPaymentDate={...backdatedInvoice,payment_date:'2026-11-29'};
+ const savedInvoice=await savePaidInvoice(98,withPaymentDate);
+ eq(savedInvoice.invoice_date,'2026-11-02','A document predating the journal keeps its actual date');
+ const payment=(await db.query('select entry_date::text date,amount::int amount from public.ledger_entries where id=$1',[U(98)])).rows[0];
+ eq(payment,{date:'2026-11-29',amount:65000},'The linked cash operation uses the independent later payment date');
+ const afterInvoice=await read();
+ eq(afterInvoice.balances['project:'+U(90)],beforeInvoice.balances['project:'+U(90)]-65000,
+  'The actual payment is deducted only from its construction budget');
+ eq(await savePaidInvoice(98,withPaymentDate),savedInvoice,'A replay with the same two dates returns the same saved invoice');
+ await assert.rejects(savePaidInvoice(98,{...withPaymentDate,payment_date:'2026-11-30'}),/conflicts with an existing payment/);
+ eq((await read()).revision,afterInvoice.revision,'Replays and conflicting payment dates do not post a second debit');
+ for(const payment_date of [null,'2026-02-31','2026-12-02']){
+  await assert.rejects(savePaidInvoice(99,{...backdatedInvoice,amount:1,payment_date}),/дату оплаты/);
+ }
+ eq(await absent(99),{invoice:0,payment:0},'Explicit missing, impossible and future payment dates do not leave partial rows');
+ const cachedInvoice={...backdatedInvoice,number:'Старый интерфейс',invoice_date:'2026-11-29',amount:1};
+ await savePaidInvoice(99,cachedInvoice);
+ eq((await db.query('select entry_date::text date from public.ledger_entries where id=$1',[U(99)])).rows[0].date,
+  cachedInvoice.invoice_date,'Older callers that omit payment_date continue to use the document date');
  console.log(JSON.stringify({passed,failed:[]}));
 }finally{await db.close()}})().catch(e=>{console.error(e);process.exitCode=1});

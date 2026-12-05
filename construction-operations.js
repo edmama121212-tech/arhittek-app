@@ -207,6 +207,12 @@
   const saving = new Set();
   const fields = ['project_id','number','invoice_date','category','item_type','description','amount','photo_url','paid_by_client'];
   const keyFor = projectId => 'arhittek_invoice_pending_v1:'+session.employeeId+':'+projectId;
+  const savedPaymentDate = draft => draft.paymentDate || draft.payload.invoice_date;
+  function validInvoiceDay(day){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(day||''))return false;
+    const date=new Date(day+'T00:00:00Z');
+    return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===day;
+  }
   function remember(key, draft) {
     pending.set(key, draft);
     try { sessionStorage.setItem(key,JSON.stringify(draft)); } catch (_) {}
@@ -243,16 +249,26 @@
     const key=keyFor(projectId);
     let draft=readPending(key);
     let budgetExpense=actor.isAdmin&&!payload.paid_by_client&&(document.getElementById('inv-budget-expense-'+suffix)?.checked??true);
+    const paymentField=suffix==='obj'?window.syncConstructionInvoicePaymentDate?.():null;
+    let paymentDate=budgetExpense?(paymentField?paymentField.value:payload.invoice_date):null;
     if(draft&&!payload.number&&!payload.description&&!value('amount')){
       payload={...draft.payload};
       budgetExpense=actor.isAdmin&&draft.budgetExpense===true;
+      paymentDate=budgetExpense?savedPaymentDate(draft):null;
     }
     if(!payload.description&&!payload.number){showToast('Введите описание или номер накладной');return;}
     if(!Number.isFinite(payload.amount)||payload.amount<=0){showToast('Укажите положительную сумму');return;}
     if(!Number.isSafeInteger(Math.round(payload.amount*100))||payload.amount!==Math.round(payload.amount*100)/100){showToast('Введите сумму с точностью до копейки');return;}
-    if(!/^\d{4}-\d{2}-\d{2}$/.test(payload.invoice_date||'')||!Number.isFinite(Date.parse(payload.invoice_date+'T00:00:00Z'))||new Date(payload.invoice_date+'T00:00:00Z').toISOString().slice(0,10)!==payload.invoice_date){showToast('Укажите дату накладной');return;}
+    if(!validInvoiceDay(payload.invoice_date)){showToast('Укажите дату накладной');return;}
+    const firstPaymentDay=paymentField?.start;
+    if(budgetExpense&&(!validInvoiceDay(paymentDate)||paymentDate>financeToday()||(firstPaymentDay&&paymentDate<firstPaymentDay))){
+      showToast(firstPaymentDay?'Укажите фактическую дату оплаты с '+fmtDate(firstPaymentDay)+' по сегодня или отключите списание из бюджета.':'Укажите фактическую дату оплаты не позднее сегодняшнего дня.');
+      document.getElementById('inv-payment-date-'+suffix)?.focus();
+      return;
+    }
     let persisted=false;
     let restoredOriginal=false;
+    let paymentChanged=false;
     saving.add(projectId);
     showToast('Сохранение…');
     try {
@@ -260,11 +276,12 @@
       if(row){
         if(!matches(row,draft.payload))throw new Error('Запись с этим номером изменилась. Проверьте накладную в истории.');
         restoredOriginal=!matches(row,{...payload,photo_url:row.photo_url});
+        paymentChanged=!!draft.budgetExpense!==budgetExpense||(budgetExpense&&savedPaymentDate(draft)!==paymentDate);
       }else{
         const retainPrevious=!file && draft?.fileName && attachment?.dataset.discardAttachment!=='1';
         if(retainPrevious && !draft.payload.photo_url)throw new Error('Повторно выберите документ '+draft.fileName+' или уберите его из накладной');
         const sameFile=retainPrevious || (file && draft?.fileName===file.name && draft.fileSize===file.size && draft.fileModified===file.lastModified);
-        draft={version:1,id:draft?.id||crypto.randomUUID(),budgetExpense,payload:{...payload,photo_url:sameFile?draft?.payload.photo_url||'':''},
+        draft={version:1,id:draft?.id||crypto.randomUUID(),budgetExpense,paymentDate,payload:{...payload,photo_url:sameFile?draft?.payload.photo_url||'':''},
           fileName:retainPrevious?draft.fileName:file?.name||'',fileSize:retainPrevious?draft.fileSize:file?.size||0,fileModified:retainPrevious?draft.fileModified:file?.lastModified||0};
         remember(key,draft);
         if(file&&!draft.payload.photo_url){
@@ -275,7 +292,7 @@
         let result;
         try {
           result=draft.budgetExpense?
-            await sb.rpc('save_paid_construction_invoice',{p_id:draft.id,p_invoice:draft.payload}):
+            await sb.rpc('save_paid_construction_invoice',{p_id:draft.id,p_invoice:{...draft.payload,payment_date:draft.paymentDate}}):
             await sb.from('invoices').insert({id:draft.id,...draft.payload}).select('id,'+fields.join(',')).single();
         } catch (error) { result={error}; }
         if(draft.budgetExpense&&/^(22|23|40|42)/.test(result.error?.code||'')){
@@ -303,8 +320,13 @@
           const paid=document.getElementById('invSheet-paid-client');if(paid)paid.checked=payload.paid_by_client;
         }
       }
-      showToast(restoredOriginal?'Ранее сохранена первоначальная накладная на '+fmtMoney(row.amount)+'. Ваши изменения открыты для редактирования и ещё не сохранены.':
-        draft.budgetExpense?'Накладная сохранена. Из бюджета списано '+fmtMoney(row.amount):'Накладная сохранена');
+      if(paymentChanged){
+        showToast('Ранее сохранён первоначальный вариант. Проверьте фактическую дату в истории оплаты.');
+      }else if(restoredOriginal){
+        showToast('Ранее сохранена первоначальная накладная на '+fmtMoney(row.amount)+'. Ваши изменения открыты для редактирования и ещё не сохранены.');
+      }else{
+        showToast(draft.budgetExpense?'Накладная сохранена. Из бюджета списано '+fmtMoney(row.amount):'Накладная сохранена');
+      }
     }catch(error){
       console.error(error);
       showToast(persisted?'Накладная сохранена. Не удалось обновить объект — обновите страницу':error.message||'Ошибка сохранения');
@@ -323,6 +345,13 @@
     const paid=document.getElementById('inv-paid-client-'+suffix);if(paid)paid.checked=!!draft.payload.paid_by_client;
     const expense=document.getElementById('inv-budget-expense-'+suffix);if(expense)expense.checked=draft.budgetExpense===true;
     document.getElementById('inv-budget-expense-wrap-'+suffix)?.toggleAttribute('hidden',!!draft.payload.paid_by_client);
+    const paymentDate=document.getElementById('inv-payment-date-'+suffix);
+    if(paymentDate&&draft.paymentDate&&!paymentDate.dataset.invoiceDraftRestored){
+      paymentDate.dataset.invoiceDraftRestored='1';
+      paymentDate.dataset.manual='1';
+      paymentDate.value=draft.paymentDate;
+    }
+    if(suffix==='obj')window.syncConstructionInvoicePaymentDate?.();
     const attachment=document.getElementById('inv-photo-'+suffix);
     const status=document.getElementById('inv-photo-status-'+suffix);
     if(draft.fileName && status && attachment && !attachment.files.length && attachment.dataset.discardAttachment!=='1' && !status.childNodes.length){
