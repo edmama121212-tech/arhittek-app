@@ -37,9 +37,22 @@ function renderObjectSummary(p){
   const showFinance = !!session?.isAdmin;
   const el = document.getElementById('objSummary');
   const pdfBtn = document.getElementById('objPdfBtn');
+  const filesBtn = document.getElementById('objFilesBtn');
   const editBtn = document.getElementById('objEditBtn');
 
   if(pdfBtn){ pdfBtn.style.display = showFinance&&state.financialDataReady!==false ? '' : 'none'; pdfBtn.onclick = ()=>exportConstrPdf(p.id); }
+  if(filesBtn){
+    filesBtn.hidden=!isOwner()||!canAccessConstructionProject(p.id);
+    filesBtn.onclick=()=>{
+      if(currentObjectId!==p.id||!isOwner()||!canAccessConstructionProject(p.id)||!filesBtn.closest('#view-object')?.classList.contains('active'))return;
+      if(activeObjTab!=='photos')switchObjTab('photos');
+      const download=document.querySelector('#objTabContent [data-object-files-download]');
+      if(!download)return;
+      download.scrollIntoView({block:'nearest'});
+      download.focus({preventScroll:true});
+      download.click();
+    };
+  }
   if(editBtn){ editBtn.style.display = ''; editBtn.onclick = ()=>openProjectSheet(p.id); }
 
   if(!showFinance){
@@ -280,6 +293,61 @@ function syncConstructionInvoicePaymentDate(){
   return {value:payment.value,start};
 }
 
+function bindObjectFileArchive(controls,projectId){
+  const actor={employeeId:session.employeeId,token:session.token,isAdmin:session.isAdmin};
+  const download=controls.querySelector('[data-object-files-download]');
+  const share=controls.querySelector('[data-object-files-share]');
+  const status=controls.querySelector('[data-object-files-status]');
+  const shareFallback='Скачайте архив и прикрепите его к сообщению.';
+  const isCurrent=()=>controls.isConnected&&controls.closest('#view-object')?.classList.contains('active')&&
+    currentObjectId===projectId&&activeObjTab==='photos'&&isOwner()&&canAccessConstructionProject(projectId,actor);
+  const fileVersion=()=>JSON.stringify([state.invoices,state.photos].map(rows=>(rows||[])
+    .filter(row=>row.project_id===projectId&&!row.deleted_at&&row.photo_url)
+    .map(row=>[row.id,row.photo_url]).sort()));
+  let archive=null,archiveVersion='',busy=false;
+
+  async function exportFiles(sharing){
+    if(busy||!isCurrent())return;
+    const api=window.ARHITTEKConstructionAttachments;
+    if(!api){status.textContent='Не удалось открыть скачивание файлов. Обновите приложение.';return;}
+    const version=fileVersion();
+    if(archiveVersion!==version)archive=null;
+    busy=download.disabled=share.disabled=true;
+    try{
+      if(!archive){
+        status.textContent='Собираем ZIP-архив…';
+        try{
+          const file=await api.prepareArchive(projectId);
+          if(!isCurrent())return;
+          if(fileVersion()!==version){status.textContent='Список файлов обновился. Нажмите кнопку ещё раз.';return;}
+          archive=file;
+          archiveVersion=version;
+        }catch(error){
+          if(isCurrent())status.textContent=error.message||'Не удалось собрать архив. Попробуйте ещё раз.';
+          return;
+        }
+        if(sharing){status.textContent='Архив готов. Нажмите «Поделиться файлами» ещё раз.';return;}
+      }
+      if(sharing){
+        const shared=await api.shareArchive(projectId,archive);
+        if(isCurrent())status.textContent=shared?'Архив передан на отправку.':
+          'Браузер не поддерживает отправку ZIP. '+shareFallback;
+      }else{
+        api.downloadArchive(projectId,archive);
+        status.textContent='Скачивание ZIP-архива началось.';
+      }
+    }catch(error){
+      if(isCurrent())status.textContent=error.name==='AbortError'?'Отправка отменена.':sharing?
+        'Не удалось открыть меню отправки. '+shareFallback:'Не удалось скачать архив. Попробуйте ещё раз.';
+    }finally{
+      busy=download.disabled=share.disabled=false;
+      if(!isCurrent())archive=null;
+    }
+  }
+  download.onclick=()=>exportFiles(false);
+  share.onclick=()=>exportFiles(true);
+}
+
 function renderObjTabContent(){
   const el = document.getElementById('objTabContent');
   const projInvoices = state.invoices.filter(inv=>inv.project_id===currentObjectId&&!inv.deleted_at);
@@ -376,6 +444,13 @@ function renderObjTabContent(){
     projInvoices.filter(inv=>!inv.deleted_at&&inv.photo_url).forEach(inv=>photoMap.set(inv.photo_url,{photo_url:inv.photo_url,amount:inv.amount,invoice_id:inv.id,sourceLabel:inv.description||inv.number||'Накладная'}));
     const photos=[...photoMap.values()];
     el.innerHTML = `<div class="card" style="margin-top:4px;">
+      ${isOwner()?`<div data-object-files>
+        <div class="btn-row">
+          <button type="button" class="btn btn-secondary" data-object-files-download>Скачать файлы</button>
+          <button type="button" class="btn btn-secondary" data-object-files-share>Поделиться файлами</button>
+        </div>
+        <div class="note" role="status" data-object-files-status></div>
+      </div>`:''}
       <div class="photo-grid">
         ${photos.length ? photos.map(ph=>`
           <div class="photo-thumb">
@@ -385,6 +460,8 @@ function renderObjTabContent(){
           </div>`).join('') : '<div class="empty-state" style="grid-column:1/-1; padding:14px;">Фото пока нет</div>'}
       </div>
     </div>`;
+    const archiveControls=el.querySelector('[data-object-files]');
+    if(archiveControls)bindObjectFileArchive(archiveControls,currentObjectId);
     el.querySelectorAll('[data-photo-invoice]').forEach(button=>button.addEventListener('click',()=>openInvoiceSheet(button.dataset.photoInvoice)));
   }
   else if(activeObjTab === 'audit'){

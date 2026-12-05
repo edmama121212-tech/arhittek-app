@@ -23,8 +23,11 @@
     <div class="construction-object-head" style="display:flex; align-items:center; gap:10px; margin-bottom:16px;">
       <button class="icon-btn" id="objBack" style="font-size:22px; color:var(--blue);">←</button>
       <div id="objTitle" style="font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:17px; flex:1;"></div>
-      <button class="btn btn-secondary" id="objPdfBtn" style="padding:6px 12px; font-size:13px; white-space:nowrap;">📄 PDF</button>
-      <button class="btn btn-secondary" id="objEditBtn" style="padding:6px 12px; font-size:13px; white-space:nowrap;">⚙ Редактировать</button>
+      <div class="construction-object-actions">
+        <button class="btn btn-secondary" id="objPdfBtn" style="padding:6px 12px; font-size:13px; white-space:nowrap;">📄 PDF</button>
+        <button type="button" class="btn btn-secondary" id="objFilesBtn" style="padding:6px 12px; font-size:13px; white-space:nowrap;" hidden>Скачать файлы</button>
+        <button class="btn btn-secondary" id="objEditBtn" style="padding:6px 12px; font-size:13px; white-space:nowrap;">⚙ Редактировать</button>
+      </div>
     </div>
 
     <!-- Финансовое резюме -->

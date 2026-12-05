@@ -235,18 +235,22 @@ html{background:var(--bg)!important}body{max-width:none!important;margin:0!impor
 .construction-object-head{min-width:0}
 .construction-object-head #objTitle{min-width:0;overflow-wrap:anywhere}
 .construction-object-head .btn{width:auto;flex:0 0 auto}
+.construction-object-actions{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+.construction-object-actions .btn{margin-top:0}
+.construction-object-actions #objEditBtn{margin-inline-start:auto}
 #objSummary .fee-row .fl{min-width:0;overflow-wrap:anywhere}
 #objSummary .fee-row .fv{flex-shrink:0;white-space:nowrap}
 .construction-company-fee-plan{margin-top:16px}
-#objTabContent .photo-thumb{height:auto;min-height:100px}
-#objTabContent .photo-thumb img{aspect-ratio:1;object-fit:cover;display:block}
-#objTabContent .photo-thumb [data-photo-invoice]{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left;position:relative;z-index:1}
+#objTabContent .photo-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+#objTabContent .photo-thumb{min-width:0;height:auto;min-height:100px;aspect-ratio:auto}
+#objTabContent .photo-thumb img{height:auto;aspect-ratio:1;object-fit:cover;display:block}
+#objTabContent .photo-thumb [data-photo-invoice]{display:block;box-sizing:border-box;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left;position:relative;z-index:1}
+[data-object-files] .btn{min-height:44px;overflow-wrap:anywhere;white-space:normal}
 @media(max-width:600px){
  .construction-object-head{display:grid!important;grid-template-columns:32px minmax(0,1fr) auto;gap:8px!important}
  .construction-object-head #objBack{grid-column:1;grid-row:1 / 3}
  .construction-object-head #objTitle{grid-column:2 / 4;grid-row:1}
- .construction-object-head #objPdfBtn{grid-column:2;grid-row:2;justify-self:start}
- .construction-object-head #objEditBtn{grid-column:3;grid-row:2}
+ .construction-object-actions{grid-column:2 / 4;grid-row:2}
 }
 
 /* Search stays inside the project picker on mobile, including iOS. */

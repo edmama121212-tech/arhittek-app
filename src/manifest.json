@@ -185,7 +185,8 @@
     ],
     "construction-operations.js": [
       "src/features/construction/customer-unread.js",
-      "src/features/construction/construction-operations.js"
+      "src/features/construction/construction-operations.js",
+      "src/features/construction/construction-attachments.js"
     ],
     "construction-workflow.js": [
       "src/features/construction/construction-workflow.js"

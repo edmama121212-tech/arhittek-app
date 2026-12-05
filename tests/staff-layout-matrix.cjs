@@ -346,6 +346,78 @@ async function checkInvoiceDeletion(page, width) {
   }
 }
 
+async function checkObjectFileDelivery(page, width) {
+  const storage = 'https://chbkkoxwzpaghanofvqk.supabase.co/storage/v1/object';
+  const fileBodies = {
+    'site/material.jpg': 'qa-material-original',
+    'site/work.pdf': 'qa-work-original',
+    'site/photo.png': 'qa-object-photo-original',
+    'foreign/private.jpg': 'qa-foreign-original',
+  };
+  const requestPaths = [];
+  const fileRequests = storage + '/sign/construction-documents/**';
+  await page.route(fileRequests, route => {
+    const url = new URL(route.request().url());
+    const name = url.pathname.split('/sign/construction-documents/')[1];
+    requestPaths.push(name);
+    const contentType = name.endsWith('.pdf') ? 'application/pdf' : name.endsWith('.png') ? 'image/png' : 'image/jpeg';
+    return route.fulfill({
+      contentType,
+      headers: { 'Access-Control-Allow-Origin': origin },
+      body: fileBodies[name] || '',
+    });
+  });
+  try {
+    await page.evaluate(async storage => {
+      sb.storage.from = () => ({
+        createSignedUrl: async name => ({ data: { signedUrl: storage + '/sign/construction-documents/' + name + '?token=fixture' } }),
+      });
+      const attachment = name => storage + '/public/construction-documents/' + name;
+      __db.invoices.find(invoice => invoice.id === 'invoice-material').photo_url = attachment('site/material.jpg');
+      __db.invoices.find(invoice => invoice.id === 'invoice-work').photo_url = attachment('site/work.pdf');
+      __db.invoices.push({ id: 'outside-object', project_id: 'foreign', photo_url: attachment('foreign/private.jpg') });
+      __db.expense_photos = [{ id: 'archive-photo', project_id: 'site', photo_url: attachment('site/photo.png') }];
+      await loadAll();
+      Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true });
+      Object.defineProperty(navigator, 'share', { configurable: true, value: async ({ files }) => {
+        window.__sharedZip = { name: files[0].name, size: files[0].size, type: files[0].type };
+      } });
+    }, storage);
+    await objectView(page);
+    const download = page.waitForEvent('download');
+    await page.locator('#objFilesBtn').click();
+    const archive = await download;
+    assert.match(archive.suggestedFilename(), /Файлы.*Ремонт загородного дома\.zip$/u);
+    const bytes = fs.readFileSync(await archive.path());
+    assert.equal(bytes.readUInt32LE(0), 0x04034b50);
+    for (const [file, body] of Object.entries(fileBodies)) {
+      assert.equal(bytes.includes(body), file.startsWith('site/'), file);
+    }
+    assert.ok(requestPaths.every(file => file.startsWith('site/')), 'requested attachment outside the current object');
+    await assertFits(page.locator('#view-object'), width);
+
+    const share = page.locator('[data-object-files-share]');
+    const status = page.locator('[data-object-files-status]');
+    await share.click();
+    assert.deepEqual(await page.evaluate(() => window.__sharedZip),
+      { name: archive.suggestedFilename(), size: bytes.length, type: 'application/zip' });
+    await page.evaluate(() => Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => false }));
+    await share.click();
+    assert.match(await status.textContent(), /Скачайте архив и прикрепите его/);
+
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true });
+      Object.defineProperty(navigator, 'share', { configurable: true, value: async () => {
+        throw new DOMException('ZIP unavailable', 'NotAllowedError');
+      } });
+    });
+    await share.click();
+    assert.match(await status.textContent(), /Скачайте архив и прикрепите его/);
+  } finally {
+    await page.unroute(fileRequests);
+  }
+}
+
 async function auditProfile(browser, engine, profile, report) {
   const { width, height, mobile } = profile;
   const phone = devices[engine === 'webkit' ? 'iPhone 13' : 'Pixel 7'];
@@ -430,6 +502,7 @@ async function auditProfile(browser, engine, profile, report) {
     }
     for (const entry of sheets) await run(entry.name, () => checkSheet(page, width, entry, result));
     await run('invoice deletion and linked payment history', () => checkInvoiceDeletion(page, width));
+    await run('construction archive download and sharing', () => checkObjectFileDelivery(page, width));
     await run('staff login: employee selection and PIN', async () => {
       await page.goto(`${origin}/?staff-login=1`, { waitUntil: 'domcontentloaded' });
       const login = page.locator('#loginOverlay');
