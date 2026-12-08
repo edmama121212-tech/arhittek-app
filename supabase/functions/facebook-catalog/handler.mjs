@@ -1,7 +1,7 @@
 // ARHITTEK Facebook Page private replies. Disabled until explicit Page-token configuration.
 // Independent from Instagram; no account transfer, cross-posting, or ownership changes.
 import {hasProjectKeyword} from './keywords.mjs';
-import {handleMessengerEntry} from './messenger.mjs';
+import {catalogReplyText, handleMessengerEntry} from './messenger.mjs';
 const response=(text,status=200)=>new Response(text,{status,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
 async function validSignature(secret,bytes,signature){
   if(!secret||!/^sha256=[a-f0-9]{64}$/i.test(signature||''))return false;
@@ -97,7 +97,6 @@ export function createHandler(env,{send=fetch,now=()=>Date.now()}={}){
           catch(_){await finish('pending',null,'Catalog unavailable');return response('Catalog unavailable',503);}
           // Meta Page Messages supports one private reply to a Facebook comment
           // by passing recipient.comment_id (distinct from Instagram comment IDs).
-          const greeting='Здравствуйте! 🏡\n\nСпасибо за интерес к ARHITTEK. Мы подготовили каталог частных домов с фасадами, планировками и ценами.\n\nСсылка действует 48 часов.';
           let sent;
           try{
             sent=await send('https://'+host+'/'+version+'/'+pageId+'/messages',{
@@ -106,7 +105,7 @@ export function createHandler(env,{send=fetch,now=()=>Date.now()}={}){
               body:JSON.stringify({
                 recipient:{comment_id:commentId},
                 message:{attachment:{type:'template',payload:{
-                  template_type:'button',text:greeting,
+                  template_type:'button',text:catalogReplyText,
                   buttons:[{type:'web_url',title:'Открыть каталог',url:link.url}]
                 }}}
               })
