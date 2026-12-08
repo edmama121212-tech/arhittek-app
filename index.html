@@ -908,7 +908,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
 <div class="studio-option"><label for="pref-shareDays">Срок новой ссылки, созданной вручную</label><select id="pref-shareDays" data-studio-key="shareDays"><option value="2">2 дня</option><option value="3">3 дня</option><option value="4">4 дня</option><option value="5">5 дней</option><option value="6">6 дней</option><option value="7">7 дней</option><option value="14">14 дней</option><option value="30">30 дней</option><option value="90">3 месяца</option><option value="0">Бессрочно</option></select></div>
 <div class='section-label' id='catalogPriceSection' style='display:none;'><span class='lbl-text'>Цена готовых проектов (каталог)</span><span class='section-label-line'></span></div>
       <div class='card' id='catalogPriceCard' style='display:none;'>
-        <div class='note'>Цена готового проекта = общая площадь дома × ставка за м².</div>
+        <div class='note'>Автоматическая цена зависит от площади и ставки за м². Указанный минимум действует для всех готовых проектов.</div>
         <table style="width:100%;margin:12px 0;border-collapse:collapse;">
           <thead><tr><th scope="col" style="text-align:left;padding:8px 0">Общая площадь</th><th scope="col" style="text-align:right;padding:8px 0">Ставка, ₽/м²</th></tr></thead>
           <tbody>
@@ -917,8 +917,12 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
             <tr><td style="padding:8px 0">Свыше 400 м²</td><td style="text-align:right;padding:6px 0"><input id="catalogRateLarge" aria-label="Ставка для домов свыше 400 м²" type="number" min="1" max="100000" step="1" inputmode="numeric" value="80" style="width:110px;max-width:100%;padding:9px;border:1px solid var(--border);border-radius:8px;text-align:right;"></td></tr>
           </tbody>
         </table>
+        <div class="studio-option">
+          <label for="catalogMinimumPrice">Минимальная цена готового проекта, ₽<small>0 отключает ограничение.</small></label>
+          <input id="catalogMinimumPrice" type="number" min="0" max="100000000" step="1" inputmode="numeric" value="0">
+        </div>
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0">
-          <button type="button" class="btn btn-primary" id="catalogRateSave">Сохранить ставки</button>
+          <button type="button" class="btn btn-primary" id="catalogRateSave">Сохранить цены</button>
           <span id="catalogPriceSaveStatus" role="status" style="font-size:12px;color:var(--text-secondary)">Изменения вступят в силу после сохранения.</span>
         </div>
         <div class='note'>Ставка применяется ко всей площади, включая цоколь, если он учтён в общей площади. Цена округляется до рубля. При сохранении автоматически пересчитываются карточки со стандартной ценой; индивидуальные цены сохраняются.</div>
@@ -3856,7 +3860,7 @@ async function loadAllData(){
       ownerRead(()=>fetchAllRows(()=>sb.from('audit_log').select('id,entity_id,changes,created_at',{count:'exact'}).eq('entity_type','project').order('created_at',{ascending:false}))),
       isOwner()?sb.rpc('get_financial_journal'):Promise.resolve({data:null,error:null}),
       isOwner()?loadSalaryHistorySafe():Promise.resolve({data:null,error:null}),
-      sb.from('catalog_pricing').select('rate_under_100,rate_100_to_400,rate_over_400,individual_tariff_id').eq('id',1).maybeSingle(),
+      sb.from('catalog_pricing').select('rate_under_100,rate_100_to_400,rate_over_400,minimum_project_price,individual_tariff_id').eq('id',1).maybeSingle(),
       loadStudioPreferences(),
     ]);
 
@@ -10905,6 +10909,8 @@ function renderCatalogPriceSettings(){
     const field=document.getElementById(id);
     if(field&&Number.isInteger(Number(pricing[key])))field.value=String(pricing[key]);
   }
+  const minimum=document.getElementById('catalogMinimumPrice');
+  if(minimum)minimum.value=String(pricing.minimum_project_price??0);
 }
 async function saveCatalogPriceSettings(){
   if(!canEditCards()){showToast('Недостаточно прав для изменения ставок');return;}
@@ -10924,16 +10930,26 @@ async function saveCatalogPriceSettings(){
     }
     proposed[key]=n;
   }
+  const minimum=document.getElementById('catalogMinimumPrice');
+  const rawMinimum=minimum?.value.trim()||'';
+  const minimumPrice=Number(rawMinimum);
+  if(!/^\d+$/.test(rawMinimum)||!Number.isInteger(minimumPrice)||minimumPrice>100000000){
+    showToast('Введите минимальную цену целым числом от 0 до 100 000 000 ₽');
+    minimum?.focus();
+    return;
+  }
+  proposed.minimum_project_price=minimumPrice;
   const button=document.getElementById('catalogRateSave');
   const status=document.getElementById('catalogPriceSaveStatus');
   const actor=session?.token;
   if(button)button.disabled=true;
   if(status)status.textContent='Сохраняем и пересчитываем цены…';
   try{
-    const {data,error}=await sb.rpc('save_catalog_pricing_rates',{
+    const {data,error}=await sb.rpc('save_catalog_pricing_settings',{
       p_under_100:proposed.rate_under_100,
       p_100_to_400:proposed.rate_100_to_400,
-      p_over_400:proposed.rate_over_400
+      p_over_400:proposed.rate_over_400,
+      p_minimum_project_price:proposed.minimum_project_price
     });
     if(error)throw error;
     if(actor!==session?.token||!canEditCards())return;
@@ -10943,7 +10959,7 @@ async function saveCatalogPriceSettings(){
     const count=data.updated_cards;
     if(status)status.textContent='Сохранено. Автоматически пересчитано карточек: '+count+'.';
     await loadCards();
-    showToast('Ставки сохранены. Цены обновлены: '+count+'.');
+    showToast('Настройки цен сохранены');
   }catch(error){
     if(actor!==session?.token)return;
     if(status)status.textContent='Не удалось сохранить. Изменения не применены.';

@@ -58,12 +58,14 @@
   }
   // Whole-house tariff, not progressive bands. Exactly 100 and 400 are middle tier.
   // Shared, validated rates: owner edits them in settings; public catalog reads the same public rates.
-  const defaultRates=Object.freeze({rate_under_100:150,rate_100_to_400:100,rate_over_400:80});
+  const defaultRates=Object.freeze({rate_under_100:150,rate_100_to_400:100,rate_over_400:80,minimum_project_price:0});
   let pricingRates={...defaultRates};
   function setRates(values){
     const keys=['rate_under_100','rate_100_to_400','rate_over_400'];
     if(!values||keys.some(key=>!Number.isInteger(Number(values[key]))||Number(values[key])<1||Number(values[key])>100000))return false;
-    pricingRates=Object.fromEntries(keys.map(key=>[key,Number(values[key])]));
+    const minimum=Number(values.minimum_project_price??0);
+    if(!Number.isInteger(minimum)||minimum<0||minimum>100000000)return false;
+    pricingRates={...Object.fromEntries(keys.map(key=>[key,Number(values[key])])),minimum_project_price:minimum};
     return true;
   }
   function getRates(){return {...pricingRates};}
@@ -74,17 +76,18 @@
   function autoPrice(value){const area=areaNumber(value),unit=rate(value);return area===null?null:Math.round(Math.round(area*100)*unit/100);}
   function price(card){
     const saved=areaNumber(String(card.price??'').replace(/руб\.?|₽/giu,''));
-    return saved!==null?saved:autoPrice(card.total_area);
+    const base=saved??autoPrice(card.total_area);
+    return base===null?null:Math.max(base,pricingRates.minimum_project_price);
   }
-  function formatCatalogPrice(amount){
+  function formatCatalogPrice(amount, minimum=0){
     const step = amount >= 1000 ? 1000 : 1;
-    const rounded = Math.max(1, Math.round(amount / step) * step);
+    const rounded = Math.max(1, minimum, Math.round(amount / step) * step);
     return rounded.toLocaleString('ru-RU') + ' ₽';
   }
   function priceText(card, {rounded = false} = {}){
     const value = price(card);
     if (value === null) return 'Цена по запросу';
-    return rounded ? formatCatalogPrice(value) : value.toLocaleString('ru-RU') + ' ₽';
+    return rounded ? formatCatalogPrice(value, pricingRates.minimum_project_price) : value.toLocaleString('ru-RU') + ' ₽';
   }
   function individualPriceText(value, tariff){
     const area = areaNumber(value);

@@ -47,6 +47,8 @@ function renderCatalogPriceSettings(){
     const field=document.getElementById(id);
     if(field&&Number.isInteger(Number(pricing[key])))field.value=String(pricing[key]);
   }
+  const minimum=document.getElementById('catalogMinimumPrice');
+  if(minimum)minimum.value=String(pricing.minimum_project_price??0);
 }
 async function saveCatalogPriceSettings(){
   if(!canEditCards()){showToast('Недостаточно прав для изменения ставок');return;}
@@ -66,16 +68,26 @@ async function saveCatalogPriceSettings(){
     }
     proposed[key]=n;
   }
+  const minimum=document.getElementById('catalogMinimumPrice');
+  const rawMinimum=minimum?.value.trim()||'';
+  const minimumPrice=Number(rawMinimum);
+  if(!/^\d+$/.test(rawMinimum)||!Number.isInteger(minimumPrice)||minimumPrice>100000000){
+    showToast('Введите минимальную цену целым числом от 0 до 100 000 000 ₽');
+    minimum?.focus();
+    return;
+  }
+  proposed.minimum_project_price=minimumPrice;
   const button=document.getElementById('catalogRateSave');
   const status=document.getElementById('catalogPriceSaveStatus');
   const actor=session?.token;
   if(button)button.disabled=true;
   if(status)status.textContent='Сохраняем и пересчитываем цены…';
   try{
-    const {data,error}=await sb.rpc('save_catalog_pricing_rates',{
+    const {data,error}=await sb.rpc('save_catalog_pricing_settings',{
       p_under_100:proposed.rate_under_100,
       p_100_to_400:proposed.rate_100_to_400,
-      p_over_400:proposed.rate_over_400
+      p_over_400:proposed.rate_over_400,
+      p_minimum_project_price:proposed.minimum_project_price
     });
     if(error)throw error;
     if(actor!==session?.token||!canEditCards())return;
@@ -85,7 +97,7 @@ async function saveCatalogPriceSettings(){
     const count=data.updated_cards;
     if(status)status.textContent='Сохранено. Автоматически пересчитано карточек: '+count+'.';
     await loadCards();
-    showToast('Ставки сохранены. Цены обновлены: '+count+'.');
+    showToast('Настройки цен сохранены');
   }catch(error){
     if(actor!==session?.token)return;
     if(status)status.textContent='Не удалось сохранить. Изменения не применены.';
