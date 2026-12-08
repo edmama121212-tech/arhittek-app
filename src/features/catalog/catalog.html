@@ -192,7 +192,7 @@ async function init(){
     // Public tariff numbers contain no private data and are read only after
     // the 48-hour link has passed server-side validation.
     const {data:catalogRates,error:catalogRateError}=await sb.from('catalog_pricing')
-      .select('rate_under_100,rate_100_to_400,rate_over_400')
+      .select('rate_under_100,rate_100_to_400,rate_over_400,minimum_project_price')
       .eq('id',1).maybeSingle();
     if(!catalogRateError&&catalogRates)CatalogFloors.setRates(catalogRates);
 
