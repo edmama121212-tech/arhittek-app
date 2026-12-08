@@ -23,18 +23,22 @@ async function run() {
     create table catalog_pricing (id integer primary key);
     create table project_cards (id text primary key, total_area text, price text, project_number text, floors integer,
       created_at timestamptz, deleted_at timestamptz, pdf_import_meta jsonb);
-    create table share_links (id text primary key, token text, project_id text, floors_filter text, expires_at timestamptz, deleted_at timestamptz);
+    create table share_links (id text primary key, token text, project_id text, floors_filter text, expires_at timestamptz, deleted_at timestamptz, label text);
     insert into catalog_pricing values (1);
     insert into kp_catalog values ('${tariffId}', 'Архитектурное проектирование', 'Архитектурное решение', 'м²', 450, 1, null);
     insert into project_cards (id, project_number, total_area, price, floors) values
       ('a','15726','482,51','33776',2), ('b','10026','88','9999',1), ('c','10027','','10000',1);
     insert into share_links (id, token, project_id, floors_filter) values
       ('link','${token}','a','all'), ('floor','valid-one-floor-houses-link', null,'1');
+    update share_links set label='Facebook Arhitter.plans · test-event' where id='link';
   `);
   await db.exec(fs.readFileSync(path.join(root, 'supabase/instagram-catalog-token-gateway.sql'), 'utf8'));
   for (const mode of [false, true]) {
     assert.equal(await payload('invalid-catalog-bearer-token', mode), null);
     const offer = await payload(token, mode);
+    assert.equal(offer.link.source, 'facebook');
+    assert(!Object.hasOwn(offer.link, 'label'));
+    assert.equal((await payload('valid-one-floor-houses-link', mode)).link.source, null);
     assert.equal(offer.individual_design_rate, 450);
     assert.deepEqual(offer.cards.map(card => card.id), ['a']);
     assert(!Object.hasOwn(offer.cards[0], 'pdf_import_meta'));
@@ -68,6 +72,15 @@ async function run() {
       await page.goto('https://catalog.test/catalog.html?t=' + token);
       const box = page.locator('.price-block');
       await box.locator('s').waitFor();
+      const generalContact = await page.locator('#catalogContact').getAttribute('href');
+      assert.match(new URL(generalContact).searchParams.get('text'), /Каталог из Facebook\./);
+      await page.evaluate(() => { window.open = url => { window.lastContactUrl = url; }; });
+      for (const buttonName of ['Получить проект', 'Консультация']) {
+        await page.getByRole('button', {name:buttonName,exact:true}).click();
+        const contact = new URL(await page.evaluate(() => window.lastContactUrl)).searchParams.get('text');
+        assert.match(contact, /№15726/);
+        assert.match(contact, /Каталог из Facebook\./);
+      }
       const money = async element => (await element.textContent()).replace(/\s/g, '');
       assert.equal(await money(box.locator('.price')), '34000₽');
       assert.equal(await money(box.locator('s')), '217000₽');
