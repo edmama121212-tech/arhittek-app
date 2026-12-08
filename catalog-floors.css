@@ -18,7 +18,7 @@
 .catalog-floor-preview .explication{margin:0 12px;border:1px solid #d0d0d0;border-radius:10px;overflow:hidden}
 .catalog-floor-preview .expl-header{background:#3d8fe0;padding:8px 12px;display:flex;justify-content:space-between;gap:8px;color:white;font-size:12px}
 .catalog-floor-preview .expl-header-title{font-size:10px;text-transform:uppercase}.catalog-floor-preview .expl-header-total{font-weight:700}
-.catalog-floor-preview .expl-row{display:flex;gap:8px;align-items:center;padding:7px 12px;border-top:1px solid #dcdcdc;color:#1a1a1a;font-size:12px}
+.catalog-floor-preview .expl-row{display:flex;gap:8px;align-items:center;padding:3px 12px;border-top:1px solid #dcdcdc;color:#1a1a1a;font-size:12px}
 .catalog-floor-preview .expl-row:nth-child(even){background:#ebebeb}.catalog-floor-preview .expl-name{flex:1;min-width:0;overflow-wrap:anywhere}
 .catalog-floor-preview .expl-num{width:20px;height:20px;flex-shrink:0;border-radius:50%;background:#e8f3fc;color:#3d8fe0;text-align:center;line-height:20px;font-size:9px}
 .catalog-floor-preview .expl-area{font-weight:600}.catalog-floor-preview sup{font-weight:400}
@@ -30,9 +30,41 @@
   #cardEditorOverlay>div>div:nth-child(2){overflow:visible!important;padding:20px 12px!important}
 }
 
-.album-contents{margin:14px 0;color:#192b3f}
-.album-contents h3{margin:0 0 8px;font:700 14px/1.35 -apple-system,system-ui,sans-serif}
+.album-contents{margin:10px 0;color:#192b3f}
+.album-contents h3{margin:0 0 6px;font:700 14px/1.35 -apple-system,system-ui,sans-serif}
 .album-contents dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:0 16px;margin:0}
-.album-contents dl>div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #d2d8de;font-size:12px;line-height:1.4}
+.album-contents dl>div{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px solid #e0e5e9;font-size:12px;line-height:1.35}
 .album-contents dt{overflow-wrap:anywhere}
 .album-contents dd{margin:0;white-space:nowrap;font-weight:650;font-variant-numeric:tabular-nums}
+
+
+
+.explication .expl-row{padding-block:3px;line-height:1.3}
+.explication .expl-num{width:16px;height:16px;line-height:16px}
+.explication .expl-header{padding-block:6px}
+.explication .expl-name{min-width:0;overflow-wrap:anywhere}
+.explication .expl-area{white-space:nowrap;font-variant-numeric:tabular-nums}
+
+.catalog-price-comparison{
+  display:grid;
+  align-items:end;
+  padding:10px 12px;
+  margin-bottom:10px;
+  border:1px solid #e0e5eb;
+  border-radius:10px;
+  background:#f6f8fa;
+}
+.catalog-price-comparison--paired{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.catalog-price-option--individual{padding-left:10px;border-left:1px solid #dce2e8;text-align:right}
+.catalog-price-label{color:#526174;font-size:11px;line-height:1.25}
+.catalog-price-value{
+  margin-top:4px;
+  color:#18263a;
+  font-size:clamp(18px,5vw,25px);
+  font-weight:750;
+  line-height:1.1;
+  letter-spacing:-.025em;
+  font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
+}
+.catalog-price-option--individual .catalog-price-value{color:#526174;font-size:clamp(15px,4vw,20px);font-weight:650}
