@@ -112,16 +112,14 @@
   }
   function pricesHTML(card, tariff, {rounded = true} = {}){
     const comparison = individualPriceText(card.total_area, tariff, {rounded});
-    const labelStyle = 'color:#56677a;font-size:11px;line-height:1.25;margin-bottom:4px';
-    const amountStyle = 'display:block;font-weight:700;line-height:1.1;letter-spacing:-.035em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere';
-    return `<div style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px;margin-bottom:12px">
-      <div style="flex:1 1 110px;min-width:0">
-        <div style="${labelStyle}">Готовый проект</div>
-        <div class="price" style="${amountStyle};font-size:24px;color:#177245">${priceText(card, {rounded})}</div>
+    return `<div class="catalog-price-comparison${comparison?' catalog-price-comparison--paired':''}">
+      <div class="catalog-price-option">
+        <div class="catalog-price-label">Готовый проект</div>
+        <div class="catalog-price-value">${priceText(card, {rounded})}</div>
       </div>
-      ${comparison ? `<div style="flex:1 1 110px;min-width:0;text-align:right">
-        <div style="${labelStyle}">Индивидуальный проект той же площади</div>
-        <s style="${amountStyle};font-size:27px;color:#b4232e">${comparison}</s>
+      ${comparison ? `<div class="catalog-price-option catalog-price-option--individual">
+        <div class="catalog-price-label">Индивидуальный проект той же площади</div>
+        <div class="catalog-price-value">${comparison}</div>
       </div>` : ''}
     </div>`;
   }
