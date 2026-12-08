@@ -255,8 +255,8 @@ async function refreshCatalogPrices(){
     document.querySelectorAll('.card[data-id]').forEach(el=>{
       const card = prices.get(el.dataset.id);
       if(!card) return;
-      el.querySelector('.stat-area').textContent = card.total_area || '—';
-      if(catalogDisplay.catalogPrices) el.querySelector('.catalog-prices').innerHTML = CatalogFloors.pricesHTML(card, individualDesignRate);
+      el.querySelector('.stat-area').textContent = linkMeta?.project_id ? (card.total_area || '—') : CatalogFloors.catalogAreaText(card.total_area);
+      if(catalogDisplay.catalogPrices) el.querySelector('.catalog-prices').innerHTML = CatalogFloors.pricesHTML(card, individualDesignRate, {rounded:!linkMeta?.project_id});
     });
   } catch(error){
     // A temporarily unavailable refresh is retried on the next interval.
@@ -332,10 +332,10 @@ function buildCardHTML(card, idx){
   <div class="info-block">
     <div class="project-title">${escapeHtml(card.title||'')}</div>
     <div class="stats">
-      <div class="stat"><div class="stat-val stat-area">${escapeHtml(String(card.total_area||'—'))}</div><div class="stat-sub">м² общая</div></div>
+      <div class="stat"><div class="stat-val stat-area">${escapeHtml(linkMeta?.project_id ? String(card.total_area||'—') : CatalogFloors.catalogAreaText(card.total_area))}</div><div class="stat-sub">м² общая</div></div>
       <div class="stat"><div class="stat-val">${escapeHtml(String(card.beds||'—'))}</div><div class="stat-sub">спальни</div></div>
       <div class="stat"><div class="stat-val">${escapeHtml(String(card.floors||'—'))}</div><div class="stat-sub">этажа</div></div>
-      <div class="stat"><div class="stat-val" style="font-size:11px">${escapeHtml(card.footprint||'—')}</div><div class="stat-sub">габарит</div></div>
+      <div class="stat"><div class="stat-val" style="font-size:11px">${escapeHtml(linkMeta?.project_id ? (card.footprint||'—') : CatalogFloors.catalogFootprintText(card.footprint))}</div><div class="stat-sub">габарит</div></div>
     </div>
     <div class="tags">${tags}</div>
     ${catalogDisplay.catalogIncludes ? `<div class="divider"></div>
@@ -347,7 +347,7 @@ function buildCardHTML(card, idx){
     </div>` : ''}
   </div>
   <div class="price-block">
-    ${catalogDisplay.catalogPrices ? `<div class="catalog-prices">${CatalogFloors.pricesHTML(card, individualDesignRate)}</div>` : ''}
+    ${catalogDisplay.catalogPrices ? `<div class="catalog-prices">${CatalogFloors.pricesHTML(card, individualDesignRate, {rounded:!linkMeta?.project_id})}</div>` : ''}
     <div class="btn-row">
       <button class="btn-primary" data-number="${escapeHtml(String(card.project_number||''))}" data-title="${escapeHtml(card.title)}" onclick="wa(this)">Получить проект</button>
       <button class="btn-secondary" data-number="${escapeHtml(String(card.project_number||''))}" data-title="${escapeHtml(card.title)}" onclick="wa(this)">Консультация</button>
