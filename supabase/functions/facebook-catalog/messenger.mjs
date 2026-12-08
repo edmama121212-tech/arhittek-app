@@ -1,4 +1,6 @@
 // Facebook Messenger incoming messages. Only Facebook Page events, never Instagram.
+export const catalogReplyText = 'Здравствуйте!\n\nЗдесь каталог проектов частных домов ARHITTEK с планировками и ценами. Ссылка действует 48 часов.';
+
 export async function handleMessengerEntry(entry,{
   pageId,token,version,send,rpc,catalog,now,response
 }){
@@ -25,7 +27,6 @@ export async function handleMessengerEntry(entry,{
     let link;
     try{link=await catalog('messenger-'+sender,'message');}
     catch(_){await finish('pending',null,'Catalog unavailable');return response('Catalog unavailable',503);}
-    const greeting='Здравствуйте! 🏡\n\nСпасибо, что написали ARHITTEK. Подготовили для вас каталог проектов частных домов с планировками и ценами.\n\nСсылка действует 48 часов.';
     let sent;
     try{
       sent=await send('https://graph.facebook.com/'+version+'/'+pageId+'/messages',{
@@ -34,7 +35,7 @@ export async function handleMessengerEntry(entry,{
         body:JSON.stringify({
           recipient:{id:sender},messaging_type:'RESPONSE',
           message:{attachment:{type:'template',payload:{
-            template_type:'button',text:greeting,
+            template_type:'button',text:catalogReplyText,
             buttons:[{type:'web_url',title:'Открыть каталог',url:link.url}]
           }}}
         })
