@@ -79,9 +79,20 @@
     const base=saved??autoPrice(card.total_area);
     return base===null?null:Math.max(base,pricingRates.minimum_project_price);
   }
+  function catalogAreaText(value){
+    const area=areaNumber(value);
+    return area===null?'—':Math.round(area).toLocaleString('ru-RU');
+  }
+  function catalogFootprintText(value){
+    const match=String(value??'').trim().match(/^(\d+(?:[.,]\d+)?)\s*(?:[мm]\s*)?[×xх]\s*(\d+(?:[.,]\d+)?)\s*[мm]?$/iu);
+    if(!match)return '—';
+    const dimensions=match.slice(1).map(part=>Number(part.replace(',','.')));
+    return dimensions.every(length=>Number.isFinite(length)&&length>0)
+      ?dimensions.map(length=>Math.round(length)).join(' × ')+' м':'—';
+  }
   function formatCatalogPrice(amount, minimum=0){
     const step = amount >= 1000 ? 1000 : 1;
-    const rounded = Math.max(1, minimum, Math.round(amount / step) * step);
+    const rounded = Math.max(1, Math.ceil(minimum / step) * step, Math.round(amount / step) * step);
     return rounded.toLocaleString('ru-RU') + ' ₽';
   }
   function priceText(card, {rounded = false} = {}){
@@ -89,23 +100,24 @@
     if (value === null) return 'Цена по запросу';
     return rounded ? formatCatalogPrice(value, pricingRates.minimum_project_price) : value.toLocaleString('ru-RU') + ' ₽';
   }
-  function individualPriceText(value, tariff){
+  function individualPriceText(value, tariff, {rounded = true} = {}){
     const area = areaNumber(value);
     const unit = areaNumber(tariff);
     if (area === null || unit === null) return '';
     // Area in hundredths of a square metre, rate in kopecks per square metre.
     const product = Math.round(area * 100) * Math.round(unit * 100);
     if (!Number.isSafeInteger(product)) return '';
-    return formatCatalogPrice(product / 10000);
+    const amount=product/10000;
+    return rounded ? formatCatalogPrice(amount) : amount.toLocaleString('ru-RU')+' ₽';
   }
-  function pricesHTML(card, tariff){
-    const comparison = individualPriceText(card.total_area, tariff);
+  function pricesHTML(card, tariff, {rounded = true} = {}){
+    const comparison = individualPriceText(card.total_area, tariff, {rounded});
     const labelStyle = 'color:#56677a;font-size:11px;line-height:1.25;margin-bottom:4px';
     const amountStyle = 'display:block;font-weight:700;line-height:1.1;letter-spacing:-.035em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere';
     return `<div style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px;margin-bottom:12px">
       <div style="flex:1 1 110px;min-width:0">
         <div style="${labelStyle}">Готовый проект</div>
-        <div class="price" style="${amountStyle};font-size:24px;color:#177245">${priceText(card, {rounded:true})}</div>
+        <div class="price" style="${amountStyle};font-size:24px;color:#177245">${priceText(card, {rounded})}</div>
       </div>
       ${comparison ? `<div style="flex:1 1 110px;min-width:0;text-align:right">
         <div style="${labelStyle}">Индивидуальный проект той же площади</div>
@@ -160,5 +172,5 @@
         Number(right.slice(0,-2))-Number(left.slice(0,-2)) || String(a.id).localeCompare(String(b.id));
     };
   }
-  root.CatalogFloors = Object.freeze({albumContents,albumContentsHTML,compareCards,definitions,tags,enabled,active,slots,label,rate,setRates,getRates,autoPrice,price,priceText,individualPriceText,pricesHTML,rows,normalizeRooms,calculateAreas,defaultTitle,areaNumber,tabs,panels,editor,previewTabs,previewPanels});
+  root.CatalogFloors = Object.freeze({albumContents,albumContentsHTML,compareCards,definitions,tags,enabled,active,slots,label,rate,setRates,getRates,autoPrice,price,priceText,catalogAreaText,catalogFootprintText,individualPriceText,pricesHTML,rows,normalizeRooms,calculateAreas,defaultTitle,areaNumber,tabs,panels,editor,previewTabs,previewPanels});
 })(typeof window!=='undefined'?window:globalThis);

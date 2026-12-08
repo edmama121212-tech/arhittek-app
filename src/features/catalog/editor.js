@@ -287,13 +287,13 @@ function renderCardsList(){
       <div class="catalog-list-info">
         <div class="catalog-list-title">${escapeHtml(title)}</div>
         <div style="font-size:11px;color:var(--text-dim);">
-          ${card.floors} эт. · ${card.total_area||'—'} м² · ${card.footprint||''}
+          ${card.floors} эт. · ${CatalogFloors.catalogAreaText(card.total_area)} м² · ${CatalogFloors.catalogFootprintText(card.footprint)}
         </div>
         <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
           <span style="font-size:10px;background:rgba(0,113,235,0.15);color:var(--blue);padding:2px 8px;border-radius:20px;font-weight:600;">${CatalogFloors.label(card)}</span>
           ${card.beds ? `<span style="font-size:10px;background:rgba(22,35,58,0.08);color:var(--text-dim);padding:2px 8px;border-radius:20px;">${card.beds} спал.</span>` : ''}
         </div>
-        <div class="catalog-list-price">${escapeHtml(CatalogFloors.priceText(card))}</div>
+        <div class="catalog-list-price">${escapeHtml(CatalogFloors.priceText(card,{rounded:true}))}</div>
       </div>
       <div class="catalog-list-preview">
         ${preview?`<img src="${escapeHtml(preview)}" alt="Фасад ${escapeHtml(title)}" loading="lazy" decoding="async" onerror="this.nextElementSibling.hidden=false;this.remove()">`:''}

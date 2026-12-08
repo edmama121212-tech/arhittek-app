@@ -189,7 +189,7 @@ function cePreview(){
   set('prev-floors-stat',ceFloorsSelected);
   document.getElementById('prev-album-contents').innerHTML=CatalogFloors.albumContentsHTML({album_contents:ceAlbumContents});
   const prices = document.getElementById('prev-prices');
-  if(prices) prices.innerHTML = CatalogFloors.pricesHTML({total_area:v('ce-area'),price:v('ce-price')}, catalogIndividualDesignRate());
+  if(prices) prices.innerHTML = CatalogFloors.pricesHTML({total_area:v('ce-area'),price:v('ce-price')}, catalogIndividualDesignRate(), {rounded:false});
   const systemTags=['Классический','Современный','Цокольный этаж','Мансарда','Плоская кровля'];
   const tags=v('ce-tags').split(',').map(t=>t.trim()).filter(t=>t&&!systemTags.includes(t));
   if(ceStyleSelected==='classic')tags.push('Классический');
@@ -741,7 +741,7 @@ ${CatalogFloors.panels(card)}
   </div>
 </div>
 <div class="price-block">
-  ${CatalogFloors.pricesHTML(card, catalogIndividualDesignRate())}
+  ${CatalogFloors.pricesHTML(card, catalogIndividualDesignRate(), {rounded:false})}
   <div class="btn-row">
     <button class="btn-primary" onclick="window.open('https://wa.me/79226593872','_blank')">Получить проект</button>
     <button class="btn-secondary" onclick="window.open('https://wa.me/79226593872','_blank')">Консультация</button>
