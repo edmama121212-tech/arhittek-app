@@ -185,6 +185,7 @@ async function init(){
       return;
     }
     linkMeta = payload.link;
+    updateCatalogContacts();
     allCards = payload.cards;
     individualDesignRate = payload.individual_design_rate;
     await loadCatalogDisplay();
@@ -424,7 +425,11 @@ window.renderFeed = function(){
 };
 
 function contactUrl(number,title){
-  const instagram=new URLSearchParams(location.search).get('utm_source')==='instagram';
+  const campaignSource = new URLSearchParams(location.search).get('utm_source');
+  const fromFacebook = linkMeta && 'source' in linkMeta
+    ? linkMeta.source === 'facebook'
+    : campaignSource === 'facebook';
+  const instagram = !fromFacebook && campaignSource === 'instagram';
   const projectNumber=String(number||'').trim().replace(/^(?:проект\s*)?№\s*/iu,'');
   let projectTitle=String(title||'').trim();
   // Catalog titles may already start with "Проект №13525 —"; do not repeat the number.
@@ -435,7 +440,8 @@ function contactUrl(number,title){
   }
   const projectLabel='проект'+(projectNumber?' №'+projectNumber:'')+(projectTitle?' — '+projectTitle:'');
   const text='Здравствуйте! '+(instagram?'Я из Instagram. ':'')+
-    (number||title?'Меня заинтересовал '+projectLabel+' из каталога ARHITTEK.':'Пишу из каталога ARHITTEK.');
+    (number||title?'Меня заинтересовал '+projectLabel+' из каталога ARHITTEK.':'Пишу из каталога ARHITTEK.')+
+    (fromFacebook?'\nКаталог из Facebook.':'');
   return 'https://wa.me/'+catalogDisplay.catalogPhone+'?text='+encodeURIComponent(text);
 }
 function wa(button){window.open(contactUrl(button.dataset.number,button.dataset.title),'_blank','noopener');}

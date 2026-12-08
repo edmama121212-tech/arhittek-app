@@ -52,7 +52,8 @@ begin
       'id', v_link.id,
       'project_id', v_link.project_id,
       'floors_filter', v_link.floors_filter,
-      'expires_at', v_link.expires_at
+      'expires_at', v_link.expires_at,
+      'source', case when starts_with(v_link.label, 'Facebook Arhitter.plans · ') then 'facebook' end
     ),
     'individual_design_rate', (
       select k.rate from public.catalog_pricing p join public.kp_catalog k on k.id = p.individual_tariff_id
