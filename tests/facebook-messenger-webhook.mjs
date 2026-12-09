@@ -54,6 +54,8 @@ test('incoming Messenger message sends a button and 48 hour catalog, confirms me
   assert.equal(msg.recipient.id,sender);
   assert.equal(msg.messaging_type,'RESPONSE');
   assert.equal(msg.message.attachment.payload.template_type,'button');
+  assert.match(msg.message.attachment.payload.text,/WhatsApp/);
+  assert.doesNotMatch(msg.message.attachment.payload.text,/48|часов/iu);
   const button=msg.message.attachment.payload.buttons[0];
   assert.equal(button.title,'Открыть каталог');
   const url=new URL(button.url);

@@ -1,5 +1,5 @@
 // Facebook Messenger incoming messages. Only Facebook Page events, never Instagram.
-export const catalogReplyText = 'Здравствуйте!\n\nЗдесь каталог проектов частных домов ARHITTEK с планировками и ценами. Ссылка действует 48 часов.';
+export const catalogReplyText = 'Здравствуйте!\n\nОтправляем вам каталог проектов частных домов ARHITTEK с планировками и ценами.';
 
 export async function handleMessengerEntry(entry,{
   pageId,token,version,send,rpc,catalog,now,response
@@ -35,7 +35,7 @@ export async function handleMessengerEntry(entry,{
         body:JSON.stringify({
           recipient:{id:sender},messaging_type:'RESPONSE',
           message:{attachment:{type:'template',payload:{
-            template_type:'button',text:catalogReplyText,
+            template_type:'button',text:catalogReplyText + '\n\nЕсли вам понравится дом, откройте его карточку и нажмите «WhatsApp», чтобы написать нам напрямую.',
             buttons:[{type:'web_url',title:'Открыть каталог',url:link.url}]
           }}}
         })
