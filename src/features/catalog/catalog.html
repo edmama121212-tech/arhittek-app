@@ -111,6 +111,7 @@
   /* PRICE */
   .price-block{margin:0 12px;padding:12px 0;border-top:1px solid var(--border);}
   .btn-row{display:flex;gap:7px;}
+  .btn-row a{display:grid;place-items:center;min-height:44px;text-decoration:none;}
   .btn-primary{flex:1;background:var(--blue);color:#fff;border:none;border-radius:11px;padding:13px 6px;font-size:13px;font-weight:700;cursor:pointer;}
   .btn-secondary{flex:1;background:#F2F2F2;color:var(--text-primary);border:1.5px solid var(--border);border-radius:11px;padding:12px 6px;font-size:13px;font-weight:500;cursor:pointer;}
   .card-footer{background:var(--black);padding:11px 14px;display:flex;align-items:center;justify-content:space-between;margin-top:14px;}
@@ -349,8 +350,8 @@ function buildCardHTML(card, idx){
   <div class="price-block">
     ${catalogDisplay.catalogPrices ? `<div class="catalog-prices">${CatalogFloors.pricesHTML(card, individualDesignRate, {rounded:!linkMeta?.project_id})}</div>` : ''}
     <div class="btn-row">
-      <button class="btn-primary" data-number="${escapeHtml(String(card.project_number||''))}" data-title="${escapeHtml(card.title)}" onclick="wa(this)">Получить проект</button>
-      <button class="btn-secondary" data-number="${escapeHtml(String(card.project_number||''))}" data-title="${escapeHtml(card.title)}" onclick="wa(this)">Консультация</button>
+      <a class="btn-primary" href="${escapeHtml(contactUrl(card.project_number,card.title))}" target="_blank" rel="noopener">WhatsApp</a>
+      <a class="btn-secondary" href="tel:+${escapeHtml(catalogDisplay.catalogPhone)}">Позвонить</a>
     </div>
   </div>
   <div class="card-footer">
@@ -444,7 +445,6 @@ function contactUrl(number,title){
     (fromFacebook?'\nКаталог из Facebook.':'');
   return 'https://wa.me/'+catalogDisplay.catalogPhone+'?text='+encodeURIComponent(text);
 }
-function wa(button){window.open(contactUrl(button.dataset.number,button.dataset.title),'_blank','noopener');}
 function updateCatalogContacts(){
   const whatsapp = document.getElementById('catalogContact');
   const phone = document.getElementById('catalogCall');

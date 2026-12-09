@@ -74,13 +74,11 @@ async function run() {
       await box.locator('s').waitFor();
       const generalContact = await page.locator('#catalogContact').getAttribute('href');
       assert.match(new URL(generalContact).searchParams.get('text'), /Каталог из Facebook\./);
-      await page.evaluate(() => { window.open = url => { window.lastContactUrl = url; }; });
-      for (const buttonName of ['Получить проект', 'Консультация']) {
-        await page.getByRole('button', {name:buttonName,exact:true}).click();
-        const contact = new URL(await page.evaluate(() => window.lastContactUrl)).searchParams.get('text');
-        assert.match(contact, /№15726/);
-        assert.match(contact, /Каталог из Facebook\./);
-      }
+      const whatsapp = new URL(await box.getByRole('link', {name:'WhatsApp',exact:true}).getAttribute('href'));
+      assert.equal(whatsapp.origin + whatsapp.pathname, 'https://wa.me/79226593872');
+      assert.match(whatsapp.searchParams.get('text'), /№15726/);
+      assert.match(whatsapp.searchParams.get('text'), /Каталог из Facebook\./);
+      assert.equal(await box.getByRole('link', {name:'Позвонить',exact:true}).getAttribute('href'), 'tel:+79226593872');
       const money = async element => (await element.textContent()).replace(/\s/g, '');
       assert.equal(await money(box.locator('.price')), '34000₽');
       assert.equal(await money(box.locator('s')), '217000₽');

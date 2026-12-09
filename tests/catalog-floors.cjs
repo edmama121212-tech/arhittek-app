@@ -96,6 +96,13 @@ const eq=(actual,expected,name)=>{assert.deepEqual(actual,expected,name);results
  // Public catalog keeps each card's tabs independent, including filtered results.
  const catalog=await context.newPage();catalog.on('pageerror',e=>errors.push(e.message));await catalog.goto('https://app.test/catalog.html');
  await catalog.evaluate(card=>{allCards=[card,{...card,id:'other',floors:1,tags:[],album_contents:null}];renderFeed()},albumCard);
+ for(const surface of [viewer,catalog]){
+  const actions=surface.locator('.card .btn-row').first();
+  eq(await actions.getByRole('link',{name:'Позвонить',exact:true}).getAttribute('href'),'tel:+79226593872','Phone opens the studio number');
+  const wa=new URL(await actions.getByRole('link',{name:'WhatsApp',exact:true}).getAttribute('href'));
+  eq(wa.origin+wa.pathname,'https://wa.me/79226593872','WhatsApp opens the same number');
+  assert.ok(wa.searchParams.get('text').includes('ARHITTEK'));
+ }
  eq(await catalog.locator('.album-contents dd').allTextContents(),['4 шт.','6 шт.'],'Shared catalogue displays the recorded quantities only');
  eq(await catalog.locator('.card').nth(1).locator('.album-contents').count(),0,'A card without a verified album has no invented contents');
  await catalog.locator('.card').first().locator('.tab').getByText('Цоколь',{exact:true}).click();

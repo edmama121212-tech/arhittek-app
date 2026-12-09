@@ -630,6 +630,7 @@ async function deactivateLink(id){
 
 // ── Построить HTML карточки ──
 function buildCardHTML(card){
+  const phone = studioPrefs.catalogPhone || '79226593872';
   const images = card.images || [];
   const facade1 = images[0] || '';
   const facade2 = images[1] || '';
@@ -697,6 +698,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .include-text{font-size:12px;color:var(--text-primary);line-height:1.35;}
 .price-block{margin:0 14px;padding:14px 0;border-top:1px solid var(--border);}
 .btn-row{display:flex;gap:8px;}
+.btn-row a{display:grid;place-items:center;min-height:44px;text-decoration:none;}
 .btn-primary{flex:1;background:var(--blue);color:#fff;border:none;border-radius:12px;padding:14px 8px;font-size:14px;font-weight:700;cursor:pointer;white-space:nowrap;}
 .btn-secondary{flex:1;background:#F2F2F2;color:var(--text-primary);border:1.5px solid var(--border);border-radius:12px;padding:13px 8px;font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap;}
 .card-footer{background:var(--black);padding:12px 16px;display:flex;align-items:center;justify-content:space-between;margin-top:16px;}
@@ -743,8 +745,8 @@ ${CatalogFloors.panels(card)}
 <div class="price-block">
   ${CatalogFloors.pricesHTML(card, catalogIndividualDesignRate(), {rounded:false})}
   <div class="btn-row">
-    <button class="btn-primary" onclick="window.open('https://wa.me/79226593872','_blank')">Получить проект</button>
-    <button class="btn-secondary" onclick="window.open('https://wa.me/79226593872','_blank')">Консультация</button>
+    <a class="btn-primary" href="https://wa.me/${escapeHtml(phone)}?text=${encodeURIComponent('Здравствуйте! Меня заинтересовал проект ' + (card.title || number || '') + ' из каталога ARHITTEK.')}" target="_blank" rel="noopener">WhatsApp</a>
+    <a class="btn-secondary" href="tel:+${escapeHtml(phone)}">Позвонить</a>
   </div>
 </div>
 <div class="card-footer">
