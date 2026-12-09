@@ -133,3 +133,47 @@ test('signed comment events record a decision without logging text or identifier
     ['facebook_catalog_comment','accepted']
   ]);
 });
+
+test('recognizes the approved keyword through invisible formatting and common ё spelling',()=>{
+  assert.equal(hasProjectKeyword('Про​ект!'),true);
+  assert.equal(hasProjectKeyword(' Скажите, почем?'),true);
+  assert.equal(hasProjectKeyword('Проектирование'),false);
+});
+
+test('missing webhook text is read from the exact Meta comment before sending',async()=>{
+  const mock=service(), lookups=[], decisions=[];
+  const h=createHandler(env,{now:()=>time,log:(...parts)=>decisions.push(parts),send:async(url,options)=>{
+    if(options.method==='GET'){
+      assert.equal(url,'https://graph.facebook.com/'+env.META_GRAPH_VERSION+'/'+comment+'?fields=id,message,from');
+      assert.equal(options.headers.Authorization,'Bearer '+env.FACEBOOK_PAGE_ACCESS_TOKEN);
+      lookups.push(url);
+      return Response.json({id:comment,message:'Проект',from:{id:'7654321',name:'Test client'}});
+    }
+    return mock.fetch(url,options);
+  }});
+  assert.equal((await h(req(event({message:undefined})))).status,200);
+  assert.equal(lookups.length,1);
+  assert.equal(mock.calls.at(-1).data.p_text,'Проект');
+  assert.deepEqual(decisions,[['facebook_catalog_comment','accepted']]);
+});
+
+test('a denied comment read cannot trigger a catalogue reply',async()=>{
+  const calls=[],decisions=[];
+  const h=createHandler(env,{now:()=>time,log:(...parts)=>decisions.push(parts),send:async (url,options)=>{
+    calls.push(options.method);
+    return Response.json({error:{code:200}},{status:403});
+  }});
+  assert.equal((await h(req(event({message:undefined})))).status,200);
+  assert.deepEqual(calls,['GET']);
+  assert.deepEqual(decisions,[['facebook_catalog_comment','lookup_denied',403,200]]);
+});
+
+test('transient comment lookup errors request retry before any catalogue is issued',async()=>{
+  const calls=[];
+  const h=createHandler(env,{now:()=>time,log:()=>{},send:async (url,options)=>{
+    calls.push(options.method);
+    return Response.json({error:{code:4}},{status:429});
+  }});
+  assert.equal((await h(req(event({message:undefined})))).status,503);
+  assert.deepEqual(calls,['GET']);
+});

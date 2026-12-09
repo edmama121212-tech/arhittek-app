@@ -90,10 +90,44 @@ export function createHandler(env,{send=fetch,now=()=>Date.now(),log=console.inf
           const commentId=String(v?.comment_id||'');
           const eventTime=Number(v.created_time||entry.time)*1000;
           let decision='accepted';
-          if(String(v.from?.id||'')===pageId)decision='page_author';
-          else if(!hasProjectKeyword(v.message))decision='keyword_missing';
+          let from=v.from;
+          let commentText=typeof v.message==='string'?v.message:'';
+          if(String(from?.id||'')===pageId)decision='page_author';
           else if(!v.post_id||!/^[0-9_]{1,100}$/.test(commentId))decision='missing_or_invalid_id';
           else if(!Number.isFinite(eventTime)||eventTime<now()-3*86400000||eventTime>now()+300000)decision='time_window';
+
+          // Read the exact signed comment if the feed notification omitted its text.
+          if(decision==='accepted'&&!commentText.trim()){
+            let lookup;
+            try{
+              lookup=await send('https://'+host+'/'+version+'/'+commentId+'?fields=id,message,from',{
+                method:'GET',redirect:'error',signal:AbortSignal.timeout(6000),
+                headers:{Authorization:'Bearer '+token}
+              });
+            }catch(_){
+              log('facebook_catalog_comment','lookup_retry');
+              return response('Comment lookup temporarily unavailable',503);
+            }
+            if(lookup.status===429||lookup.status>=500){
+              log('facebook_catalog_comment','lookup_retry');
+              return response('Comment lookup temporarily unavailable',503);
+            }
+            if(!lookup.ok){
+              const data=await lookup.json().catch(()=>null);
+              const code=Number(data?.error?.code);
+              log('facebook_catalog_comment','lookup_denied',lookup.status,Number.isInteger(code)?code:0);
+              continue;
+            }
+            const data=await lookup.json().catch(()=>null);
+            if(String(data?.id||'')!==commentId)decision='lookup_id_mismatch';
+            else{
+              commentText=typeof data.message==='string'?data.message:'';
+              if(String(data.from?.id||'')===pageId)decision='page_author';
+              else from=data.from||from;
+            }
+          }
+          if(decision==='accepted'&&!commentText.trim())decision='text_missing';
+          if(decision==='accepted'&&!hasProjectKeyword(commentText))decision='keyword_missing';
           // Record only the decision after signature verification.
           log('facebook_catalog_comment',decision);
           if(decision!=='accepted')continue;
@@ -103,7 +137,7 @@ export function createHandler(env,{send=fetch,now=()=>Date.now(),log=console.inf
           const finish=(state,message=null,error=null)=>
             rpc('finish_facebook_catalog_reply',{
               p_comment:commentId,p_lease:job.lease,p_state:state,p_message:message,p_error:error,
-              p_sender:String(v.from?.name||'').slice(0,100),p_text:String(v.message||'').slice(0,500)
+              p_sender:String(from?.name||'').slice(0,100),p_text:commentText.slice(0,500)
             });
           let link;try{link=await catalog(commentId);}
           catch(_){await finish('pending',null,'Catalog unavailable');return response('Catalog unavailable',503);}
@@ -126,8 +160,8 @@ export function createHandler(env,{send=fetch,now=()=>Date.now(),log=console.inf
           const data=await sent.json().catch(()=>null);
           if(sent.ok&&data?.message_id){
             const confirmed=await rpc('confirm_facebook_report_delivery',{
-              p_page:pageId,p_channel:'comment',p_event:commentId,p_sender:String(v.from?.name||'').slice(0,100),
-              p_text:String(v.message||'').slice(0,500),p_lease:job.lease,p_message:String(data.message_id),p_expires_at:link.expiresAt
+              p_page:pageId,p_channel:'comment',p_event:commentId,p_sender:String(from?.name||'').slice(0,100),
+              p_text:commentText.slice(0,500),p_lease:job.lease,p_message:String(data.message_id),p_expires_at:link.expiresAt
             });
             if(!confirmed)return response('Delivery reconciliation required',503);
             continue;
