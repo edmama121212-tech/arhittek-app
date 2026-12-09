@@ -182,6 +182,8 @@ const sheets = [
     '#financialJournalSheet', '#journalCancel'),
   { name: 'finance chat', open: sequence(nav('finance'), click('#financeChatBtn')),
     overlay: '#financeChatDialog', close: '#fc-close' },
+  { name: 'proposal project picker', open: sequence(nav('more'), click('#openKpBtn'), click('#kp-project-link')),
+    overlay: '#kp-project-dialog', close: '#kp-project-close' },
   { name: 'contract project picker', open: sequence(contractsView, click('#ct-project-picker')),
     overlay: '#ct-project-dialog', close: '#ct-project-close' },
   { name: 'catalog editor', open: sequence(nav('cards'), call('openCardEditor', null)),
@@ -221,6 +223,24 @@ async function checkSheet(page, width, entry, result) {
     }
     result.invoice = await surface.evaluate(element => ({ width: element.clientWidth, scrollWidth: element.scrollWidth,
       left: element.getBoundingClientRect().left, scrollLeft: element.scrollLeft }));
+  }
+  if (entry.name === 'proposal project picker') {
+    const search = overlay.locator('#kp-project-search');
+    const results = overlay.locator('[data-kp-project-id]');
+    await search.fill('озера учебный');
+    assert.equal(await results.count(), 1);
+    await assertFits(surface, width);
+    await results.click();
+    assert.match(await page.locator('#kp-project-link').textContent(), /Дом у озера/);
+    assert.equal(await page.evaluate(() => editingKpProjectId), 'home');
+    await page.locator('#kp-project-link').click();
+    assert.equal(await search.inputValue(), '');
+    assert.equal(await overlay.locator('[aria-current=true]').count(), 1);
+    await search.fill('нет совпадений');
+    assert.equal(await results.count(), 0);
+    await overlay.locator('#kp-project-unlink').click();
+    assert.equal(await page.evaluate(() => editingKpProjectId), null);
+    await page.locator('#kp-project-link').click();
   }
   if (entry.name === 'catalog viewer') {
     const frame = page.frameLocator('#cardViewerFrame');

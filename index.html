@@ -966,14 +966,36 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
     </div>
   <div class="view" id="view-kp">
 
-    <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">
-      <button class="icon-btn" id="kpBack" style="font-size:20px;">←</button>
-      <div style="font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:16px;">Коммерческое предложение</div>
-    </div>
+    <header class="kp-header">
+      <button type="button" class="icon-btn" id="kpBack" aria-label="Назад">←</button>
+      <h1>Коммерческое предложение</h1>
+    </header>
 
-    <div class="section-label"><span class="lbl-text">Сохранённые КП</span><span class="section-label-line"></span></div>
-    <div id="kpSavedList" class="card" style="margin-bottom:8px;"></div>
-    <button class="btn btn-secondary" id="kpNewBtn" style="margin-bottom:10px;">+ Новое КП</button>
+    <section class="card kp-history" aria-labelledby="kp-history-title">
+      <div class="kp-panel-heading">
+        <h2 id="kp-history-title">Сохранённые КП</h2>
+        <button type="button" class="btn btn-secondary" id="kpNewBtn">+ Новое КП</button>
+      </div>
+      <input type="search" class="kp-search" id="kp-saved-search" aria-label="Поиск сохранённых КП" placeholder="Клиент, объект или проект">
+      <div id="kpSavedList"></div>
+    </section>
+
+    <section class="card kp-link-card" aria-labelledby="kp-link-title">
+      <h2 id="kp-link-title">Привязка к проекту или объекту</h2>
+      <button type="button" id="kp-project-link" aria-haspopup="dialog">
+        <span>Выбрать карточку</span><span aria-hidden="true">›</span>
+      </button>
+      <div class="hint">Сохранённое КП появится в разделе «Документы» выбранной карточки.</div>
+    </section>
+    <dialog id="kp-project-dialog" aria-labelledby="kp-project-title">
+      <div class="kp-panel-heading">
+        <h2 id="kp-project-title">Выбрать карточку</h2>
+        <button type="button" class="icon-btn" id="kp-project-close" aria-label="Закрыть поиск проектов">×</button>
+      </div>
+      <input type="search" class="kp-search" id="kp-project-search" aria-label="Поиск по названию, номеру, клиенту или адресу" placeholder="Название, №, клиент или адрес" autocomplete="off">
+      <div id="kp-project-results"></div>
+      <button type="button" id="kp-project-unlink">Оставить без привязки</button>
+    </dialog>
 
     <div class="section-label"><span class="lbl-text">Клиент</span><span class="section-label-line"></span></div>
     <div class="card">
@@ -984,7 +1006,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       <div class="field-row">
         <div class="field">
           <label>Телефон</label>
-          <input type="text" id="kp-client-phone" placeholder="7 900 000-00-00">
+          <input type="tel" id="kp-client-phone" placeholder="7 900 000-00-00">
         </div>
         <div class="field">
           <label>Дата</label>
@@ -1070,7 +1092,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
 
     <button class="btn btn-primary" id="kpExportPdf">Скачать PDF</button>
     <button class="btn btn-secondary" id="kpExportXlsx">Скачать Excel</button>
-    <button class="btn btn-secondary" id="kpSaveBtn" style="margin-top:8px;">💾 Сохранить КП</button>
+    <button class="btn btn-secondary" id="kpSaveBtn" style="margin-top:8px;">Сохранить КП</button>
 
   </div>
 
@@ -11556,7 +11578,7 @@ async function saveKpForm(){
   }
   const data = getKpData();
   const payload = {
-    project_id: editingProjectId || editingKpProjectId || null,
+    project_id: editingKpProjectId || null,
     client_name: document.getElementById('kp-client-name').value.trim(),
     client_phone: document.getElementById('kp-client-phone').value.trim(),
     object: document.getElementById('kp-object').value.trim(),
@@ -11627,27 +11649,39 @@ function loadKpFormById(id){
   openKpView();
 }
 
+function kpSearchMatches(query, fields){
+  const normalize=value=>String(value??'').toLocaleLowerCase('ru').replaceAll('ё','е').replaceAll('№',' ');
+  const haystack=normalize(fields.join(' '));
+  return normalize(query).trim().split(/\s+/).every(term=>haystack.includes(term));
+}
 function renderKpSavedList(){
   const container = document.getElementById('kpSavedList');
-  if(!state.kpForms.length){
-    container.innerHTML = '<div class="empty-state">Сохранённых КП пока нет</div>';
+  const query = document.getElementById('kp-saved-search').value;
+  const rows = state.kpForms.map(kp=>({
+    kp, project: state.projects.find(p=>p.id===kp.project_id),
+  })).filter(({kp,project})=>kpSearchMatches(query,[kp.client_name,kp.object,project?.name,project?.client_name,project?.address]));
+  if(!rows.length){
+    container.innerHTML = `<div class="empty-state" role="status">${query.trim()?'КП не найдены':'Сохранённых КП пока нет'}</div>`;
     return;
   }
-  container.innerHTML = state.kpForms.map(kp=>{
-    const total = kpRowSummary(kp);
-    const proj = kp.project_id ? state.projects.find(p=>p.id===kp.project_id) : null;
+  container.innerHTML = rows.map(({kp,project})=>{
+    const details = [kp.object,project?.name].filter(Boolean).map(escapeHtml).join(' · ');
     return `<div class="list-item">
-      <div style="cursor:pointer; flex:1;" onclick="loadKpFormById('${kp.id}')">
-        <div class="li-name">${escapeHtml(kp.client_name || 'Без имени')}</div>
-        <div class="li-meta">${escapeHtml(kp.object||'')}${proj?' · '+escapeHtml(proj.name):''} · ${fmtDate(kp.kp_date)} · ${kpMoney(total)}</div>
-      </div>
-      <div class="li-actions">
-        <button class="icon-btn" title="Редактировать" onclick="loadKpFormById('${kp.id}')">✏️</button>
-        <button class="icon-btn danger" title="Удалить" onclick="deleteKpForm('${kp.id}')">🗑</button>
-      </div>
+      <button type="button" class="kp-saved-open" data-open-kp="${escapeHtml(kp.id)}">
+        <strong>${escapeHtml(kp.client_name || 'Без имени')}</strong>
+        <small>${details?details+' · ':''}${fmtDate(kp.kp_date)}</small>
+      </button>
+      <span class="kp-saved-price">${kpMoney(kpRowSummary(kp))}</span>
+      <button type="button" class="icon-btn kp-saved-delete" data-remove-kp="${escapeHtml(kp.id)}" aria-label="Удалить КП">×</button>
     </div>`;
   }).join('');
 }
+document.getElementById('kpSavedList').addEventListener('click',e=>{
+  const open=e.target.closest('[data-open-kp]');
+  const remove=e.target.closest('[data-remove-kp]');
+  if(open)loadKpFormById(open.dataset.openKp);
+  if(remove)deleteKpForm(remove.dataset.removeKp);
+});
 
 function openKpViewForProject(projectId){
   const p = state.projects.find(x=>x.id===projectId);

@@ -1,13 +1,35 @@
   <div class="view" id="view-kp">
 
-    <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">
-      <button class="icon-btn" id="kpBack" style="font-size:20px;">←</button>
-      <div style="font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:16px;">Коммерческое предложение</div>
-    </div>
+    <header class="kp-header">
+      <button type="button" class="icon-btn" id="kpBack" aria-label="Назад">←</button>
+      <h1>Коммерческое предложение</h1>
+    </header>
 
-    <div class="section-label"><span class="lbl-text">Сохранённые КП</span><span class="section-label-line"></span></div>
-    <div id="kpSavedList" class="card" style="margin-bottom:8px;"></div>
-    <button class="btn btn-secondary" id="kpNewBtn" style="margin-bottom:10px;">+ Новое КП</button>
+    <section class="card kp-history" aria-labelledby="kp-history-title">
+      <div class="kp-panel-heading">
+        <h2 id="kp-history-title">Сохранённые КП</h2>
+        <button type="button" class="btn btn-secondary" id="kpNewBtn">+ Новое КП</button>
+      </div>
+      <input type="search" class="kp-search" id="kp-saved-search" aria-label="Поиск сохранённых КП" placeholder="Клиент, объект или проект">
+      <div id="kpSavedList"></div>
+    </section>
+
+    <section class="card kp-link-card" aria-labelledby="kp-link-title">
+      <h2 id="kp-link-title">Привязка к проекту или объекту</h2>
+      <button type="button" id="kp-project-link" aria-haspopup="dialog">
+        <span>Выбрать карточку</span><span aria-hidden="true">›</span>
+      </button>
+      <div class="hint">Сохранённое КП появится в разделе «Документы» выбранной карточки.</div>
+    </section>
+    <dialog id="kp-project-dialog" aria-labelledby="kp-project-title">
+      <div class="kp-panel-heading">
+        <h2 id="kp-project-title">Выбрать карточку</h2>
+        <button type="button" class="icon-btn" id="kp-project-close" aria-label="Закрыть поиск проектов">×</button>
+      </div>
+      <input type="search" class="kp-search" id="kp-project-search" aria-label="Поиск по названию, номеру, клиенту или адресу" placeholder="Название, №, клиент или адрес" autocomplete="off">
+      <div id="kp-project-results"></div>
+      <button type="button" id="kp-project-unlink">Оставить без привязки</button>
+    </dialog>
 
     <div class="section-label"><span class="lbl-text">Клиент</span><span class="section-label-line"></span></div>
     <div class="card">
@@ -18,7 +40,7 @@
       <div class="field-row">
         <div class="field">
           <label>Телефон</label>
-          <input type="text" id="kp-client-phone" placeholder="7 900 000-00-00">
+          <input type="tel" id="kp-client-phone" placeholder="7 900 000-00-00">
         </div>
         <div class="field">
           <label>Дата</label>
@@ -104,7 +126,7 @@
 
     <button class="btn btn-primary" id="kpExportPdf">Скачать PDF</button>
     <button class="btn btn-secondary" id="kpExportXlsx">Скачать Excel</button>
-    <button class="btn btn-secondary" id="kpSaveBtn" style="margin-top:8px;">💾 Сохранить КП</button>
+    <button class="btn btn-secondary" id="kpSaveBtn" style="margin-top:8px;">Сохранить КП</button>
 
   </div>
 

@@ -694,7 +694,7 @@ async function saveKpForm(){
   }
   const data = getKpData();
   const payload = {
-    project_id: editingProjectId || editingKpProjectId || null,
+    project_id: editingKpProjectId || null,
     client_name: document.getElementById('kp-client-name').value.trim(),
     client_phone: document.getElementById('kp-client-phone').value.trim(),
     object: document.getElementById('kp-object').value.trim(),
@@ -765,27 +765,39 @@ function loadKpFormById(id){
   openKpView();
 }
 
+function kpSearchMatches(query, fields){
+  const normalize=value=>String(value??'').toLocaleLowerCase('ru').replaceAll('ё','е').replaceAll('№',' ');
+  const haystack=normalize(fields.join(' '));
+  return normalize(query).trim().split(/\s+/).every(term=>haystack.includes(term));
+}
 function renderKpSavedList(){
   const container = document.getElementById('kpSavedList');
-  if(!state.kpForms.length){
-    container.innerHTML = '<div class="empty-state">Сохранённых КП пока нет</div>';
+  const query = document.getElementById('kp-saved-search').value;
+  const rows = state.kpForms.map(kp=>({
+    kp, project: state.projects.find(p=>p.id===kp.project_id),
+  })).filter(({kp,project})=>kpSearchMatches(query,[kp.client_name,kp.object,project?.name,project?.client_name,project?.address]));
+  if(!rows.length){
+    container.innerHTML = `<div class="empty-state" role="status">${query.trim()?'КП не найдены':'Сохранённых КП пока нет'}</div>`;
     return;
   }
-  container.innerHTML = state.kpForms.map(kp=>{
-    const total = kpRowSummary(kp);
-    const proj = kp.project_id ? state.projects.find(p=>p.id===kp.project_id) : null;
+  container.innerHTML = rows.map(({kp,project})=>{
+    const details = [kp.object,project?.name].filter(Boolean).map(escapeHtml).join(' · ');
     return `<div class="list-item">
-      <div style="cursor:pointer; flex:1;" onclick="loadKpFormById('${kp.id}')">
-        <div class="li-name">${escapeHtml(kp.client_name || 'Без имени')}</div>
-        <div class="li-meta">${escapeHtml(kp.object||'')}${proj?' · '+escapeHtml(proj.name):''} · ${fmtDate(kp.kp_date)} · ${kpMoney(total)}</div>
-      </div>
-      <div class="li-actions">
-        <button class="icon-btn" title="Редактировать" onclick="loadKpFormById('${kp.id}')">✏️</button>
-        <button class="icon-btn danger" title="Удалить" onclick="deleteKpForm('${kp.id}')">🗑</button>
-      </div>
+      <button type="button" class="kp-saved-open" data-open-kp="${escapeHtml(kp.id)}">
+        <strong>${escapeHtml(kp.client_name || 'Без имени')}</strong>
+        <small>${details?details+' · ':''}${fmtDate(kp.kp_date)}</small>
+      </button>
+      <span class="kp-saved-price">${kpMoney(kpRowSummary(kp))}</span>
+      <button type="button" class="icon-btn kp-saved-delete" data-remove-kp="${escapeHtml(kp.id)}" aria-label="Удалить КП">×</button>
     </div>`;
   }).join('');
 }
+document.getElementById('kpSavedList').addEventListener('click',e=>{
+  const open=e.target.closest('[data-open-kp]');
+  const remove=e.target.closest('[data-remove-kp]');
+  if(open)loadKpFormById(open.dataset.openKp);
+  if(remove)deleteKpForm(remove.dataset.removeKp);
+});
 
 function openKpViewForProject(projectId){
   const p = state.projects.find(x=>x.id===projectId);
