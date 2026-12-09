@@ -148,6 +148,7 @@ function numToWordsRub(n){
 }
 
 function exportContractToPdf(){
+  if (!validateContractPricing()) return;
   const customer = contractCustomerSnapshot();
   const s = {...contractFormDetails(), ...customer};
   if (!validateContractExport(s)) return;

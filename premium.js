@@ -1690,6 +1690,7 @@ function wordContractHtml(s){
   </body></html>`;
 }
 function exportContractToWord(){
+  if(!validateContractPricing()) return;
   const s=contractSnapshotFromForm();
   if(!validateContractExport(s)) return;
   const blob=new Blob(['\ufeff',wordContractHtml(s)],{type:'application/msword;charset=utf-8'});

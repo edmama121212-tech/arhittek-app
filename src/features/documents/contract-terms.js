@@ -185,7 +185,6 @@ function syncContractTermsEditor() {
 }
 
 function validateContractExport(s) {
-  if (!validateContractPricing()) return false;
   if (!isConstructionContract(s)) return true;
   const c = state.companyInfo || {};
   let message = '';

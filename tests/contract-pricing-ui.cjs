@@ -65,7 +65,7 @@ const {chromium}=require('playwright');const root=path.resolve(__dirname,'..');
   assert.equal(await page.inputValue('#ct-price'),'87654');assert.equal(await page.inputValue('#ct-tariff'),'manual');assert.equal(await page.inputValue('#ct-area'),'');
   for(const width of [360,390,1440]){await page.setViewportSize({width,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);}
 
-  // Two clients keep separate terms, including after reload and both exports.
+  // Two clients keep separate terms after reopening and in both exports.
   await page.evaluate(()=>{
    state.companyInfo={full_name:'ООО «Тест ARHITTEK»',inn:'2014000000',legal_address:'г. Грозный, ул. Юридическая, 1',office_address:'г. Грозный, ул. Офисная, 2'};
   });
@@ -123,6 +123,15 @@ const {chromium}=require('playwright');const root=path.resolve(__dirname,'..');
   await page.waitForFunction(()=>!document.querySelector('#ct-save-history').disabled);
   assert.deepEqual((await drafts()).find(s=>s.number==='BUILD-A').terms,{});
   assert.equal((await drafts()).filter(s=>/^BUILD-[AB]$/.test(s.number)).length,2);
+  await page.evaluate(()=>{
+   const row=__db.audit_log.find(r=>r.changes?.snapshot?.new?.number==='BUILD-A');
+   row.created_at='2026-12-09T15:00:00Z';
+   row.changes.snapshot.new.terms={acceptance:'Условия сохранены на другом устройстве.'};
+  });
+  await page.fill('#ct-term-text','Локальная правка прежней версии.');
+  await page.click('#ct-save-history');
+  await page.waitForFunction(()=>!document.querySelector('#ct-save-history').disabled);
+  assert.equal((await drafts()).find(s=>s.number==='BUILD-A').terms.acceptance,'Условия сохранены на другом устройстве.');
   for(const [width,height] of [[320,740],[390,844],[430,932],[844,390],[1440,900]]){
    await page.setViewportSize({width,height});
    assert.ok(await page.locator('#ct-terms-editor').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
