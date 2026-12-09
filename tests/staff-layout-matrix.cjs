@@ -503,6 +503,17 @@ async function auditProfile(browser, engine, profile, report) {
         }
       });
     }
+    await run('contract terms editor', async () => {
+      await contractsView(page);
+      await click('#contract-type [data-value="st"]')(page);
+      await click('#ct-terms-editor summary')(page);
+      const editor=page.locator('#ct-terms-editor');
+      await editor.locator('textarea').focus();
+      await assertFits(editor,width);
+      page.once('dialog',dialog=>dialog.accept());
+      await click('#contractsBack')(page);
+      await page.locator('#view-more.active').waitFor();
+    });
     for (const tab of ['materials', 'works', 'add', 'photos', 'audit']) {
       await run(`object ${tab}`, async () => {
         await objectView(page);

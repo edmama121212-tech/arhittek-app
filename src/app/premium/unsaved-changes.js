@@ -15,7 +15,7 @@
     const el=overlayIds.map(id=>document.getElementById(id)).find(o=>o&&o.contains(e.target)&&visibleOverlay(o));
     if(el && !e.target.matches('button')) el.dataset.dirty='1';
     const view=e.target.closest?.('#view-kp,#view-contracts');
-    if(view && view.classList.contains('active') && !e.target.matches('button')) view.dataset.dirty='1';
+    if(view && view.classList.contains('active') && !e.target.matches('button,#ct-term-section')) view.dataset.dirty='1';
   }
   document.addEventListener('input',markDirtyFromEvent,true);
   document.addEventListener('change',markDirtyFromEvent,true);

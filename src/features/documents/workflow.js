@@ -3,6 +3,8 @@
 'use strict';
 const $=id=>document.getElementById(id);
 let editingContractId=null;
+let editingContractRevision=null;
+let contractSaveInProgress=false;
 let contractHistoryRows=[];
 let contractSearchQuery='';
 let documentReturnContext=null;
@@ -43,18 +45,9 @@ function escDoc(v){
 }
 function contractSnapshotFromForm(){
   return {
-    contract_type: typeof contractType!=='undefined' ? contractType : 'ar',
     project_id: $('ct-project')?.value || null,
+    ...contractFormDetails(),
     ...contractCustomerSnapshot(),
-    number: $('ct-number')?.value.trim() || '',
-    date: $('ct-date')?.value || financeToday(),
-    object: $('ct-object')?.value.trim() || '',
-    scope: $('ct-scope')?.value || '',
-    price: Number($('ct-price')?.value)||0,
-    pricing: contractPricingSnapshot(),
-    advance_pct: Number($('ct-advance-pct')?.value)||0,
-    start_date: $('ct-start')?.value || '',
-    end_date: $('ct-end')?.value || '',
   };
 }
 function contractLabel(type){
@@ -72,43 +65,49 @@ function applyContractSnapshot(s){
     'ct-project':s.project_id||'','ct-client-name':s.client_name||'','ct-passport':s.passport||'',
     'ct-birthdate':s.birthdate||'','ct-passport-issuer':s.passport_issuer||'','ct-passport-date':s.passport_date||'',
     'ct-address':s.address||'','ct-phone':s.phone||'','ct-number':s.number||'','ct-date':s.date||'',
-    'ct-object':s.object||'','ct-scope':s.scope||'','ct-price':s.price||'','ct-advance-pct':s.advance_pct??50,
+    'ct-object':s.object||'','ct-scope':s.scope||'','ct-price':s.price??'','ct-advance-pct':s.advance_pct??50,
     'ct-start':s.start_date||'','ct-end':s.end_date||''
   };
   Object.entries(map).forEach(([id,v])=>{const el=$(id); if(el) el.value=v;});
   applyContractPricing(s.pricing);
   applyContractCustomer(s);
+  applyContractTerms(s);
   syncContractProjectPicker();
 }
 function contractRowSnapshot(row){ return row?.changes?.snapshot?.new || row?.changes?.snapshot || null; }
 
-async function queryContractHistory(){
+async function queryContractHistory(strict=false){
   try{
     const {data,error}=await fetchAllRows(()=>sb.from('audit_log').select('*',{count:'exact'}).eq('entity_type','contract').order('created_at',{ascending:false}));
     if(error) throw error;
     contractHistoryRows=data||[];
   }catch(e){
+    if(strict) throw e;
     console.error('contract history load error',e);
     contractHistoryRows=[];
   }
   return contractHistoryRows;
 }
 function latestContractRowsForProject(projectId){
-  return latestUniqueContracts(contractHistoryRows.filter(r=>{
+  return latestUniqueContracts(contractHistoryRows).filter(r=>{
     const s=contractRowSnapshot(r);
     return s && s.project_id===projectId;
-  }));
+  });
 }
 function contractIdentity(s){
-  return [s?.project_id||'', String(s?.number||'').trim().toLowerCase(), String(s?.object||'').trim().toLowerCase()].join('|');
+  const number=String(s?.number||'').trim().toLowerCase();
+  return number ? JSON.stringify([s.project_id||'',number,String(s.object||'').trim().toLowerCase()]) : '';
 }
 function latestUniqueContracts(rows){
-  const seen=new Set(), out=[];
+  const seenContracts=new Set(), seenNumbers=new Set(), out=[];
   for(const r of rows){
-    const s=contractRowSnapshot(r)||{};
-    const key=contractIdentity(s) || r.entity_id;
-    if(seen.has(key)) continue;
-    seen.add(key); out.push(r);
+    const id=r.entity_id||r.id;
+    if(seenContracts.has(id)) continue;
+    seenContracts.add(id);
+    const identity=contractIdentity(contractRowSnapshot(r));
+    if(identity && seenNumbers.has(identity)) continue;
+    if(identity) seenNumbers.add(identity);
+    out.push(r);
   }
   return out;
 }
@@ -146,6 +145,7 @@ async function renderContractHistory(){
   }).join('');
 }
 async function loadContractVersion(rowId){
+  if(contractSaveInProgress) return;
   let row=contractHistoryRows.find(r=>String(r.id)===String(rowId));
   if(!row){
     const {data}=await sb.from('audit_log').select('*').eq('id',rowId).maybeSingle();
@@ -153,7 +153,10 @@ async function loadContractVersion(rowId){
   }
   const s=contractRowSnapshot(row); if(!s) return;
   editingContractId=row.entity_id;
+  editingContractRevision=row.created_at;
+  contractEditingSaved=true;
   applyContractSnapshot(s);
+  if(contractView) contractView.dataset.dirty='0';
   showToast('Договор открыт для редактирования');
   window.scrollTo({top:0,behavior:'smooth'});
 }
@@ -199,15 +202,15 @@ async function deleteSavedContract(rowId){
   }
 }
 async function saveContractVersion(){
-  if(!validateContractPricing()) return;
+  if(contractSaveInProgress || !canUseDocuments() || !validateContractPricing()) return;
   const s=contractSnapshotFromForm();
   if(!s.client_name && !s.object && !s.number){showToast('Заполните хотя бы заказчика, объект или номер договора');return;}
-  await queryContractHistory();
-
-  // Один номер/объект в одном проекте = один договор.
-  const same=contractHistoryRows.find(r=>contractIdentity(contractRowSnapshot(r)||{})===contractIdentity(s));
-  if(!editingContractId && same) editingContractId=same.entity_id;
   if(!editingContractId) editingContractId=(crypto?.randomUUID?.() || ('contract-'+Date.now()+'-'+Math.random().toString(16).slice(2)));
+  const contractId=editingContractId;
+  const revision=editingContractRevision;
+  const saveButton=$('ct-save-history');
+  contractSaveInProgress=true;
+  saveButton.disabled=true;
 
   const projectName=contractProjectName(s.project_id);
   const actor=(typeof session!=='undefined'&&session?.name)?session.name:'';
@@ -218,50 +221,65 @@ async function saveContractVersion(){
   if(actor) payloadChanges._actor=actor;
 
   try{
-    const currentRows=contractHistoryRows.filter(r=>r.entity_id===editingContractId);
-    if(currentRows.length){
-      const keep=currentRows[0];
-      const {error}=await sb.from('audit_log').update({
+    const rows=await queryContractHistory(true);
+    const identity=contractIdentity(s);
+    const existing=rows.find(r=>r.entity_id===contractId);
+    const changedIdentity=identity!==contractIdentity(contractRowSnapshot(existing));
+    if(identity && changedIdentity && rows.some(r=>r.entity_id!==contractId && contractIdentity(contractRowSnapshot(r))===identity)){
+      showToast('Договор с этим номером уже есть. Откройте его из списка или укажите другой номер.');
+      return;
+    }
+    if(revision && existing?.created_at!==revision){
+      showToast('Договор изменился. Откройте свежую версию из списка.');
+      await renderContractHistory();
+      return;
+    }
+    let updatedRevision=null;
+    if(existing){
+      updatedRevision=new Date().toISOString();
+      const {data,error}=await sb.from('audit_log').update({
         entity_name:`Договор № ${s.number||'без номера'}${projectName?' · '+projectName:''}`,
         action:'update',
         changes:payloadChanges,
-        created_at:new Date().toISOString()
-      }).eq('id',keep.id);
+        created_at:updatedRevision
+      }).eq('id',existing.id).eq('created_at',existing.created_at).select('created_at').maybeSingle();
       if(error) throw error;
-
-      // Старые версии этого же договора больше не нужны.
-      const extra=currentRows.slice(1).map(r=>r.id);
-      for(const id of extra){
-        const {error:delErr}=await sb.from('audit_log').delete().eq('id',id);
-        if(delErr) console.warn('contract duplicate cleanup',delErr);
+      if(!data){
+        showToast('Договор изменился. Откройте свежую версию из списка.');
+        await renderContractHistory();
+        return;
       }
+      updatedRevision=data.created_at;
     }else{
-      const {error}=await sb.from('audit_log').insert({
-        entity_type:'contract', entity_id:editingContractId,
+      const {data,error}=await sb.from('audit_log').insert({
+        entity_type:'contract', entity_id:contractId,
         entity_name:`Договор № ${s.number||'без номера'}${projectName?' · '+projectName:''}`,
         action:'create', changes:payloadChanges
-      });
+      }).select('created_at').maybeSingle();
       if(error) throw error;
+      updatedRevision=data?.created_at||null;
     }
 
-    // Также убираем старые дубли с тем же номером/объектом.
-    await queryContractHistory();
-    const duplicates=contractHistoryRows.filter(r=>r.entity_id!==editingContractId && contractIdentity(contractRowSnapshot(r)||{})===contractIdentity(s));
-    for(const r of duplicates){
-      const {error:delErr}=await sb.from('audit_log').delete().eq('id',r.id);
-      if(delErr) console.warn('contract identity duplicate cleanup',delErr);
-    }
-
-    await saveContractFields?.();
+    await saveContractFields(s).catch(e=>console.warn('contract project fields',e));
     showToast('Договор сохранён');
-    if(contractView) contractView.dataset.dirty='0';
+    if(editingContractId===contractId){
+      contractEditingSaved=true;
+      editingContractRevision=updatedRevision;
+      if(JSON.stringify(contractSnapshotFromForm())===JSON.stringify(s)) contractView.dataset.dirty='0';
+    }
     await renderContractHistory();
     if(s.project_id) await renderProjectContractList(s.project_id);
     if(typeof currentObjectId!=='undefined' && currentObjectId===s.project_id) await renderObjectDocuments(s.project_id);
   }catch(e){ console.error(e); showToast('Не удалось сохранить договор'); }
+  finally{
+    contractSaveInProgress=false;
+    saveButton.disabled=false;
+  }
 }
-function newContractDraft(){
+function newContractDraft(notify=true){
   editingContractId=null;
+  editingContractRevision=null;
+  contractEditingSaved=false;
   const keepProjectId=linkedDocumentProjectId||null;
   const ids=['ct-client-name','ct-passport','ct-birthdate','ct-passport-issuer','ct-passport-date','ct-address','ct-phone','ct-number','ct-object','ct-price','ct-start','ct-end'];
   ids.forEach(id=>{if($(id))$(id).value='';});
@@ -274,48 +292,38 @@ function newContractDraft(){
   contractType='ar';
   document.querySelectorAll('#contract-type .yn-btn').forEach(b=>b.classList.toggle('selected',b.dataset.value==='ar'));
   if(typeof fillContractDefaults==='function') fillContractDefaults();
+  resetContractTerms();
   if(keepProjectId && $('ct-project')){
     $('ct-project').value=keepProjectId;
     $('ct-project').dispatchEvent(new Event('change',{bubbles:true}));
   }
   if(contractView) contractView.dataset.dirty='0';
-  showToast('Новый договор');
+  if(notify) showToast('Новый договор');
 }
 
 function wordContractHtml(s){
   const c=(typeof state!=='undefined'&&state.companyInfo)||{};
-  const scope=String(s.scope||'').split(/\n+/).filter(Boolean).map(x=>`<li>${escDoc(x.replace(/^[-—]\s*/,''))}</li>`).join('');
-  const price=ctNumber(s.price)+' ₽';
-  const advance=ctRound((Number(s.price)||0)*(Number(s.advance_pct)||0)/100);
+  const construction=isConstructionContract(s);
+  const executor=construction?'Подрядчик':'Исполнитель';
+  const sections=contractSections(s);
   const dateFmt=v=>(typeof fmtDate==='function'?fmtDate(v):v)||'';
   return `<!doctype html><html><head><meta charset="utf-8"><title>Договор</title>
   <style>body{font-family:Arial,sans-serif;font-size:11pt;line-height:1.45;color:#111;margin:32px}h1{text-align:center;font-size:16pt}h2{font-size:12pt;margin-top:22px}table{width:100%;border-collapse:collapse;margin:10px 0}td{vertical-align:top;padding:5px;border:1px solid #bbb}.muted{color:#555}</style></head><body>
-  <h1>ДОГОВОР № ${escDoc(s.number||'____')}</h1>
-  <p style="text-align:center">${escDoc(contractLabel(s.contract_type))} · ${escDoc(dateFmt(s.date))}</p>
-  <p><b>Исполнитель:</b> ${escDoc(c.full_name||c.short_name||'ARHITTEK')}, в лице ${escDoc(c.director||'руководителя')}.</p>
+  <h1>${construction?'ДОГОВОР ПОДРЯДА':'ДОГОВОР'} № ${escDoc(s.number||'____')}</h1>
+  <p style="text-align:center">${escDoc(contractLabel(s.contract_type))}<br>${construction?'г. Грозный, ':''}${escDoc(dateFmt(s.date))}</p>
+  <p><b>${executor}:</b> ${escDoc(construction ? contractContractorIntro(s,c) : (c.full_name||c.short_name||'ARHITTEK')+', в лице '+(c.director||'руководителя'))}.</p>
   <p><b>Заказчик:</b> ${escDoc(contractCustomerIntro(s))}.</p>
-  <h2>1. Предмет договора</h2>
-  <p>Исполнитель обязуется выполнить работы по объекту: <b>${escDoc(s.object||'________________')}</b>, а Заказчик обязуется принять и оплатить результат работ.</p>
-  <ul>${scope||'<li>Состав работ определяется сторонами.</li>'}</ul>
-  <h2>2. Стоимость и порядок оплаты</h2>
-  ${contractPricingLines(s.pricing).map(line=>`<p>${escDoc(line)}</p>`).join('')}
-  <p>Стоимость работ: <b>${escDoc(price)}</b>. Аванс: <b>${escDoc(String(s.advance_pct||0))}% (${escDoc(ctNumber(advance)+' ₽')})</b>.</p>
-  <h2>3. Сроки</h2>
-  <p>Начало работ: ${escDoc(dateFmt(s.start_date)||'по согласованию')}. Завершение: ${escDoc(dateFmt(s.end_date)||'по согласованию')}.</p>
-  <h2>4. Права, обязанности и приёмка</h2>
-  <p>Исполнитель выполняет согласованный объём работ и передаёт результат Заказчику. Заказчик своевременно предоставляет исходные данные, согласовывает решения и производит оплату в согласованные сроки.</p>
-  <h2>5. Ответственность и изменения</h2>
-  <p>Изменения объёма, стоимости и сроков фиксируются сторонами дополнительно. Стороны несут ответственность в соответствии с условиями договора и применимым законодательством.</p>
-  <h2>6. Реквизиты и подписи</h2>
-  <table><tr><td><b>Исполнитель</b><br>${escDoc(c.full_name||c.short_name||'ARHITTEK')}<br>ИНН: ${escDoc(c.inn||'')}<br>ОГРН: ${escDoc(c.ogrn||'')}<br>${escDoc(c.legal_address||'')}<br>${escDoc(c.phone||'')}</td>
+  ${sections.map(({title,lines},i)=>`<h2>${i+1}. ${escDoc(title)}</h2>${lines.map(line=>`<p>${escDoc(typeof line==='string'?line:line.text)||'&nbsp;'}</p>`).join('')}`).join('')}
+  <h2>${sections.length+1}. Реквизиты и подписи</h2>
+  <table><tr><td><b>${executor}</b><br>${contractContractorLines(c,construction).map(escDoc).join('<br>')}</td>
   <td><b>Заказчик</b><br>${contractCustomerLines(s).map(escDoc).join('<br>')}</td></tr></table>
-  <p style="margin-top:40px">Исполнитель ____________________ &nbsp;&nbsp;&nbsp; Заказчик ____________________</p>
-  <p class="muted">Документ сформирован в ARHITTEK. Файл можно редактировать в Microsoft Word.</p>
+  <p style="margin-top:40px">${executor} ____________________ &nbsp;&nbsp;&nbsp; Заказчик ____________________</p>
   </body></html>`;
 }
 function exportContractToWord(){
   if(!validateContractPricing()) return;
   const s=contractSnapshotFromForm();
+  if(!validateContractExport(s)) return;
   const blob=new Blob(['\ufeff',wordContractHtml(s)],{type:'application/msword;charset=utf-8'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
   const safe=(s.number||'bez-nomera').replace(/[^a-zA-Zа-яА-Я0-9_-]/g,'_');
@@ -379,11 +387,7 @@ function openContractsForProject(projectId){
   linkedDocumentProjectId=projectId;
   if($('projectSheetOverlay')?.classList.contains('active') && typeof closeProjectSheet==='function') closeProjectSheet();
   openContractsView();
-  setTimeout(()=>{
-    const sel=$('ct-project'); if(sel){sel.value=projectId;sel.dispatchEvent(new Event('change',{bubbles:true}));}
-    editingContractId=null;
-    if(contractView) contractView.dataset.dirty='0';
-  },0);
+  newContractDraft(false);
 }
 function openContractHistoryFromAnywhere(rowId){
   const row=contractHistoryRows.find(r=>String(r.id)===String(rowId));
@@ -480,9 +484,13 @@ if(contractView){
     const del=e.target.closest('[data-delete-contract-row]');
     if(del){ e.stopPropagation(); deleteSavedContract(del.dataset.deleteContractRow); return; }
     const b=e.target.closest('[data-contract-history-id]');
-    if(b) loadContractVersion(b.dataset.contractHistoryId);
+    if(b && (contractView.dataset.dirty!=='1' || confirm('Открыть другой договор без сохранения текущих правок?'))) loadContractVersion(b.dataset.contractHistoryId);
   });
-  $('ct-new')?.addEventListener('click',newContractDraft);
+  $('ct-new')?.addEventListener('click',()=>{
+    if(contractSaveInProgress) return;
+    if(contractView.dataset.dirty==='1' && !confirm('Создать новый договор без сохранения текущих правок?')) return;
+    newContractDraft();
+  });
   $('ct-save-history')?.addEventListener('click',saveContractVersion);
   $('ct-export-word')?.addEventListener('click',exportContractToWord);
 }
@@ -564,7 +572,7 @@ if(typeof openContractsView==='function'){
   openContractsView=function(){
     const r=old.apply(this,arguments);
     editingContractId=null;
-    if(!linkedDocumentProjectId) newContractDraft();
+    if(!linkedDocumentProjectId) newContractDraft(false);
     renderContractHistory();
     if(contractView) contractView.dataset.dirty='0';
     return r;
@@ -617,7 +625,7 @@ if(typeof saveKpForm==='function'){
 
 // Existing addEventListener bindings in index.html keep the original function reference,
  // so refresh the enhanced UI explicitly after those legacy handlers run.
- $('openContractsBtn')?.addEventListener('click',()=>{documentReturnContext=null;linkedDocumentProjectId=null;setTimeout(()=>{newContractDraft();renderContractHistory();},0);});
+ $('openContractsBtn')?.addEventListener('click',()=>{documentReturnContext=null;linkedDocumentProjectId=null;setTimeout(()=>{newContractDraft(false);renderContractHistory();},0);});
  $('kpNewBtn')?.addEventListener('click',()=>setTimeout(()=>{const keep=linkedDocumentProjectId||null;if(keep)editingKpProjectId=keep;refreshKpProjectPicker();},0));
  $('openKpBtn')?.addEventListener('click',()=>{documentReturnContext=null;linkedDocumentProjectId=null;setTimeout(()=>{resetKpForm();refreshKpProjectPicker();},0);});
 

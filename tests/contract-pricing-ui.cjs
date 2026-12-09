@@ -64,7 +64,80 @@ const {chromium}=require('playwright');const root=path.resolve(__dirname,'..');
   await page.locator('[data-contract-history-id]').first().click();
   assert.equal(await page.inputValue('#ct-price'),'87654');assert.equal(await page.inputValue('#ct-tariff'),'manual');assert.equal(await page.inputValue('#ct-area'),'');
   for(const width of [360,390,1440]){await page.setViewportSize({width,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);}
+
+  // Two clients keep separate terms after reopening and in both exports.
+  await page.evaluate(()=>{
+   state.companyInfo={full_name:'ООО «Тест ARHITTEK»',inn:'2014000000',legal_address:'г. Грозный, ул. Юридическая, 1',office_address:'г. Грозный, ул. Офисная, 2'};
+  });
+  await page.click('#ct-new');
+  await page.click('#contract-type [data-value="st"]');
+  await page.fill('#ct-number','BUILD-A');
+  await page.fill('#ct-client-name','Тестовый заказчик А');
+  await page.fill('#ct-object','Ремонт тестовой квартиры');
+  await page.fill('#ct-price','125000');
+  await page.fill('#ct-advance-pct','0');
+  await page.fill('#ct-start','2026-12-10');
+  await page.fill('#ct-end','2027-01-20');
+  await page.click('#ct-terms-editor summary');
+  await page.selectOption('#ct-term-section','payment');
+  assert.match(await page.inputValue('#ct-term-text'),/Оплата производится без аванса/);
+  assert.match(await page.inputValue('#ct-term-text'),/учитываются отдельно/);
+  await page.selectOption('#ct-term-section','acceptance');
+  const custom='5.1. Приёмка в субботу. Проверка <отделки> по акту.';
+  await page.fill('#ct-term-text',custom);
+  await page.click('#ct-save-history');
+  await page.waitForFunction(()=>!document.querySelector('#ct-save-history').disabled && document.querySelector('#ct-history-list').textContent.includes('BUILD-A'));
+  const drafts=()=>page.evaluate(()=>__db.audit_log.filter(row=>row.entity_type==='contract').map(row=>row.changes.snapshot.new));
+  assert.equal((await drafts()).find(s=>s.number==='BUILD-A').terms.acceptance,custom);
+  assert.equal((await drafts()).find(s=>s.number==='BUILD-A').advance_pct,0);
+
+  await page.click('#ct-new');
+  await page.click('#contract-type [data-value="st"]');
+  await page.fill('#ct-number','BUILD-B');
+  await page.fill('#ct-client-name','Тестовый заказчик Б');
+  await page.fill('#ct-object','Ремонт тестовой квартиры');
+  await page.click('#ct-terms-editor summary');
+  await page.selectOption('#ct-term-section','acceptance');
+  assert.doesNotMatch(await page.inputValue('#ct-term-text'),/Приёмка в субботу/);
+  await page.click('#ct-save-history');
+  await page.waitForFunction(()=>!document.querySelector('#ct-save-history').disabled && document.querySelector('#ct-history-list').textContent.includes('BUILD-B'));
+
+  async function openSaved(number) {
+   await page.locator('#ct-history-list [data-contract-history-id]').filter({hasText:number}).click();
+   await page.click('#ct-terms-editor summary');
+   await page.selectOption('#ct-term-section','acceptance');
+  }
+  await openSaved('BUILD-A');
+  assert.equal(await page.inputValue('#ct-term-text'),custom);
+  await page.evaluate(()=>{__pdfText=[];exportContractToPdf();exportContractToWord();});
+  const constructionExport=await page.evaluate(async()=>({pdf:__pdfText.join('\n'),word:await __contractBlob.text()}));
+  assert.match(constructionExport.pdf,/Приёмка в субботу.*<отделки>/);
+  assert.match(constructionExport.word,/Приёмка в субботу.*&lt;отделки&gt;/);
+  for(const output of Object.values(constructionExport)){
+   assert.match(output,/Юридическая, 1/);
+   assert.doesNotMatch(output,/Офисная, 2/);
+  }
+  await page.click('#ct-term-reset');
+  assert.match(await page.inputValue('#ct-term-text'),/мотивированные замечания/);
+  await page.click('#ct-save-history');
+  await page.waitForFunction(()=>!document.querySelector('#ct-save-history').disabled);
+  assert.deepEqual((await drafts()).find(s=>s.number==='BUILD-A').terms,{});
+  assert.equal((await drafts()).filter(s=>/^BUILD-[AB]$/.test(s.number)).length,2);
+  await page.evaluate(()=>{
+   const row=__db.audit_log.find(r=>r.changes?.snapshot?.new?.number==='BUILD-A');
+   row.created_at='2026-12-09T15:00:00Z';
+   row.changes.snapshot.new.terms={acceptance:'Условия сохранены на другом устройстве.'};
+  });
+  await page.fill('#ct-term-text','Локальная правка прежней версии.');
+  await page.click('#ct-save-history');
+  await page.waitForFunction(()=>!document.querySelector('#ct-save-history').disabled);
+  assert.equal((await drafts()).find(s=>s.number==='BUILD-A').terms.acceptance,'Условия сохранены на другом устройстве.');
+  for(const [width,height] of [[320,740],[390,844],[430,932],[844,390],[1440,900]]){
+   await page.setViewportSize({width,height});
+   assert.ok(await page.locator('#ct-terms-editor').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+   assert.ok(await page.locator('#ct-term-text').isVisible());
+  }
   assert.deepEqual(errors,[]);
-  console.log('Contract mobile pricing, save/reopen, frozen catalogue, PDF/Word, decimals, invalid discounts and legacy documents passed');
+  console.log('Contract pricing, legacy documents, isolated construction clauses, both exports and responsive editor passed');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
