@@ -2,6 +2,7 @@
 // Independent from Instagram; no account transfer, cross-posting, or ownership changes.
 import {hasProjectKeyword} from './keywords.mjs';
 import {catalogReplyText, handleMessengerEntry} from './messenger.mjs';
+import {handleInstagramFollowup, instagramButton} from './followup.mjs';
 const response=(text,status=200)=>new Response(text,{status,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
 async function validSignature(secret,bytes,signature){
   if(!secret||!/^sha256=[a-f0-9]{64}$/i.test(signature||''))return false;
@@ -62,6 +63,9 @@ export function createHandler(env,{send=fetch,now=()=>Date.now()}={}){
     if(!appSecret||!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY
       ||!token||!/^[0-9]{1,50}$/.test(pageId)||!/^v\d+\.\d+$/.test(version))
       return response('Facebook is not connected',503);
+    if(url.pathname.endsWith('/instagram-followup')){
+      return handleInstagramFollowup(req,{pageId,token,version,send,rpc,now,response});
+    }
     if(Number(req.headers.get('content-length')||0)>262144)return response('Payload too large',413);
     const raw=await req.arrayBuffer();if(raw.byteLength>262144)return response('Payload too large',413);
     if(!await validSignature(appSecret,raw,req.headers.get('x-hub-signature-256')))
@@ -105,8 +109,8 @@ export function createHandler(env,{send=fetch,now=()=>Date.now()}={}){
               body:JSON.stringify({
                 recipient:{comment_id:commentId},
                 message:{attachment:{type:'template',payload:{
-                  template_type:'button',text:catalogReplyText,
-                  buttons:[{type:'web_url',title:'Открыть каталог',url:link.url}]
+                  template_type:'button',text:catalogReplyText + '\n\nБольше проектов — в нашем Instagram. Чтобы получить напоминание завтра, ответьте «Ещё проекты».',
+                  buttons:[{type:'web_url',title:'Открыть каталог',url:link.url},instagramButton]
                 }}}
               })
             });

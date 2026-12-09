@@ -59,7 +59,7 @@ test('never processes payload without page token or HMAC',async()=>{
   const h=createHandler(env);
   assert.equal((await h(req(event(),false))).status,401);
 });
-test('one approved comment issues a 48h link and single Messenger button',async()=>{
+test('one approved comment issues a 48h link and separate Instagram button',async()=>{
   const mock=service();const handle=createHandler(env,{send:mock.fetch,now:()=>time});
   const r=await handle(req());assert.equal(r.status,200);
   assert.deepEqual(mock.calls.map(x=>x.name.split('/').at(-1)),[
@@ -73,7 +73,10 @@ test('one approved comment issues a 48h link and single Messenger button',async(
   assert.doesNotMatch(sent.message.attachment.payload.text,/48|часов/iu);
   assert.equal(sent.message.attachment.payload.text.includes('\n'),true);
   assert.equal(sent.message.attachment.payload.text.includes('\\n'),false);
+  assert.match(sent.message.attachment.payload.text,/ответьте «Ещё проекты»/u);
   const button=sent.message.attachment.payload.buttons[0];
+  const profile=sent.message.attachment.payload.buttons[1];
+  assert.deepEqual(profile,{type:'web_url',title:'Открыть Instagram',url:'https://www.instagram.com/arhittek.plans/'});
   assert.equal(button.title,'Открыть каталог');
   assert.equal(new URL(button.url).searchParams.get('t'),link.token);
   assert.equal(new URL(button.url).searchParams.get('utm_source'),'facebook');

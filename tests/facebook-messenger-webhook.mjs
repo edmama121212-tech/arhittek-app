@@ -36,17 +36,18 @@ function mock({claim={claimed:true,lease:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa'}
     calls.push({u,data});
     if(u.endsWith('/rpc/claim_facebook_message_catalog_reply'))return Response.json(claim);
     if(u.endsWith('/rpc/finish_facebook_message_catalog_reply'))return Response.json(true);
-    if(u.endsWith('/rpc/confirm_facebook_report_delivery'))return Response.json(true);
+    if(u.endsWith('/rpc/confirm_facebook_messenger_catalog_delivery'))return Response.json(true);
+    if(u.endsWith('/rpc/cancel_facebook_instagram_followups'))return Response.json(true);
     if(u.endsWith('/rest/v1/share_links'))return new Response(null,{status:201});
     if(u.endsWith('/messages'))return Response.json(payload,{status});
     throw new Error('Unexpected request '+u);
   }};
 }
-test('incoming Messenger message sends a button and 48 hour catalog, confirms message id',async()=>{
+test('Messenger sends catalogue and Instagram buttons and confirms a 48-hour link',async()=>{
   const m=mock();const r=await createHandler(env,{send:m.fetch,now:()=>time})(req());
   assert.equal(r.status,200);
   assert.deepEqual(m.calls.map(c=>c.u.split('/').at(-1)),[
-    'claim_facebook_message_catalog_reply','share_links','messages','confirm_facebook_report_delivery'
+    'claim_facebook_message_catalog_reply','share_links','messages','confirm_facebook_messenger_catalog_delivery'
   ]);
   const link=m.calls[1].data;
   assert.equal(Date.parse(link.expires_at)-Date.parse(link.created_at),48*3600000);
@@ -57,16 +58,18 @@ test('incoming Messenger message sends a button and 48 hour catalog, confirms me
   assert.match(msg.message.attachment.payload.text,/WhatsApp/);
   assert.doesNotMatch(msg.message.attachment.payload.text,/48|часов/iu);
   const button=msg.message.attachment.payload.buttons[0];
+  const profile=msg.message.attachment.payload.buttons[1];
+  assert.deepEqual(profile,{type:'web_url',title:'Открыть Instagram',url:'https://www.instagram.com/arhittek.plans/'});
   assert.equal(button.title,'Открыть каталог');
   const url=new URL(button.url);
   assert.equal(url.searchParams.get('utm_source'),'facebook');
   assert.equal(url.searchParams.get('utm_medium'),'message');
   assert.equal(url.searchParams.get('t'),link.token);
-  assert.equal(m.calls[3].data.p_channel,'messenger');
+  assert.equal(m.calls[3].data.p_inbound_at,new Date(time).toISOString());
   assert.equal(m.calls[3].data.p_expires_at,link.expires_at);
   assert.equal(m.calls[3].data.p_message,'m_sent');
 });
-test('already sent recipient does not receive another catalog',async()=>{
+test('duplicate event does not send the catalogue twice',async()=>{
   const m=mock({claim:{claimed:false,state:'sent'}});
   const r=await createHandler(env,{send:m.fetch,now:()=>time})(req());
   assert.equal(r.status,200);
@@ -97,4 +100,11 @@ test('no page token means fail closed',async()=>{
   const m=mock();
   const r=await createHandler({...env,FACEBOOK_PAGE_ACCESS_TOKEN:''},{send:m.fetch,now:()=>time})(req());
   assert.equal(r.status,503);assert.equal(m.calls.length,0);
+});
+
+test('stop request cancels pending invitations without sending another message', async () => {
+  const m = mock();
+  const r = await createHandler(env, {send:m.fetch,now:()=>time})(req(event({message:{mid:'stop',text:'Стоп!'}})));
+  assert.equal(r.status, 200);
+  assert.deepEqual(m.calls.map(c=>c.u.split('/').at(-1)), ['cancel_facebook_instagram_followups']);
 });

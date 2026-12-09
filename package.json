@@ -19,7 +19,7 @@
     "test:family-tree": "node tests/family-tree-access.cjs",
     "test:instagram": "node --test tests/instagram-webhook.mjs tests/instagram-live-smoke.mjs tests/instagram-recipient-export.mjs && node tests/instagram-recipient-sheets.cjs",
     "check:instagram:live": "node scripts/instagram-live-smoke.mjs",
-    "test:facebook": "node --test tests/facebook-catalog-webhook.mjs"
+    "test:facebook": "node --test tests/facebook-catalog-webhook.mjs tests/facebook-messenger-webhook.mjs tests/facebook-instagram-followup.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.10",

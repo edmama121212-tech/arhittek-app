@@ -72,6 +72,10 @@ async function run() {
       await page.goto('https://catalog.test/catalog.html?t=' + token);
       const box = page.locator('.price-block');
       await box.locator('.catalog-price-option--individual .catalog-price-value').waitFor();
+      const instagram = page.getByRole('link',{name:'Больше проектов в Instagram'});
+      assert.equal(await instagram.isVisible(),true);
+      assert.equal(await instagram.getAttribute('href'),'https://www.instagram.com/arhittek.plans/');
+      assert.match(await instagram.getAttribute('rel'),/noreferrer/);
       const generalContact = await page.locator('#catalogContact').getAttribute('href');
       assert.match(new URL(generalContact).searchParams.get('text'), /Каталог из Facebook\./);
       const whatsapp = new URL(await box.getByRole('link', {name:'WhatsApp',exact:true}).getAttribute('href'));
@@ -122,6 +126,7 @@ async function run() {
       await db.exec("update share_links set expires_at=now() where id='link'");
       await page.evaluate(() => refreshCatalogPrices());
       assert.equal(await page.locator('.card').count(), 0);
+      assert.equal(await instagram.isVisible(),false);
       assert.deepEqual(errors, []);
       await db.exec("update kp_catalog set rate=450, deleted_at=null; update share_links set expires_at=null where id='link'");
       await context.close();

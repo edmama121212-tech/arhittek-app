@@ -25,6 +25,9 @@
   .cat-logo span{color:#3D8FE0;}
   .cat-sub{font-size:10px;color:rgba(255,255,255,.35);letter-spacing:.1em;text-transform:uppercase;}
 
+  .catalog-instagram{padding:10px 16px;text-align:center;background:#e8f3fc;}
+  .catalog-instagram a{display:inline-flex;align-items:center;min-height:44px;color:#245795;font-size:13px;font-weight:650;text-underline-offset:3px;}
+
   /* FILTERS */
   .cat-filters{
     padding:14px 16px 10px;
@@ -132,6 +135,10 @@
   </div>
 </div>
 
+<div class="catalog-instagram" id="catalogInstagram" hidden>
+  <a href="https://www.instagram.com/arhittek.plans/" target="_blank" rel="noopener noreferrer">Больше проектов в Instagram</a>
+</div>
+
 <div class="cat-filters" id="catFilters" hidden>
   <button type="button" class="filter-chip active" aria-pressed="true" onclick="setFilter('all',this)">Все</button>
   <button type="button" class="filter-chip" aria-pressed="false" onclick="setFilter('1',this)">1-этажные</button>
@@ -217,6 +224,7 @@ async function init(){
           window.clearInterval(priceRefreshTimer);
           allCards = [];
           linkMeta = null;
+          updateCatalogContacts();
           document.getElementById('catFilters').hidden = true;
           feed.innerHTML = '<div class="state-msg"><div class="big">⏰</div>Срок действия ссылки истёк.<br>Обратитесь к менеджеру ARHITTEK за новой ссылкой.</div>';
         }, remaining);
@@ -235,6 +243,7 @@ async function refreshCatalogPrices(){
     if(error || !linkMeta) return;
     if(!data || !data.link){
       linkMeta = null;
+      updateCatalogContacts();
       allCards = [];
       window.clearInterval(priceRefreshTimer);
       document.getElementById('catFilters').hidden = true;
@@ -450,6 +459,8 @@ function updateCatalogContacts(){
   const phone = document.getElementById('catalogCall');
   if(whatsapp) whatsapp.href=contactUrl();
   if(phone) phone.href='tel:+'+catalogDisplay.catalogPhone;
+  const instagram=document.getElementById('catalogInstagram');
+  if(instagram) instagram.hidden=linkMeta?.source!=='facebook';
 }
 document.addEventListener('DOMContentLoaded',updateCatalogContacts);
 
