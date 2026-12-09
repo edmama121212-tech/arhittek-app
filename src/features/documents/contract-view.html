@@ -145,20 +145,38 @@
         </div>
         <div class="field">
           <label>Аванс, %</label>
-          <input type="number" id="ct-advance-pct" value="50">
+          <input type="number" id="ct-advance-pct" min="0" max="100" step="0.01" value="50">
         </div>
       </div>
       <div class="field-row">
         <div class="field">
-          <label>Начало работ (до)</label>
+          <label for="ct-start">Начало работ</label>
           <input type="date" id="ct-start">
         </div>
         <div class="field">
-          <label>Завершение работ (до)</label>
+          <label for="ct-end">Окончание работ</label>
           <input type="date" id="ct-end">
         </div>
       </div>
+      <div class="field" id="ct-contractor-authority-row" hidden>
+        <label for="ct-contractor-authority">Основание полномочий представителя подрядчика</label>
+        <input type="text" id="ct-contractor-authority" placeholder="Например, устав или доверенность № … от …">
+      </div>
     </div>
+
+    <details class="card" id="ct-terms-editor" style="margin-bottom:12px">
+      <summary style="cursor:pointer;font-weight:600">Редактировать текст договора</summary>
+      <div class="field" style="margin-top:12px">
+        <label for="ct-term-section">Раздел договора</label>
+        <select id="ct-term-section"></select>
+      </div>
+      <div class="field">
+        <label for="ct-term-text">Текст раздела</label>
+        <textarea id="ct-term-text" rows="10" aria-describedby="ct-term-hint" style="width:100%;min-height:180px"></textarea>
+        <div class="hint" id="ct-term-hint">Правки сохраняются в этом договоре и попадают в PDF и Word. Если вы вручную изменили раздел, суммы и даты в его тексте тоже меняются вручную.</div>
+      </div>
+      <button type="button" class="btn btn-secondary" id="ct-term-reset">Восстановить текст раздела из шаблона</button>
+    </details>
 
     <button class="btn btn-primary" id="ct-export-pdf">Скачать договор в PDF</button>
 

@@ -72,6 +72,7 @@
       "src/features/history/trash.js",
       "src/features/export/spreadsheet.js",
       "src/features/brief/answers.js",
+      "src/features/documents/contract-terms.js",
       "src/features/documents/contracts.js",
       "src/features/documents/company-and-proposals.js",
       "src/app/events.js",

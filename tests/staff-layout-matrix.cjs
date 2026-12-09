@@ -155,6 +155,7 @@ const routes = [
   ['company', sequence(nav('more'), click('#openCompanyBtn'))],
   ['timesheet', sequence(nav('more'), click('#openTimesheetBtn'))],
   ['contracts', contractsView],
+  ['contract terms editor', sequence(contractsView, click('#contract-type [data-value="st"]'), click('#ct-terms-editor summary'))],
 ];
 
 function sheet(name, open, overlay, close = '.sheet-close') {
