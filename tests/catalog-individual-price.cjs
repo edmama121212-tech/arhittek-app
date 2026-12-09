@@ -56,7 +56,7 @@ async function run() {
         const url = new URL(route.request().url());
         if (url.hostname === 'cdn.jsdelivr.net') {
           return route.fulfill({contentType:'text/javascript', body: `window.supabase={createClient:()=>({
-            rpc:async(name, args)=>({data:await fetch('/fixture', {method:'POST', body:JSON.stringify(args)}).then(r=>r.json())}),
+            rpc:async(name, args)=>({data:name === 'get_catalog_display_preferences' ? {} : await fetch('/fixture', {method:'POST', body:JSON.stringify(args)}).then(r=>r.json())}),
             from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:null,error:null})})})})
           })}`});
         }
@@ -71,7 +71,7 @@ async function run() {
       });
       await page.goto('https://catalog.test/catalog.html?t=' + token);
       const box = page.locator('.price-block');
-      await box.locator('s').waitFor();
+      await box.locator('.catalog-price-option--individual .catalog-price-value').waitFor();
       const generalContact = await page.locator('#catalogContact').getAttribute('href');
       assert.match(new URL(generalContact).searchParams.get('text'), /Каталог из Facebook\./);
       const whatsapp = new URL(await box.getByRole('link', {name:'WhatsApp',exact:true}).getAttribute('href'));
@@ -80,45 +80,45 @@ async function run() {
       assert.match(whatsapp.searchParams.get('text'), /Каталог из Facebook\./);
       assert.equal(await box.getByRole('link', {name:'Позвонить',exact:true}).getAttribute('href'), 'tel:+79226593872');
       const money = async element => (await element.textContent()).replace(/\s/g, '');
-      assert.equal(await money(box.locator('.price')), '34000₽');
-      assert.equal(await money(box.locator('s')), '217000₽');
+      assert.equal(await money(box.locator('.catalog-price-value').first()), '33776₽');
+      assert.equal(await money(box.locator('.catalog-price-option--individual .catalog-price-value')), '217129,5₽');
       assert.equal(await page.locator('.stat-area').textContent(), '482,51');
       const layout = await box.evaluate(el => {
-        const comparison = el.querySelector('s');
-        const ready = el.querySelector('.price');
+        const comparison = el.querySelector('.catalog-price-option--individual .catalog-price-value');
+        const ready = el.querySelector('.catalog-price-value');
         const price = ready.getBoundingClientRect();
         const quote = comparison.getBoundingClientRect();
         const buttons = el.querySelector('.btn-row').getBoundingClientRect();
         const readyStyle = getComputedStyle(ready);
         const quoteStyle = getComputedStyle(comparison);
         return {
-          sideBySide: quote.left >= price.right && quote.top <= price.top,
+          sideBySide: quote.left >= price.right && quote.top < price.bottom && price.top < quote.bottom,
           aboveButtons: quote.bottom <= buttons.top,
           withinViewport: quote.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth,
-          largerComparison: parseFloat(quoteStyle.fontSize) > parseFloat(readyStyle.fontSize),
-          comparisonDecoration: quoteStyle.textDecorationLine,
+          largerReadyPrice: parseFloat(readyStyle.fontSize) > parseFloat(quoteStyle.fontSize),
+          comparisonStroke: getComputedStyle(comparison, '::after').clipPath.startsWith('polygon('),
           colors: [readyStyle.color, quoteStyle.color],
         };
       });
       assert.deepEqual(layout, {
-        sideBySide: true, aboveButtons: true, withinViewport: true, largerComparison: true,
-        comparisonDecoration: 'line-through', colors: ['rgb(23, 114, 69)', 'rgb(180, 35, 46)'],
+        sideBySide: true, aboveButtons: true, withinViewport: true, largerReadyPrice: true,
+        comparisonStroke: true, colors: ['rgb(34, 86, 163)', 'rgb(82, 97, 116)'],
       });
       // The real lightweight API path reads the same tariff even after it is renamed.
       await db.exec("update kp_catalog set rate=500, name='Текущая ставка'");
       await page.evaluate(() => refreshCatalogPrices());
-      assert.equal(await money(box.locator('s')), '241000₽');
+      assert.equal(await money(box.locator('.catalog-price-option--individual .catalog-price-value')), '241255₽');
       await db.exec("update project_cards set total_area='100,25' where id='a'");
       await page.evaluate(() => refreshCatalogPrices());
-      assert.equal(await money(box.locator('s')), '50000₽');
+      assert.equal(await money(box.locator('.catalog-price-option--individual .catalog-price-value')), '50125₽');
       assert.equal(await page.locator('.stat-area').textContent(), '100,25');
-      assert.equal(await money(box.locator('.price')), '34000₽');
+      assert.equal(await money(box.locator('.catalog-price-value').first()), '33776₽');
       await db.exec("update project_cards set total_area=null where id='a'");
       await page.evaluate(() => refreshCatalogPrices());
-      assert.equal(await box.locator('s').count(), 0);
+      assert.equal(await box.locator('.catalog-price-option--individual .catalog-price-value').count(), 0);
       await db.exec("update project_cards set total_area='482,51' where id='a'; update kp_catalog set deleted_at=now()");
       await page.evaluate(() => refreshCatalogPrices());
-      assert.equal(await box.locator('s').count(), 0);
+      assert.equal(await box.locator('.catalog-price-option--individual .catalog-price-value').count(), 0);
       await db.exec("update share_links set expires_at=now() where id='link'");
       await page.evaluate(() => refreshCatalogPrices());
       assert.equal(await page.locator('.card').count(), 0);
