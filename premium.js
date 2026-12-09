@@ -1767,11 +1767,24 @@ function openContractHistoryFromAnywhere(rowId){
   setTimeout(()=>loadContractVersion(rowId),0);
 }
 
-function refreshKpProjectSelect(){
-  const sel=$('kp-project-link'); if(!sel) return;
-  const current=(typeof editingKpProjectId!=='undefined'&&editingKpProjectId)||'';
-  sel.innerHTML='<option value="">— без привязки —</option>'+((state?.projects||[]).filter(p=>!p.deleted_at).map(p=>`<option value="${escDoc(p.id)}">${escDoc(p.name)}</option>`).join(''));
-  sel.value=current||'';
+function refreshKpProjectPicker(){
+  const project=(state.projects||[]).find(p=>p.id===editingKpProjectId && !p.deleted_at);
+  const label=project?.name|| (editingKpProjectId?'Карточка недоступна':'Выбрать карточку');
+  $('kp-project-link').firstElementChild.textContent=label;
+}
+function renderKpProjectResults(){
+  const list=$('kp-project-results');
+  const query=$('kp-project-search').value;
+  const projects=(state.projects||[]).filter(p=>!p.deleted_at &&
+    kpSearchMatches(query,[p.name,p.client_name,p.address,projectNumberPrefix(p)]));
+  list.innerHTML=projects.length?projects.map(p=>{
+    const details=[p.client_name,p.address].filter(Boolean).join(' · ');
+    return `<button type="button" data-kp-project-id="${escDoc(p.id)}"${p.id===editingKpProjectId?' aria-current="true"':''}>
+      <strong>${escDoc(p.name||'Карточка без названия')}</strong>
+      ${details?`<small>${escDoc(details)}</small>`:''}
+    </button>`;
+  }).join(''):'<p class="hint" role="status">Карточки не найдены</p>';
+  list.scrollTop=0;
 }
 async function attachKpToCurrentProject(){
   const select=$('pf-kp-attach-select'); if(!select||!editingProjectId||!select.value) return;
@@ -1864,31 +1877,39 @@ if(kpList && !$('pf-contract-list')){
   btn.addEventListener('click',()=>{if(editingProjectId)openContractsForProject(editingProjectId);});
 }
 
-// Inject project linkage into KP editor.
-const kpNew=$('kpNewBtn');
-if(kpNew && !$('kp-saved-search')){
-  const kpSaved=$('kpSavedList');
-  if(kpSaved){
-    const kpSearch=document.createElement('div');
-    kpSearch.className='search-box';
-    kpSearch.innerHTML='<input type="text" id="kp-saved-search" placeholder="Поиск КП по клиенту, объекту или проекту"><button class="search-clear" id="kp-saved-searchClear" type="button">✕</button>';
-    kpSaved.before(kpSearch);
-    const applyKpSearch=()=>{
-      const q=($('kp-saved-search')?.value||'').trim().toLowerCase();
-      kpSearch.classList.toggle('has-value',!!q);
-      kpSaved.querySelectorAll('.list-item').forEach(row=>{row.style.display=!q||row.textContent.toLowerCase().includes(q)?'':'none';});
-    };
-    $('kp-saved-search')?.addEventListener('input',applyKpSearch);
-    $('kp-saved-searchClear')?.addEventListener('click',()=>{$('kp-saved-search').value='';applyKpSearch();$('kp-saved-search').focus();});
-    window.__applyKpSavedSearch=applyKpSearch;
+// Keep the editor's project ID as the source for saving and reopening proposals.
+const kpProjectDialog=$('kp-project-dialog');
+$('kp-saved-search').addEventListener('input',renderKpSavedList);
+$('kp-project-link').addEventListener('click',()=>{
+  $('kp-project-search').value='';
+  renderKpProjectResults();
+  kpProjectDialog.showModal();
+  $('kp-project-search').focus();
+});
+$('kp-project-search').addEventListener('input',renderKpProjectResults);
+$('kp-project-close').addEventListener('click',()=>kpProjectDialog.close());
+kpProjectDialog.addEventListener('cancel',e=>{
+  e.preventDefault();
+  kpProjectDialog.close();
+});
+kpProjectDialog.addEventListener('close',()=>$('kp-project-link').focus());
+kpProjectDialog.addEventListener('keydown',e=>{if(e.key==='Escape')e.stopPropagation();});
+function chooseKpProject(projectId){
+  if(editingKpProjectId!==projectId){
+    editingKpProjectId=projectId;
+    $('view-kp').dataset.dirty='1';
+    refreshKpProjectPicker();
   }
+  kpProjectDialog.close();
 }
-if(kpNew && !$('kp-project-link')){
-  const label=document.createElement('div');label.className='section-label';label.innerHTML='<span class="lbl-text">Привязка к проекту / объекту</span><span class="section-label-line"></span>';
-  const card=document.createElement('div');card.className='card';card.innerHTML='<div class="field" style="margin-bottom:0"><label>Карточка проекта или объекта</label><select id="kp-project-link"><option value="">— без привязки —</option></select><div class="hint" style="margin-top:6px">После сохранения КП появится в разделе «Документы» выбранной карточки.</div></div>';
-  kpNew.after(label,card);
-  $('kp-project-link').addEventListener('change',e=>{editingKpProjectId=e.target.value||null;});
-}
+$('kp-project-results').addEventListener('click',e=>{
+  const button=e.target.closest('[data-kp-project-id]');
+  if(button){
+    const project=state.projects.find(p=>String(p.id)===button.dataset.kpProjectId && !p.deleted_at);
+    if(project)chooseKpProject(project.id);
+  }
+});
+$('kp-project-unlink').addEventListener('click',()=>chooseKpProject(null));
 
 // Inject documents into construction object card.
 const objSummary=$('objSummary');
@@ -1928,11 +1949,11 @@ if(typeof openObjectView==='function'){
 }
 if(typeof openKpView==='function'){
   const old=openKpView;
-  openKpView=function(){const r=old.apply(this,arguments);refreshKpProjectSelect();if($('view-kp'))$('view-kp').dataset.dirty='0';setTimeout(()=>window.__applyKpSavedSearch?.(),0);return r;};
+  openKpView=function(){const r=old.apply(this,arguments);refreshKpProjectPicker();if($('view-kp'))$('view-kp').dataset.dirty='0';return r;};
 }
 if(typeof loadKpForm==='function'){
   const old=loadKpForm;
-  loadKpForm=function(kp){const r=old.apply(this,arguments);refreshKpProjectSelect();if($('kp-project-link'))$('kp-project-link').value=kp?.project_id||'';return r;};
+  loadKpForm=function(kp){const r=old.apply(this,arguments);refreshKpProjectPicker();return r;};
 }
 if(typeof resetKpForm==='function'){
   const old=resetKpForm;
@@ -1940,8 +1961,7 @@ if(typeof resetKpForm==='function'){
     const keep=linkedDocumentProjectId||null;
     const r=old.apply(this,arguments);
     if(keep) editingKpProjectId=keep;
-    refreshKpProjectSelect();
-    if($('kp-project-link'))$('kp-project-link').value=keep||'';
+    refreshKpProjectPicker();
     if(keep){
       const p=(state?.projects||[]).find(x=>x.id===keep);
       if(p){
@@ -1957,11 +1977,9 @@ if(typeof resetKpForm==='function'){
 if(typeof saveKpForm==='function'){
   const old=saveKpForm;
   saveKpForm=async function(){
-    if($('kp-project-link'))editingKpProjectId=$('kp-project-link').value||null;
     const r=await old.apply(this,arguments);
     if(r===true && $('view-kp'))$('view-kp').dataset.dirty='0';
     if(r===true && editingKpProjectId){renderKpListForProject(editingKpProjectId);if(typeof currentObjectId!=='undefined'&&currentObjectId===editingKpProjectId)renderObjectDocuments(editingKpProjectId);}
-    setTimeout(()=>window.__applyKpSavedSearch?.(),0);
     return r;
   };
 }
@@ -1969,8 +1987,8 @@ if(typeof saveKpForm==='function'){
 // Existing addEventListener bindings in index.html keep the original function reference,
  // so refresh the enhanced UI explicitly after those legacy handlers run.
  $('openContractsBtn')?.addEventListener('click',()=>{documentReturnContext=null;linkedDocumentProjectId=null;setTimeout(()=>{newContractDraft();renderContractHistory();},0);});
- $('kpNewBtn')?.addEventListener('click',()=>setTimeout(()=>{const keep=linkedDocumentProjectId||null;if(keep)editingKpProjectId=keep;refreshKpProjectSelect();if($('kp-project-link'))$('kp-project-link').value=keep||'';},0));
- $('openKpBtn')?.addEventListener('click',()=>{documentReturnContext=null;linkedDocumentProjectId=null;setTimeout(()=>{resetKpForm();refreshKpProjectSelect();},0);});
+ $('kpNewBtn')?.addEventListener('click',()=>setTimeout(()=>{const keep=linkedDocumentProjectId||null;if(keep)editingKpProjectId=keep;refreshKpProjectPicker();},0));
+ $('openKpBtn')?.addEventListener('click',()=>{documentReturnContext=null;linkedDocumentProjectId=null;setTimeout(()=>{resetKpForm();refreshKpProjectPicker();},0);});
 
  // Existing index.html back handlers always go to «Ещё». Capture the click first
  // so documents opened from a project/object return to the same place.
