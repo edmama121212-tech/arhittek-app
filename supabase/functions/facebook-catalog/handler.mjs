@@ -10,7 +10,7 @@ async function validSignature(secret,bytes,signature){
   const hex=signature.slice(7).match(/../g);
   return crypto.subtle.verify('HMAC',key,Uint8Array.from(hex.map(v=>parseInt(v,16))),bytes);
 }
-export function createHandler(env,{send=fetch,now=()=>Date.now()}={}){
+export function createHandler(env,{send=fetch,now=()=>Date.now(),log=console.info}={}){
   const pageId=String(env.FACEBOOK_PAGE_ID||'1384422664746307');
   const host='graph.facebook.com';
   const version=String(env.META_GRAPH_VERSION||'v27.0');
@@ -75,20 +75,28 @@ export function createHandler(env,{send=fetch,now=()=>Date.now()}={}){
     if(body.object!=='page')return response('Ignored');
     try{
       for(const entry of body.entry||[]){
-        if(String(entry.id)!==pageId)continue;
+        if(String(entry.id)!==pageId){
+          if(entry.changes?.some(change=>change.field==='feed'&&change.value?.item==='comment'))
+            log('facebook_catalog_comment', 'other_page');
+          continue;
+        }
         const messengerResult=await handleMessengerEntry(entry,{
           pageId,token,version,send,rpc,catalog,now,response
         });
         if(messengerResult)return messengerResult;
         for(const change of entry.changes||[]){
           const v=change.value;
+          if(change.field!=='feed'||v?.item!=='comment'||v?.verb!=='add')continue;
           const commentId=String(v?.comment_id||'');
-          if(change.field!=='feed'||v?.item!=='comment'||v?.verb!=='add'
-            ||!v?.post_id||!hasProjectKeyword(v.message)
-            ||String(v.from?.id||'')===pageId
-            ||!/^[0-9_]{1,100}$/.test(commentId))continue;
           const eventTime=Number(v.created_time||entry.time)*1000;
-          if(!Number.isFinite(eventTime)||eventTime<now()-3*86400000||eventTime>now()+300000)continue;
+          let decision='accepted';
+          if(String(v.from?.id||'')===pageId)decision='page_author';
+          else if(!hasProjectKeyword(v.message))decision='keyword_missing';
+          else if(!v.post_id||!/^[0-9_]{1,100}$/.test(commentId))decision='missing_or_invalid_id';
+          else if(!Number.isFinite(eventTime)||eventTime<now()-3*86400000||eventTime>now()+300000)decision='time_window';
+          // Record only the decision after signature verification.
+          log('facebook_catalog_comment',decision);
+          if(decision!=='accepted')continue;
           const job=await rpc('claim_facebook_catalog_reply',{
             p_comment:commentId,p_page:pageId,p_observed:new Date(eventTime).toISOString()});
           if(!job?.claimed){if(job?.state==='sending')return response('Delivery in progress',503);continue;}

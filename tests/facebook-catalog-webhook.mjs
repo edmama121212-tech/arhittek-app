@@ -113,3 +113,23 @@ test('Facebook callback verifies an encrypted project verifier before the Page i
   assert.equal(await(await handler(new Request(challenge+verifier))).text(),'accepted');
   assert.equal((await handler(new Request(challenge+'b'.repeat(64)))).status,403);
 });
+
+test('signed comment events record a decision without logging text or identifiers',async()=>{
+  const mock=service();
+  const logs=[];
+  const h=createHandler(env,{send:mock.fetch,now:()=>time,log:(...parts)=>logs.push(parts)});
+  assert.equal((await h(req(event({message:'Спасибо'}),false))).status,401);
+  assert.deepEqual(logs,[]);
+  assert.equal((await h(req(event({message:'Спасибо'})))).status,200);
+  assert.equal((await h(req(event({from:{id:page}})))).status,200);
+  assert.equal((await h(req(event({post_id:''})))).status,200);
+  assert.equal((await h(req(event({created_time:1})))).status,200);
+  assert.equal((await h(req(event()))).status,200);
+  assert.deepEqual(logs,[
+    ['facebook_catalog_comment','keyword_missing'],
+    ['facebook_catalog_comment','page_author'],
+    ['facebook_catalog_comment','missing_or_invalid_id'],
+    ['facebook_catalog_comment','time_window'],
+    ['facebook_catalog_comment','accepted']
+  ]);
+});
