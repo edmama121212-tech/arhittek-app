@@ -10,8 +10,19 @@ create table if not exists arhittek_marketing.facebook_message_replies (
   expires_at timestamptz,
   last_error text,
   updated_at timestamptz not null default now(),
-  primary key (page_id,sender_id)
+  primary key (page_id,sender_id,incoming_mid)
 );
+-- Upgrade existing sender-level rows in place, retaining confirmed message IDs.
+do $upgrade$
+begin
+  if exists(select 1 from pg_constraint
+    where conrelid='arhittek_marketing.facebook_message_replies'::regclass
+      and conname='facebook_message_replies_pkey' and cardinality(conkey)=2) then
+    alter table arhittek_marketing.facebook_message_replies
+      drop constraint facebook_message_replies_pkey,
+      add primary key (page_id,sender_id,incoming_mid);
+  end if;
+end $upgrade$;
 alter table arhittek_marketing.facebook_message_replies enable row level security;
 revoke all on arhittek_marketing.facebook_message_replies from public,anon,authenticated;
 create index if not exists facebook_message_replies_updated_idx on arhittek_marketing.facebook_message_replies(updated_at);
@@ -28,11 +39,16 @@ begin
      or p_event_time < now()-interval '24 hours'
      or p_event_time > now()+interval '5 minutes'
   then return jsonb_build_object('claimed',false);end if;
+  -- Older installations retained only the last sender row. The reporting ledger
+  -- also identifies previously confirmed deliveries during a webhook replay.
+  if exists(select 1 from arhittek_marketing.facebook_sheet_deliveries
+    where page_id=p_page and channel='messenger' and event_id=p_incoming_mid) then
+    return jsonb_build_object('claimed',false,'state','sent');end if;
   insert into arhittek_marketing.facebook_message_replies(page_id,sender_id,incoming_mid)
     values(p_page,p_sender,p_incoming_mid) on conflict do nothing;
   select * into r from arhittek_marketing.facebook_message_replies
-    where page_id=p_page and sender_id=p_sender for update;
-  if r.state='sent' and r.expires_at>now() then
+    where page_id=p_page and sender_id=p_sender and incoming_mid=p_incoming_mid for update;
+  if r.state='sent' then
     return jsonb_build_object('claimed',false,'state','sent');end if;
   if r.state='uncertain' or r.state='failed' then
     return jsonb_build_object('claimed',false,'state',r.state);end if;
@@ -40,13 +56,13 @@ begin
     if r.updated_at<now()-interval '2 minutes' then
       update arhittek_marketing.facebook_message_replies
         set state='uncertain',last_error='Ambiguous network delivery; manual reconciliation',updated_at=now()
-        where page_id=p_page and sender_id=p_sender;
+        where page_id=p_page and sender_id=p_sender and incoming_mid=p_incoming_mid;
     end if;
     return jsonb_build_object('claimed',false,'state','sending');end if;
   update arhittek_marketing.facebook_message_replies
     set state='sending',lease=new_lease,attempts=attempts+1,
         incoming_mid=p_incoming_mid,updated_at=now()
-    where page_id=p_page and sender_id=p_sender;
+    where page_id=p_page and sender_id=p_sender and incoming_mid=p_incoming_mid;
   return jsonb_build_object('claimed',true,'lease',new_lease);
 end $fn$;
 
