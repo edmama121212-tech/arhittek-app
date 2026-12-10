@@ -69,9 +69,9 @@ function applyContractSnapshot(s){
     'ct-start':s.start_date||'','ct-end':s.end_date||''
   };
   Object.entries(map).forEach(([id,v])=>{const el=$(id); if(el) el.value=v;});
-  applyContractPricing(s.pricing);
   applyContractCustomer(s);
   applyContractTerms(s);
+  applyContractPricing(s.pricing);
   syncContractProjectPicker();
 }
 function contractRowSnapshot(row){ return row?.changes?.snapshot?.new || row?.changes?.snapshot || null; }

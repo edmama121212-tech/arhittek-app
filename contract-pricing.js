@@ -1,5 +1,6 @@
 // Contract prices are saved with the document, independently of future catalogue edits.
 let contractTariff = null;
+let contractPricingMode = 'manual';
 const ctField = id => document.getElementById('ct-' + id);
 const ctRound = n => Math.round((n + Number.EPSILON) * 100) / 100;
 const ctNumber = n => Number(n).toLocaleString('ru-RU', {maximumFractionDigits:2});
@@ -8,6 +9,8 @@ function renderContractTariffs(){
   const select=ctField('tariff');
   const mode=select.value;
   select.innerHTML='<option value="manual">Договорная сумма — за весь объём работ</option><option value="custom">Свой тариф за м²</option>';
+  const markupAvailable = typeof constructionMarkupAvailable === 'function' && constructionMarkupAvailable();
+  if (markupAvailable) select.add(new Option('Открытая наценка на расходы объекта', 'markup'));
   if(contractTariff){
     select.add(new Option(contractTariff.name,'selected'));
   }
@@ -15,14 +18,20 @@ function renderContractTariffs(){
     if(!['м²','м2','m2','m²'].includes(String(item.unit).trim())) return;
     select.add(new Option(item.name+' · '+ctNumber(item.rate)+' ₽/м²','catalog:'+index));
   });
-  select.value=contractTariff?'selected':mode==='custom'?'custom':'manual';
+  const canKeepMode = mode === 'custom' || (mode === 'markup' && markupAvailable);
+  select.value=contractTariff?'selected':canKeepMode?mode:'manual';
 }
 
 function contractPricingSnapshot(){
   const mode=ctField('tariff').value;
+  const area=ctField('area').value===''?null:Number(ctField('area').value);
+  if (mode === 'markup') {
+    const markup = ctField('markup-pct').value;
+    return {mode, area, markup_pct: markup === '' ? null : Number(markup)};
+  }
   return {
     mode:mode==='manual'?'manual':'rate',
-    area:ctField('area').value===''?null:Number(ctField('area').value),
+    area,
     tariff:mode==='manual'?null:{id:contractTariff?.id||null,name:contractTariff?.name||'Индивидуальный тариф'},
     base_rate:mode==='manual'?null:Number(ctField('rate').value),
     discount_mode:ctField('discount-mode').checked?'discount':'none',
@@ -44,12 +53,18 @@ function contractPricingResult(p){
 
 function updateContractPricing(){
   const p=contractPricingSnapshot(),rated=p.mode==='rate';
+  const markup = p.mode === 'markup';
+  contractPricingMode = ctField('tariff').value;
   ctField('rate-field').hidden=!rated;
   ctField('discount-fields').hidden=!rated;
+  ctField('markup-field').hidden=!markup;
+  ctField('markup-pct').required=markup;
   ctField('discount-value-field').hidden=p.discount_mode!=='discount';
   ctField('price').readOnly=rated;
-  ctField('price-label').textContent=rated?'Стоимость работ, ₽':'Договорная сумма, ₽';
-  ctField('fixed-price-hint').hidden=rated;
+  ctField('price-label').textContent=markup?'Ориентировочная смета расходов, ₽':rated?'Стоимость работ, ₽':'Договорная сумма, ₽';
+  ctField('fixed-price-hint').hidden=rated||markup;
+  ctField('markup-price-hint').hidden=!markup;
+  ctField('advance-label').textContent=markup?'Аванс на расходы, %':'Аванс, %';
   ctField('area').required=rated;
   ctField('rate').required=rated;
   ctField('discount-pct').required=rated&&p.discount_mode==='discount';
@@ -71,8 +86,23 @@ function validateContractPricing(){
   if(p.area!==null&&(!Number.isFinite(p.area)||p.area<=0)){
     showToast('Площадь должна быть больше нуля');return false;
   }
-  const total=Number(ctField('price').value);
-  if(p.mode==='manual'&&ctField('price').value!==''&&(!Number.isFinite(total)||total<0||ctRound(total)!==total||!Number.isSafeInteger(Math.round(total*100)))){
+  if (p.mode === 'markup' && (!Number.isFinite(p.markup_pct) || p.markup_pct < 0 || p.markup_pct > 100 || ctRound(p.markup_pct) !== p.markup_pct)) {
+    showToast('Укажите наценку от 0 до 100% с точностью до двух знаков после запятой');
+    return false;
+  }
+  const price = ctField('price').value;
+  const total = Number(price);
+  const validTotal = Number.isFinite(total) && total >= 0 && ctRound(total) === total && Number.isSafeInteger(Math.round(total * 100));
+  if(p.mode==='markup'&&(price===''||!validTotal)){
+    showToast('Укажите ориентировочную смету расходов с точностью до копеек');
+    return false;
+  }
+  const advance = Number(ctField('advance-pct').value);
+  if (p.mode === 'markup' && (!Number.isFinite(advance) || advance < 0 || advance > 100 || ctRound(advance) !== advance)) {
+    showToast('Укажите аванс от 0 до 100% с точностью до двух знаков после запятой');
+    return false;
+  }
+  if(p.mode==='manual'&&price!==''&&!validTotal){
     showToast('Укажите неотрицательную договорную сумму с точностью до копеек');return false;
   }
   return true;
@@ -85,6 +115,7 @@ function resetContractPricing(area){
   ctField('rate').value='';
   ctField('discount-mode').checked=false;
   ctField('discount-pct').value='';
+  ctField('markup-pct').value='';
   renderContractTariffs();updateContractPricing();
 }
 
@@ -99,6 +130,10 @@ function applyContractPricing(p){
     ctField('discount-mode').checked=p.discount_mode==='discount';
     ctField('discount-pct').value=p.discount_pct??'';
   }
+  if (p.mode === 'markup' && typeof constructionMarkupAvailable === 'function' && constructionMarkupAvailable()) {
+    ctField('tariff').value = 'markup';
+    ctField('markup-pct').value = p.markup_pct ?? '';
+  }
   updateContractPricing();
 }
 
@@ -106,6 +141,7 @@ function contractPricingLines(p){
   if(!p) return [];
   const lines=[];
   if(Number(p.area)>0) lines.push('Площадь объекта: '+ctNumber(p.area)+' м².');
+  if (p.mode === 'markup') return lines;
   if(p.mode==='manual'){
     lines.push('Стоимость работ установлена по соглашению сторон за весь объём работ, без расчёта по тарифу за квадратный метр.');
     return lines;
@@ -121,6 +157,10 @@ function contractPricingLines(p){
 
 ctField('tariff').addEventListener('change',()=>{
   const value=ctField('tariff').value;
+  if ((value === 'markup') !== (contractPricingMode === 'markup') && !confirmConstructionPaymentModeChange()) {
+    ctField('tariff').value = contractPricingMode;
+    return;
+  }
   if(value.startsWith('catalog:')){
     const item=kpFlatCatalog()[Number(value.slice(8))];
     if(!item) return;
@@ -130,6 +170,9 @@ ctField('tariff').addEventListener('change',()=>{
   }else if(value!=='selected'){
     contractTariff=null;
     renderContractTariffs();
+  }
+  if (value === 'markup' && ctField('markup-pct').value === '') {
+    ctField('markup-pct').value = constructionMarkupRateForProject(ctField('project').value) ?? '';
   }
   updateContractPricing();
 });

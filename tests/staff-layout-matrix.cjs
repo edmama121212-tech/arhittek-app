@@ -506,6 +506,10 @@ async function auditProfile(browser, engine, profile, report) {
     await run('contract terms editor', async () => {
       await contractsView(page);
       await click('#contract-type [data-value="st"]')(page);
+      await page.locator('#ct-tariff').selectOption('markup');
+      const markup = page.locator('#ct-markup-field');
+      await markup.locator('input').fill('12.5');
+      await assertFits(markup,width);
       await click('#ct-terms-editor summary')(page);
       const editor=page.locator('#ct-terms-editor');
       await editor.locator('textarea').focus();

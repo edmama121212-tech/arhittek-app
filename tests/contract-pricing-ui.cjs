@@ -137,7 +137,69 @@ const {chromium}=require('playwright');const root=path.resolve(__dirname,'..');
    assert.ok(await page.locator('#ct-terms-editor').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
    assert.ok(await page.locator('#ct-term-text').isVisible());
   }
+
+  await page.setViewportSize({width:390,height:844});
+  await page.evaluate(()=>{
+   state.projects.push({
+    id:'markup-site',name:'Ремонт по открытой наценке',category_id:'build',price:125000,
+    client_name:'Тестовый заказчик В',start_date:'2026-12-10',end_date:'2027-01-20'
+   });
+   state.financialJournal = {...state.financialJournal, workspace:{
+    ...state.financialJournal?.workspace, construction_fee_percentage_terms:{'markup-site':12.5}
+   }};
+   openContractsView();
+  });
+  assert.equal(await page.locator('#ct-tariff option[value="markup"]').count(),0);
+  await page.click('#ct-project-picker');
+  await page.fill('#ct-project-search','Ремонт по открытой наценке');
+  await page.locator('#ct-project-results button').filter({hasText:'Ремонт по открытой наценке'}).click();
+  await page.selectOption('#ct-tariff','markup');
+  assert.equal(await page.inputValue('#ct-markup-pct'),'12.5');
+  assert.equal(await page.inputValue('#ct-price'),'125000');
+  await page.fill('#ct-number','BUILD-MARKUP');
+  await page.fill('#ct-advance-pct','100');
+  for (const invalidRate of ['', '101', '12.345']) {
+   await page.fill('#ct-markup-pct',invalidRate);
+   assert.equal(await page.evaluate(()=>validateContractPricing()),false);
+  }
+  await page.fill('#ct-markup-pct','0');
+  assert.equal(await page.evaluate(()=>validateContractPricing()),true);
+  await page.fill('#ct-markup-pct','12.5');
+  await page.click('#ct-save-history');
+  await page.waitForFunction(()=>!document.querySelector('#ct-save-history').disabled && document.querySelector('#ct-history-list').textContent.includes('BUILD-MARKUP'));
+  const markupDraft = (await drafts()).find(s=>s.number==='BUILD-MARKUP');
+  assert.deepEqual(markupDraft.pricing,{mode:'markup',area:null,markup_pct:12.5});
+  assert.equal(markupDraft.price,125000);
+  await page.evaluate(()=>{
+   state.financialJournal.workspace.construction_fee_percentage_terms['markup-site']=20;
+   document.querySelector('#ct-new').click();
+  });
+  await openSaved('BUILD-MARKUP');
+  await page.selectOption('#ct-term-section','payment');
+  assert.equal(await page.inputValue('#ct-markup-pct'),'12.5');
+  assert.match(await page.inputValue('#ct-term-text'),/12,5% сверх подтверждённых фактических расходов/);
+  await page.evaluate(()=>{__pdfText=[];exportContractToPdf();exportContractToWord();});
+  const markupExport=await page.evaluate(async()=>[__pdfText.join('\n'),await __contractBlob.text()]);
+  for(const exportedText of markupExport){
+   const output = exportedText.replace(/\s+/g,' ');
+   assert.match(output,/12,5% сверх подтверждённых фактических расходов/);
+   assert.match(output,/ориентировочной сметы/i);
+   assert.doesNotMatch(output,/руб\.\./);
+   assert.match(output,/возвраты и зачёты поставщиков/);
+   assert.match(output,/7 календарных дней после подписания итогового акта/);
+   assert.doesNotMatch(output,/Остаток по договору составляет/);
+  }
+  const customerPayment = 'Индивидуальные условия оплаты заказчика.';
+  await page.fill('#ct-term-text',customerPayment);
+  await page.evaluate(()=>{window.confirm=()=>false;});
+  await page.selectOption('#ct-tariff','manual');
+  assert.equal(await page.inputValue('#ct-tariff'),'markup');
+  assert.equal(await page.inputValue('#ct-term-text'),customerPayment);
+  await page.evaluate(()=>{window.confirm=()=>true;});
+  await page.selectOption('#ct-tariff','manual');
+  assert.equal(await page.inputValue('#ct-tariff'),'manual');
+  assert.match(await page.inputValue('#ct-term-text'),/Согласованная цена работ/);
   assert.deepEqual(errors,[]);
-  console.log('Contract pricing, legacy documents, isolated construction clauses, both exports and responsive editor passed');
+  console.log('Contract pricing, open markup, legacy documents, both exports and responsive editor passed');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
