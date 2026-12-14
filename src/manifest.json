@@ -89,6 +89,7 @@
       "src/app/shell/extensions.html"
     ],
     "premium.js": [
+      "src/app/premium/sheet-focus.js",
       "src/app/premium/chrome.js",
       "src/features/projects/workspace-enhancement.js",
       "src/features/finance/legacy-forecast.js",
@@ -136,6 +137,7 @@
       "src/features/finance/finance-simple.js"
     ],
     "finance-workspace.js": [
+      "src/features/finance/money-review.js",
       "src/features/finance/finance-workspace.js"
     ],
     "finance-chat.js": [
@@ -231,7 +233,8 @@
       "src/features/documents/contract-pricing.js"
     ],
     "landscape-brief.js": [
-      "src/features/brief/landscape-brief.js"
+      "src/features/brief/landscape-brief.js",
+      "src/features/brief/brief-revision.js"
     ],
     "tz.html": [
       "src/features/brief/tz.html"

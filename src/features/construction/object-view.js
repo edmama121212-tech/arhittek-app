@@ -48,7 +48,7 @@ function renderObjectSummary(p){
       if(activeObjTab!=='photos')switchObjTab('photos');
       const download=document.querySelector('#objTabContent [data-object-files-download]');
       if(!download)return;
-      download.scrollIntoView({block:'nearest'});
+      download.closest('[data-object-files]').scrollIntoView({block:'center',behavior:'instant'});
       download.focus({preventScroll:true});
       download.click();
     };

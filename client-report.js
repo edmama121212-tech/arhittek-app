@@ -4,7 +4,7 @@
   const WIDTH = 595.28, HEIGHT = 841.89, MARGIN = 42, BODY = WIDTH - 2 * MARGIN;
   const INK = '0.10 0.16 0.25', MUTED = '0.30 0.36 0.45', BLUE = '0.08 0.24 0.50', DANGER = '0.65 0.15 0.17';
   const HAIRLINE = '0.84 0.88 0.93', PALE = '0.95 0.97 1';
-  const STATUS = { planned: 'Запланировано', in_progress: 'В работе', completed: 'Выполнено', accepted: 'Принято' };
+  const STATUS = { planned: 'Запланировано', in_progress: 'В работе', completed: 'Выполнено', reported: 'Завершение уточняется', accepted: 'Принято' };
   const amountFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
   const dateFormat = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow' });
   const day = value => dateFormat.format(new Date(value.length === 10 ? value + 'T12:00:00Z' : value));
@@ -219,6 +219,8 @@
         row('Начислено', '', accounting.fee_agreed_kopeks === null ? 'Сумма не указана' : amount(accounting.fee_agreed_kopeks));
         row('Выплачено', '', amount(accounting.fee_paid_kopeks));
         row('Осталось выплатить', '', accounting.fee_agreed_kopeks === null ? 'Сумма не указана' : amount(accounting.fee_remaining_kopeks));
+        const excess = root.ARHITTEKClientPortal.feeExcess(accounting);
+        if (excess > 0) row('Выплачено сверх начисленного', '', amount(excess));
         if (accounting.fee_from_budget_kopeks) row('На гонорар из бюджета', '', amount(accounting.fee_from_budget_kopeks));
       } else {
         row('Выделено из бюджета на гонорар', '', amount(cash.fee_allocated_kopeks));

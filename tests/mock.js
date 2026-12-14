@@ -23,7 +23,10 @@ function captureMockSalary(row,deleted=false){
 }
 
 function query(table){let op='select',val,filters=[],single=false,limit=Infinity,offset=0,orders=[],countRequested=false;
-const q={select(columns,options){countRequested=options?.count==='exact';return q},insert(v){op='insert';val=clone(v);return q},upsert(v){return q.insert(v)},update(v){op='update';val=clone(v);return q},delete(){op='delete';return q},eq(k,v){filters.push(r=>r[k]===v);return q},is(k,v){filters.push(r=>v===null?r[k]==null:r[k]===v);return q},not(k){filters.push(r=>r[k]!=null);return q},in(k,v){filters.push(r=>v.includes(r[k]));return q},order(k,options){orders.push([k,options?.ascending!==false]);return q},limit(n){limit=n;return q},range(from,to){offset=from;limit=to-from+1;return q},single(){single=true;return q},maybeSingle(){single=true;return q},then(resolve,reject){return Promise.resolve().then(()=>{if(op==='select')__reads.push({table,offset,limit,countRequested});if(__fail?.table===table&&(!__fail.op||__fail.op===op)&&(__fail.offset===undefined||__fail.offset===offset))return {data:null,error:__fail.error||{message:'Simulated database failure'}};const rows=__db[table]||=[];let matches=rows.filter(r=>filters.every(f=>f(r)));if(op!=='select')__writes.push({table,op,val});if(op==='insert'){matches=(Array.isArray(val)?val:[val]).map(v=>({id:crypto.randomUUID(),created_at:new Date().toISOString(),...v}));rows.push(...matches)}if(op==='update')matches.forEach(r=>{if(table==='employees'&&!payrollRoster.has(r.id))captureMockSalary(r);Object.assign(r,val);if(table==='employees')captureMockSalary(r)});if(op==='delete'){if(table==='employees')matches.forEach(r=>captureMockSalary(r,true));__db[table]=rows.filter(r=>!matches.includes(r));}if(orders.length)matches.sort((a,b)=>{for(const [k,asc] of orders){if(a[k]===b[k])continue;return (a[k]>b[k]?1:-1)*(asc?1:-1)}return 0});const count=matches.length;matches=matches.slice(offset,offset+Math.min(limit,op==='select'?__rowLimit:Infinity));return {data:clone(single?matches[0]||null:matches),error:null,count:countRequested?count:null}}).then(resolve,reject)}};return q;}
+const q={select(columns,options){countRequested=options?.count==='exact';return q},insert(v){op='insert';val=clone(v);return q},upsert(v){return q.insert(v)},update(v){op='update';val=clone(v);return q},delete(){op='delete';return q},eq(k,v){filters.push(r=>r[k]===v);return q},is(k,v){filters.push(r=>v===null?r[k]==null:r[k]===v);return q},not(k){filters.push(r=>r[k]!=null);return q},in(k,v){filters.push(r=>v.includes(r[k]));return q},order(k,options){orders.push([k,options?.ascending!==false]);return q},limit(n){limit=n;return q},range(from,to){offset=from;limit=to-from+1;return q},single(){single=true;return q},maybeSingle(){single=true;return q},then(resolve,reject){return Promise.resolve().then(()=>{if(op==='select')__reads.push({table,offset,limit,countRequested});if(__fail?.table===table&&(!__fail.op||__fail.op===op)&&(__fail.offset===undefined||__fail.offset===offset))return {data:null,error:__fail.error||{message:'Simulated database failure'}};const rows=__db[table]||=[];
+if(table==='tz_forms')rows.forEach(r=>{r.revision??=0;});
+let matches=rows.filter(r=>filters.every(f=>f(r)));if(op!=='select')__writes.push({table,op,val});if(op==='insert'){matches=(Array.isArray(val)?val:[val]).map(v=>({id:crypto.randomUUID(),created_at:new Date().toISOString(),...v}));rows.push(...matches)}if(op==='update')matches.forEach(r=>{if(table==='employees'&&!payrollRoster.has(r.id))captureMockSalary(r);Object.assign(r,val);if(table==='tz_forms')r.revision++;
+if(table==='employees')captureMockSalary(r)});if(op==='delete'){if(table==='employees')matches.forEach(r=>captureMockSalary(r,true));__db[table]=rows.filter(r=>!matches.includes(r));}if(orders.length)matches.sort((a,b)=>{for(const [k,asc] of orders){if(a[k]===b[k])continue;return (a[k]>b[k]?1:-1)*(asc?1:-1)}return 0});const count=matches.length;matches=matches.slice(offset,offset+Math.min(limit,op==='select'?__rowLimit:Infinity));return {data:clone(single?matches[0]||null:matches),error:null,count:countRequested?count:null}}).then(resolve,reject)}};return q;}
 const client={from:query,rpc:async(n,a={})=>{
  if(n==='get_studio_preferences'||n==='save_studio_preference'||n==='get_catalog_display_preferences'){
   if(__fail?.rpc===n)return {data:null,error:{message:'Settings unavailable'}};
@@ -59,6 +62,35 @@ const client={from:query,rpc:async(n,a={})=>{
   (__db.employees||[]).forEach(e=>captureMockSalary(e));
   return {data:clone({version:1,history_policy:'effective-salary-v1',employees:[...payrollRoster.values()]}),error:null};
  }
+ // The transactional implementation is exercised against PGlite separately.
+ if(n==='save_project_payment'){
+  const id=a.p_operation,row=a.p_payload;
+  const previous=(__db.ledger_entries||=[]).find(e=>e.id===id);
+  if(previous)return {data:{id,project_id:previous.project_id,state:previous.deleted_at?'reversed':'posted',repeated:true},error:null};
+  if(!row)return {data:{id,state:'unknown'},error:null};
+  const p=__db.projects.find(p=>p.id===row.project_id&&!p.deleted_at);
+  if(!p||__fail?.rpc===n||__fail?.table==='projects'&&__fail.op==='update'||__fail?.table==='ledger_entries'&&__fail.op==='insert')
+   return {data:null,error:{code:'23514',message:'Simulated project payment failure'}};
+  const entry={id,received_by:window.session.employeeId,created_at:new Date().toISOString(),...clone(row)};
+  const previous_updated_at=p.updated_at, cents=v=>Math.round((Number(v)||0)*100);
+  if(PROJECT_RECEIPT_TYPES.includes(row.type)){
+   p.advance=(cents(p.advance)+cents(row.amount))/100;
+   p.balance=Math.max(0,cents(p.price)-cents(p.advance))/100;
+  }
+  if(row.type==='fee_payment'&&!row.payroll_advance){
+   const field=projectFeePaidField(p,row);
+   if(field)p[field]=(cents(p[field])+cents(row.amount))/100;
+  }
+  if(isConstructionProject(p)){
+   const site=getConstructionFinancials(p,[...__db.ledger_entries,entry]);
+   p.balance=site.balance;
+   if(PROJECT_RECEIPT_TYPES.includes(row.type)&&!state.financialJournal?.active)p.advance=site.received;
+  }
+  p.updated_at=entry.created_at;
+  __db.ledger_entries.push(entry);
+  __writes.push({table:'ledger_entries',op:'insert',val:clone(entry)});
+  return {data:{id,project_id:p.id,state:'posted',repeated:false,previous_updated_at,updated_at:p.updated_at},error:null};
+ }
  if(n==='get_financial_journal'){if(__fail?.rpc===n)return {data:null,error:{message:'Journal unavailable'}};return {data:window.__journal||{version:1,active:false,revision:0,balances:{},operations:[],fingerprint:'fixture'},error:null};}
  // Compatibility fixture: transactional invoice RPC has its own server tests.
  if(n==='save_invoice_payment')return {data:null,error:{code:'PGRST202',message:'Invoice RPC unavailable in compatibility fixture'}};
@@ -88,7 +120,14 @@ const client={from:query,rpc:async(n,a={})=>{
    return safe;
   })),error:null};
  }
- __writes.push({rpc:n,args:clone(a)});if(n==='get_tz_form_by_token')return {data:window.__tz||null,error:null};return {data:null,error:null}
+ __writes.push({rpc:n,args:clone(a)});if(n==='get_tz_form_by_token')return {data:clone(window.__tz||null),error:null};
+ if(n==='submit_tz_form'){
+   const {_expected_revision,...answers}=a.p_answers;
+   if(!window.__tz || _expected_revision!==(window.__tz.revision??0))return {data:[],error:null};
+   window.__tz={...window.__tz,answers,revision:_expected_revision+1};
+   return {data:[clone(window.__tz)],error:null};
+ }
+ return {data:null,error:null}
 },channel(){const c={state:'joined',on(kind,filter){if(filter?.table)__subscriptions.push(filter.table);return c},subscribe(){return c}};return c},removeChannel(){},storage:{from(){return {upload:async()=>({data:{path:'test'},error:null}),getPublicUrl:()=>({data:{publicUrl:'https://example.invalid/test.jpg'}}),remove:async()=>({error:null})}}}};
 window.supabase={createClient:()=>client};window.confirm=()=>true;window.alert=()=>{};
 localStorage.setItem('arhittek_session',JSON.stringify({employeeId:'admin',name:'Мансур',isAdmin:true,token:'test',createdAt:Date.now()}));sessionStorage.setItem('arhittek_frozen_tried','1');sessionStorage.setItem('arhittek_landscape_tried','1');

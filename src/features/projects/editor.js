@@ -123,6 +123,7 @@ function removeProjectMember(empId){
   if(state.projectMembersDataError||projectMembersDraftUnverified){showToast('Состав команды не загружен. Обновите приложение перед изменением команды.');return;}
   if(!currentProjectMembers.some(member=>member.employee_id===empId))return;
   currentProjectMembers = currentProjectMembers.filter(m=>m.employee_id!==empId);
+  projectEditVersion++;
   document.getElementById('projectSheetOverlay').dataset.dirty='1';
   renderProjectMemberChips();
 }
@@ -314,11 +315,31 @@ function closeProjectSheet(event){
   projectSheetOpener=null;
 }
 
-let projectSaveInFlight=false;
+function validateProjectDates(){
+  const start=document.getElementById('pf-start'),end=document.getElementById('pf-end');
+  const days=document.getElementById('pf-duration-days');
+  if(!days.validity.valid || (days.value && (!start.value || !end.value))){
+    showToast('Укажите дату начала и целое число дней от нуля');
+    return false;
+  }
+  if(start.validity.badInput || end.validity.badInput || (start.value && end.value && end.valueAsNumber<start.valueAsNumber)){
+    showToast('Дата сдачи не может быть раньше начала проекта');
+    return false;
+  }
+  return true;
+}
+
+let projectSaveInFlight=false,projectEditVersion=0;
+for(const type of ['input','change']){
+  document.getElementById('projectSheetOverlay').addEventListener(type,()=>{projectEditVersion++;},true);
+}
 async function saveProject(){
   if(projectSaveInFlight) return;
+  const draftVersion=projectNumberDraftVersion,token=session?.token;
+  const sameDraft=()=>draftVersion===projectNumberDraftVersion && token===session?.token;
   if(state.projectMembersDataError||projectMembersDraftUnverified){showToast('Состав команды не загружен. Обновите приложение перед сохранением проекта.');return;}
-  if(!await prepareProjectNumberSave()||projectSaveInFlight)return;
+  if(!await prepareProjectNumberSave()||projectSaveInFlight||!sameDraft()||!validateProjectDates())return;
+  const editVersion=projectEditVersion;
   const wantedMemberIds=[...new Set(currentProjectMembers.map(m=>m.employee_id).filter(Boolean))];
   const price = parseFloat(document.getElementById('pf-price').value) || 0;
   const advance = parseFloat(document.getElementById('pf-advance').value) || 0;
@@ -376,8 +397,12 @@ async function saveProject(){
   // фактических приходов/прямых оплат/расходов после сохранения и никогда
   // не перезаписывается общей формулой price - advance.
   if(!isConstr){
-    payload.balance = Math.max(0, price - advance);
+    payload.balance = Math.max(0, Math.round(price*100)-Math.round(advance*100))/100;
     payload.expenses = Math.max(0, directExpensesInput);
+  }else if(existingProject){
+    // Display gross construction receipts without overwriting the net
+    // counter (refunds and pre-journal opening amounts) when saving edits.
+    delete payload.advance;
   }
 
   if((payload.expenses||0) < 0 || payload.fee_paid < 0 || payload.co_fee_paid < 0){
@@ -398,28 +423,24 @@ async function saveProject(){
   let mainRecordSaved=false;
   try{
     let savedProjectId = editingProjectId;
-    if(editingProjectId){
-      const before = state.projects.find(p=>p.id===editingProjectId);
-
-      let updateQuery = sb.from('projects').update(payload).eq('id', editingProjectId);
-      if(editingProjectLoadedAt){
-        // Оптимистичная блокировка: сохраняем, только если запись не менялась
-        // с момента открытия карточки этим пользователем
-        updateQuery = updateQuery.eq('updated_at', editingProjectLoadedAt);
-      }
-      const { data: updatedRows, error } = await updateQuery.select('id');
+    if(savedProjectId){
+      const before = state.projects.find(p=>p.id===savedProjectId);
+      const query=sb.from('projects').update(payload).eq('id',savedProjectId).is('deleted_at',null);
+      const updateQuery=editingProjectLoadedAt?query.eq('updated_at',editingProjectLoadedAt):query.is('updated_at',null);
+      const { data: updatedRows, error } = await updateQuery.select('id,updated_at');
+      if(token!==session?.token)return;
       if(error) throw error;
 
-      if(editingProjectLoadedAt && (!updatedRows || updatedRows.length === 0)){
+      if(!updatedRows?.length){
         showToast('Данные обновились, перезагрузите карточку и попробуйте снова');
         return;
       }
-      editingProjectLoadedAt=payload.updated_at;mainRecordSaved=true;
+      if(sameDraft())editingProjectLoadedAt=updatedRows[0].updated_at;
+      mainRecordSaved=true;
       const changes = diffChanges(before, payload, Object.keys(payload).filter(k=>k!=='updated_at'));
       if(Object.keys(changes).length){
-        await logAudit('project', editingProjectId, payload.name, 'update', changes);
+        await logAudit('project', savedProjectId, payload.name, 'update', changes);
       }
-      showToast('Проект обновлён');
     }else{
       const data = await createProjectDraft(payload);
       savedProjectId = data.id;
@@ -427,32 +448,36 @@ async function saveProject(){
       state.projects=[...(state.projects||[]).filter(p=>p.id!==data.id),{...payload,...data}];
       editingProjectId=data.id;editingProjectLoadedAt=data.updated_at;mainRecordSaved=true;
       renderProjectNumberField();
-      if(data.number_series)document.getElementById('pf-name').value=data.project_title;
+      if(data.number_series && projectEditVersion===editVersion)document.getElementById('pf-name').value=data.project_title;
       await logAudit('project', data.id, payload.name, 'create', {});
-      showToast('Добавлен: '+data.name);
     }
+    if(token!==session?.token)return;
     // Для строительного объекта баланс и расходы — производные значения.
     // Пересчитываем их только после успешного сохранения основной записи.
     if(savedProjectId && isConstr){
       await loadAll();
+      if(token!==session?.token)return;
       const saved = state.projects.find(x=>x.id===savedProjectId);
       if(saved){
         const fin = getConstructionFinancials(saved);
         const financialUpdatedAt=new Date().toISOString();
-        const {error: finErr} = await sb.from('projects').update({
+        const financialQuery = sb.from('projects').update({
           expenses: fin.directCosts,
-          advance: fin.received,
           balance: fin.balance,
           updated_at: financialUpdatedAt
         }).eq('id', savedProjectId);
+        const guard=saved.updated_at?financialQuery.eq('updated_at',saved.updated_at):financialQuery.is('updated_at',null);
+        const {data:financialRow,error:finErr}=await guard.select('id,updated_at').maybeSingle();
         if(finErr) throw finErr;
-        editingProjectLoadedAt=financialUpdatedAt;
+        if(!financialRow)throw new Error('Бюджет объекта изменился. Откройте карточку заново.');
+        if(sameDraft())editingProjectLoadedAt=financialRow.updated_at;
       }
     }
 
     // Добавляем новых участников до удаления прежних: сбой вставки не стирает команду.
     if(savedProjectId){
-      if(state.projectMembersDataError||projectMembersDraftUnverified)throw new Error('Состав команды не загружен. Обновите приложение перед изменением команды.');
+      if(token!==session?.token)return;
+      if(state.projectMembersDataError||(sameDraft()&&projectMembersDraftUnverified))throw new Error('Состав команды не загружен. Обновите приложение перед изменением команды.');
       const previous=(state.projectMembers||[]).filter(m=>m.project_id===savedProjectId);
       const previousIds=new Set(previous.map(m=>m.employee_id));
       const addIds=wantedMemberIds.filter(id=>!previousIds.has(id));
@@ -460,11 +485,13 @@ async function saveProject(){
       let added=[];
       if(addIds.length){
         const result=await sb.from('project_members').insert(addIds.map(employee_id=>({project_id:savedProjectId,employee_id}))).select('id');
+        if(token!==session?.token)return;
         if(result.error) throw result.error;
         added=result.data||[];
       }
       if(removeIds.length){
         const result=await sb.from('project_members').delete().eq('project_id',savedProjectId).in('employee_id',removeIds);
+        if(token!==session?.token)return;
         if(result.error){
           if(added.length){
             const rollback=await sb.from('project_members').delete().in('id',added.map(m=>m.id));
@@ -477,23 +504,35 @@ async function saveProject(){
         ...previous.filter(m=>wantedMemberIds.includes(m.employee_id)),
         ...added.map((m,i)=>({...m,project_id:savedProjectId,employee_id:addIds[i]}))];
     }
-    closeProjectSheet();
+    if(sameDraft()){
+      if(projectEditVersion===editVersion){
+        showToast('Проект сохранён');
+        closeProjectSheet();
+      }else showToast('Проект сохранён. Новые правки ещё не записаны.');
+    }
     await loadAll();
   }catch(e){
     console.error(e);
-    showToast(mainRecordSaved?'Основные данные сохранены. Проверьте команду и повторите сохранение.':'Ошибка сохранения проекта. Данные формы сохранены — повторите попытку.');
+    if(token===session?.token){
+      showToast(mainRecordSaved?'Основные данные сохранены. Проверьте команду и бюджет проекта.':'Не удалось подтвердить сохранение проекта. Проверьте список перед повтором.');
+    }
   }finally{projectSaveInFlight=false;}
 }
 
 async function deleteProject(){
-  if(!editingProjectId) return;
+  const id=editingProjectId,draft=projectNumberDraftVersion,token=session?.token;
+  if(!id || projectSaveInFlight) return;
   try{
-    const p = state.projects.find(x=>x.id===editingProjectId);
-    const {error} = await sb.from('projects').update({deleted_at: new Date().toISOString()}).eq('id', editingProjectId);
+    const p = state.projects.find(x=>x.id===id);
+    const query=sb.from('projects').update({deleted_at:new Date().toISOString()}).eq('id',id).is('deleted_at',null);
+    const {data,error}=await (editingProjectLoadedAt?query.eq('updated_at',editingProjectLoadedAt):query.is('updated_at',null)).select('id').maybeSingle();
+    if(token!==session?.token)return;
     if(error) throw error;
-    await logAudit('project', editingProjectId, p ? p.name : '', 'delete', {});
+    if(!data){showToast('Проект уже изменён или удалён. Обновите карточку.');return;}
+    await logAudit('project', id, p ? p.name : '', 'delete', {});
+    if(token!==session?.token)return;
     showToast('Проект перемещён в корзину');
-    closeProjectSheet();
+    if(draft===projectNumberDraftVersion)closeProjectSheet();
     await loadAll();
   }catch(e){
     console.error(e);

@@ -12,6 +12,7 @@
   }
   function resetDirty(el){ if(el) el.dataset.dirty='0'; }
   function markDirtyFromEvent(e){
+    if(e.target.matches('#kp-saved-search,#kp-project-search,#ct-history-search,#ct-project-search,#pf-kp-attach-select,#kp-show-company,#kp-show-card,#kp-show-account'))return;
     const el=overlayIds.map(id=>document.getElementById(id)).find(o=>o&&o.contains(e.target)&&visibleOverlay(o));
     if(el && !e.target.matches('button')) el.dataset.dirty='1';
     const view=e.target.closest?.('#view-kp,#view-contracts');
@@ -42,7 +43,16 @@
       }
     }
 
-    const leavesProject=e.target.closest?.('#pf-create-kp,#pf-create-contract,#pf-open-as-object');
+    const kpView=document.getElementById('view-kp');
+    if(kpView?.classList.contains('active')){
+      if(e.target.closest?.('#kpNewBtn,[data-open-kp]') && kpView.dataset.dirty==='1' &&
+         !confirm('В КП есть несохранённые изменения. Продолжить без сохранения?')){
+        e.preventDefault();e.stopImmediatePropagation();
+        return;
+      }
+      if(e.target.closest?.('#kpAddService,#kpServicesList button,#kp-payment-method button'))kpView.dataset.dirty='1';
+    }
+    const leavesProject=e.target.closest?.('#pf-create-kp,#pf-create-contract,#pf-open-as-object,#pf-kp-list [onclick^="loadKpFormById"],#pf-contract-list [data-open-contract-id]');
     const projectOverlay=document.getElementById('projectSheetOverlay');
     if(leavesProject && projectOverlay?.classList.contains('active') && projectOverlay.dataset.dirty==='1'){
       if(!confirm('В карточке проекта есть несохранённые изменения. Продолжить и потерять их?')){

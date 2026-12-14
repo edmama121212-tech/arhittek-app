@@ -98,8 +98,13 @@ function validateContractPricing(){
     return false;
   }
   const advance = Number(ctField('advance-pct').value);
-  if (p.mode === 'markup' && (!Number.isFinite(advance) || advance < 0 || advance > 100 || ctRound(advance) !== advance)) {
+  if (ctField('advance-pct').validity.badInput || !Number.isFinite(advance) || advance < 0 || advance > 100 || ctRound(advance) !== advance) {
     showToast('Укажите аванс от 0 до 100% с точностью до двух знаков после запятой');
+    return false;
+  }
+  const start=ctField('start'),end=ctField('end');
+  if(start.validity.badInput || end.validity.badInput || (start.value && end.value && end.valueAsNumber<start.valueAsNumber)){
+    showToast('Проверьте даты договора. Окончание не может быть раньше начала.');
     return false;
   }
   if(p.mode==='manual'&&price!==''&&!validTotal){

@@ -4,6 +4,14 @@
 let paymentType = 'advance';
 let paymentProjectId = null;
 let paymentAdvanceOnly = false;
+let paymentFormVersion = 0;
+let paymentRecoveryIds = [];
+let paymentNotice = '';
+const paymentStoragePrefix=(owner,project)=>'arhittek-payment:'+owner+':'+project+':';
+function pendingProjectPaymentIds(owner,project){
+  const prefix=paymentStoragePrefix(owner,project);
+  return Object.keys(localStorage).filter(key=>key.startsWith(prefix)).map(key=>key.slice(prefix.length));
+}
 
 function projectAdvanceRecipients(project){
   return [...new Set([project?.employee_id,project?.co_employee_id].filter(id=>id&&findEmployee(id)&&
@@ -97,7 +105,7 @@ function updateProjectPaymentHint(){
   if(paymentAdvanceOnly)document.getElementById('payment-save').disabled=paymentSaveInFlight||!earlyFee;
   document.getElementById('payment-before-fields').hidden=!PROJECT_RECEIPT_TYPES.includes(paymentType);
   document.getElementById('payment-save').textContent=earlyFee?'Сохранить аванс':'Сохранить платёж';
-  document.getElementById('payment-hint').textContent=hint;
+  document.getElementById('payment-hint').textContent=paymentNotice+hint;
   renderProjectPayrollBalanceChoice(project);
 }
 document.getElementById('payment-amount').addEventListener('input',updateProjectPaymentHint);
@@ -105,8 +113,14 @@ document.getElementById('payment-date').addEventListener('input',updateProjectPa
 document.getElementById('payment-payee').addEventListener('change',updateProjectPaymentHint);
 
 function openPaymentSheet(projectId,{advanceOnly=false}={}){
+  paymentFormVersion++;
+  paymentNotice='';
   paymentProjectId = projectId || editingProjectId;
   if(!paymentProjectId) return;
+  // Each open form has its own intent. An already-open tab must not pick
+  // up a UUID another tab allocated later, even for the same project.
+  try{paymentRecoveryIds=pendingProjectPaymentIds(session?.employeeId,paymentProjectId);}
+  catch{showToast('Нет доступа к памяти устройства. Проверьте настройки браузера.');return;}
   paymentAdvanceOnly=advanceOnly;
   paymentType=advanceOnly?'fee_payment':'advance';
   const p=state.projects.find(p=>p.id===paymentProjectId);
@@ -122,7 +136,8 @@ function openPaymentSheet(projectId,{advanceOnly=false}={}){
   document.getElementById('payment-note').value = '';
   document.getElementById('payment-date').max = financeToday();
   document.getElementById('payment-date').value = financeToday();
-  document.querySelector('#payment-type [data-value="expense"]').hidden=!isConstructionProject(p);
+  document.querySelectorAll('#payment-type [data-value="expense"],#payment-type [data-value="withdrawal"]')
+    .forEach(button=>button.hidden=!isConstructionProject(p));
   const ids=advanceOnly?projectAdvanceRecipients(p):[...new Set([p?.employee_id,p?.co_employee_id,
     ...projectRolePayoutEntries(paymentProjectId).map(r=>r.payee_employee_id),
     ...(state.ledger||[]).filter(r=>r.project_id===paymentProjectId&&r.payroll_advance&&!r.deleted_at).map(r=>r.payee_employee_id)
@@ -137,6 +152,7 @@ function openPaymentSheet(projectId,{advanceOnly=false}={}){
 
 document.querySelectorAll('#payment-type .yn-btn').forEach(btn=>{
   btn.addEventListener('click', ()=>{
+    if(paymentSaveInFlight)paymentFormVersion++;
     document.querySelectorAll('#payment-type .yn-btn').forEach(b=>b.classList.remove('selected'));
     btn.classList.add('selected');
     paymentType = btn.dataset.value;
@@ -155,6 +171,59 @@ document.querySelectorAll('#payment-type .yn-btn').forEach(btn=>{
 });
 
 let paymentSaveInFlight=false;
+document.getElementById('paymentSheetOverlay').addEventListener('input',()=>{
+  if(paymentSaveInFlight)paymentFormVersion++;
+});
+// Persist a separate UUID and one-way fingerprint per unconfirmed request.
+// Amounts, dates, session tokens and comments are never stored here.
+async function submitProjectPayment(payload,actor,recovery){
+  const client=sb;
+  const previous=recovery[0];
+  const id=previous||crypto.randomUUID();
+  const key=paymentStoragePrefix(actor.employeeId,payload.project_id)+id;
+  const signature=JSON.stringify([payload,window.ARHITTEKFinanceWorkspace?.selectedWallet()||null]);
+  const hash=crypto.subtle?await crypto.subtle.digest('SHA-256',new TextEncoder().encode(signature)):null;
+  const fingerprint=hash?Array.from(new Uint8Array(hash)).join('-'):'';
+  const clear=()=>{
+    localStorage.removeItem(key);
+    if(recovery[0]===id)recovery.shift();
+  };
+  const request=async body=>{
+    const {data,error}=await client.rpc('save_project_payment',{p_operation:id,p_payload:body});
+    if(error)throw error;
+    if(data?.id!==id||!['unknown','posted','reversed'].includes(data.state)||
+      (data.state!=='unknown'&&data.project_id!==payload.project_id))throw new Error('Проверьте журнал платежей');
+    return data;
+  };
+  if(previous){
+    showToast('Проверяем предыдущий платёж…');
+    const prior=await request(null);
+    const changed=!fingerprint||localStorage.getItem(key)!==fingerprint;
+    if(prior.state!=='unknown'){
+      clear();return {...prior,preserveDraft:changed};
+    }
+    if(changed&&!confirm('Предыдущий платёж пока не подтверждён. Данные изменились. Отправить текущие данные под тем же номером операции?')){
+      return {...prior,preserveDraft:true};
+    }
+  }
+  if(actor.token!==session?.token||!session?.isAdmin)throw new Error('Войдите снова');
+  localStorage.setItem(key,fingerprint);
+  if(!previous)recovery.unshift(id);
+  try{
+    const result=await request(payload);
+    if(result.state==='unknown')throw new Error('Не получено подтверждение');
+    clear();return result;
+  }catch(error){
+    if(/^(22|23|40|42)/.test(error?.code||'')||error?.code==='PGRST202'){
+      clear();throw error;
+    }
+    if(actor.token!==session?.token)throw error;
+    showToast('Проверяем, прошёл ли платёж…');
+    const result=await request(null);
+    if(result.state==='unknown')throw error;
+    clear();return result;
+  }
+}
 function projectFeePaidField(project,entry){
   if(!project||project.fee_base==='m2')return null;
   const payee=entry?.payee_employee_id;
@@ -168,12 +237,14 @@ async function savePayment(){
   if(!session?.isAdmin){showToast('Финансовые операции сохраняет администратор');return;}
   const projectId = paymentProjectId || editingProjectId;
   if(!projectId) return;
-  const amount = parseFloat(document.getElementById('payment-amount').value);
+  const amount = Number(document.getElementById('payment-amount').value);
   const entry_date = document.getElementById('payment-date').value || financeToday();
   const note = document.getElementById('payment-note').value.trim();
 
   if(entry_date>financeToday()){showToast('Укажите день, когда деньги уже поступили или были выплачены');return;}
   if(!Number.isFinite(amount) || amount <= 0){ showToast('Укажите сумму платежа'); return; }
+  const cents=Math.round(amount*100);
+  if(!Number.isSafeInteger(cents)||amount!==cents/100){showToast('Укажите сумму с точностью до копейки');return;}
   if(paymentType === 'withdrawal' && !note){ showToast('Укажите причину вывода средств'); return; }
 
   const p = state.projects.find(x=>x.id===projectId);
@@ -197,56 +268,38 @@ async function savePayment(){
 
   const historical=document.getElementById('payment-before-start').checked;
   if(historical&&!PROJECT_RECEIPT_TYPES.includes(paymentType)){showToast('Прежняя оплата доступна только для поступлений клиента');return;}
-  const updates = {};
-  if(paymentType === 'fee_payment'&&!payrollAdvance){
-    const field=projectFeePaidField(p,{payee_employee_id:payeeEmployeeId});
-    if(field)updates[field]=(Number(p[field])||0)+amount;
-  }else if(PROJECT_RECEIPT_TYPES.includes(paymentType)){
-    const newAdvance = (Number(p.advance)||0) + amount;
-    updates.advance = newAdvance;
-    updates.balance = Math.max(0, (Number(p.price)||0) - newAdvance);
-  }
-
+  const actor={employeeId:session.employeeId,token:session.token};
+  const version=paymentFormVersion;
+  const current=()=>session?.token===actor.token&&session?.isAdmin;
+  const sameSheet=()=>version===paymentFormVersion&&current();
+  paymentNotice='';
   paymentSaveInFlight=true;
   document.getElementById('payment-save').disabled=true;
   showToast('Сохранение…');
-  let insertedPayment=null,projectSynced=false;
+  let confirmed=null;
   try{
     const t = ledgerTypeLabels[paymentType];
     const title=payrollAdvance?'Аванс за проект':t?.label||'Платёж';
     const description=paidInBalanceCheck?(note||title):(window.ARHITTEKCash?.operationDescription?.('payment-note',note||title)||note||title);
-    const {data, error} = await sb.from('ledger_entries').insert({
-      type: paymentType, project_id: projectId, description, amount, entry_date,
+    confirmed=await submitProjectPayment({
+      type:paymentType,project_id:projectId,description,amount,entry_date,
       ...(paymentType==='fee_payment'?{payee_employee_id:payeeEmployeeId}:{}),
       ...(payrollAdvance?{payroll_advance:true}:{}),
       ...(paidInBalanceCheck?{paid_in_balance_check:paidInBalanceCheck}:{}),
-      received_by: session ? session.employeeId : null,
       received_before_start:historical,
-    }).select().single();
-    if(error) throw error;
-    insertedPayment=data;
-
-    if(isConstructionProject(p)){
-      const finAfterPayment = getConstructionFinancials(p, [...(state.ledger||[]), data]);
-      updates.balance=finAfterPayment.balance;
-      if(CONSTRUCTION_INCOME_TYPES.includes(paymentType))updates.advance=finAfterPayment.received;
-    }
-    if(Object.keys(updates).length){
-      let query=sb.from('projects').update(updates).eq('id',projectId);
-      for(const field of Object.keys(updates)) query=p[field]==null?query.is(field,null):query.eq(field,p[field]);
-      const {data:updated,error:projErr}=await query.select().maybeSingle();
-      if(projErr) throw projErr;
-      if(!updated) throw new Error('Проект изменился на другом устройстве. Обновите данные перед повтором.');
-    }
-    projectSynced=true;
-
-    await logAudit('project', projectId, p.name, 'update', {
-      payment: {old:null, new: `${title} — ${fmtMoney(amount)}${note?' ('+note+')':''}`}
+    },actor,paymentRecoveryIds);
+    if(!current())return;
+    if(!confirmed.repeated&&!confirmed.preserveDraft)await logAudit('project',projectId,p.name,'update',{
+      payment:{old:null,new:title+' — '+fmtMoney(amount)+(note?' ('+note+')':'')}
     });
-
-    document.getElementById('paymentSheetOverlay').classList.remove('active');
-    showToast(payrollAdvance?'Аванс сохранён':'Платёж сохранён');
+    if(!current())return;
+    if(sameSheet()&&!confirmed.preserveDraft)document.getElementById('paymentSheetOverlay').classList.remove('active');
+    showToast(confirmed.preserveDraft?'Новый платёж не отправлен. Проверьте введённые данные.':
+      confirmed.state==='reversed'?'Предыдущий платёж отменён. Нового платежа нет':
+      confirmed.repeated?'Предыдущий платёж уже сохранён. Повторной записи нет':
+      payrollAdvance?'Аванс сохранён':'Платёж сохранён');
     await loadAll();
+    if(!current())return;
 
     // Refresh project sheet fields with updated values
     if(editingProjectId === projectId){
@@ -255,6 +308,10 @@ async function savePayment(){
         document.getElementById('pf-advance').value = updated.advance ?? '';
         document.getElementById('pf-balance').value = updated.balance ?? '';
         document.getElementById('pf-feepaid').value = updated.fee_paid ?? '';
+        document.getElementById('pf-co-feepaid').value = updated.co_fee_paid ?? '';
+        // Advance the editor lock only across our own committed write.
+        if(confirmed.updated_at&&confirmed.previous_updated_at===editingProjectLoadedAt&&
+          updated.updated_at===confirmed.updated_at)editingProjectLoadedAt=confirmed.updated_at;
       }
       renderPaymentHistory(projectId);
       renderFeeSummaryForProject(updated);
@@ -267,15 +324,22 @@ async function savePayment(){
       if(updatedObj) renderObjectSummary(updatedObj);
     }
   }catch(e){
-    console.error(e);
-    if(insertedPayment&&!projectSynced){
-      const rollback=await sb.from('ledger_entries').update({deleted_at:new Date().toISOString()}).eq('id',insertedPayment.id);
-      showToast(rollback.error?'Не удалось завершить платёж. Проверьте журнал перед повтором':'Платёж не сохранён: данные проекта изменились или недоступны');
-    }else showToast(ARHITTEKCash.insufficientFundsNotice(e)||(projectSynced?'Платёж сохранён. Обновите страницу для проверки':'Платёж не сохранён. Проверьте журнал перед повтором'));
-    await loadAll();
+    if(!current())return;
+    const rejected=/^(22|23|40|42)/.test(e?.code||'');
+    const message=confirmed?'Платёж проверен. Обновите страницу для сверки':
+      ARHITTEKCash.insufficientFundsNotice(e)||
+      (e?.code==='PGRST202'?'Сервис платежей ещё не обновлён. Платёж не отправлен':
+      rejected?(e.message||'Платёж отклонён. Проверьте сумму и дату'):
+      'Нет подтверждения. Повторите отправку без изменения данных. Сначала проверим предыдущий платёж.');
+    showToast(message);
+    if(rejected||confirmed)await loadAll();
   }finally{
     paymentSaveInFlight=false;
-    updateProjectPaymentHint();
+    if(sameSheet()&&confirmed?.preserveDraft){
+      const status=confirmed.state==='posted'?'уже сохранён':confirmed.state==='reversed'?'отменён':'не подтверждён';
+      paymentNotice='Предыдущий платёж '+status+'. Новый платёж не отправлен. Проверьте сумму и дату перед сохранением. ';
+    }
+    if(current())updateProjectPaymentHint();
   }
 }
 

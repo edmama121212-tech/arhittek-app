@@ -40,6 +40,8 @@ async function run() {
     assert(!Object.hasOwn(offer.link, 'label'));
     assert.equal((await payload('valid-one-floor-houses-link', mode)).link.source, null);
     assert.equal(offer.individual_design_rate, 450);
+    assert.equal(offer.cards[0].total_area,'482,51');
+    assert.equal(offer.cards[0].price,'33776');
     assert.deepEqual(offer.cards.map(card => card.id), ['a']);
     assert(!Object.hasOwn(offer.cards[0], 'pdf_import_meta'));
     if (mode) assert.deepEqual(Object.keys(offer.cards[0]).sort(), ['id', 'price', 'total_area']);
@@ -84,9 +86,9 @@ async function run() {
       assert.match(whatsapp.searchParams.get('text'), /Каталог из Facebook\./);
       assert.equal(await box.getByRole('link', {name:'Позвонить',exact:true}).getAttribute('href'), 'tel:+79226593872');
       const money = async element => (await element.textContent()).replace(/\s/g, '');
-      assert.equal(await money(box.locator('.catalog-price-value').first()), '33776₽');
-      assert.equal(await money(box.locator('.catalog-price-option--individual .catalog-price-value')), '217129,5₽');
-      assert.equal(await page.locator('.stat-area').textContent(), '482,51');
+      assert.equal(await money(box.locator('.catalog-price-value').first()), '34000₽');
+      assert.equal(await money(box.locator('.catalog-price-option--individual .catalog-price-value')), '217000₽');
+      assert.equal(await page.locator('.stat-area').textContent(), '483');
       const layout = await box.evaluate(el => {
         const comparison = el.querySelector('.catalog-price-option--individual .catalog-price-value');
         const ready = el.querySelector('.catalog-price-value');
@@ -111,12 +113,12 @@ async function run() {
       // The real lightweight API path reads the same tariff even after it is renamed.
       await db.exec("update kp_catalog set rate=500, name='Текущая ставка'");
       await page.evaluate(() => refreshCatalogPrices());
-      assert.equal(await money(box.locator('.catalog-price-option--individual .catalog-price-value')), '241255₽');
+      assert.equal(await money(box.locator('.catalog-price-option--individual .catalog-price-value')), '241000₽');
       await db.exec("update project_cards set total_area='100,25' where id='a'");
       await page.evaluate(() => refreshCatalogPrices());
-      assert.equal(await money(box.locator('.catalog-price-option--individual .catalog-price-value')), '50125₽');
-      assert.equal(await page.locator('.stat-area').textContent(), '100,25');
-      assert.equal(await money(box.locator('.catalog-price-value').first()), '33776₽');
+      assert.equal(await money(box.locator('.catalog-price-option--individual .catalog-price-value')), '50000₽');
+      assert.equal(await page.locator('.stat-area').textContent(), '100');
+      assert.equal(await money(box.locator('.catalog-price-value').first()), '34000₽');
       await db.exec("update project_cards set total_area=null where id='a'");
       await page.evaluate(() => refreshCatalogPrices());
       assert.equal(await box.locator('.catalog-price-option--individual .catalog-price-value').count(), 0);

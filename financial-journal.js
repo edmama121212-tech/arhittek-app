@@ -193,15 +193,33 @@ function transfer(){
  if(!sources.length){showToast('Свободных денег компании для распределения нет. Гонорар за стройку записывается в карточке объекта.');return;}
  const destinations=['reserve','amortization',...projects.filter(p=>!p.deleted_at&&!sites.has(p.id)).map(p=>'project:'+p.id)];
  const select=(id,keys)=>'<select id="'+id+'">'+keys.map(k=>'<option value="'+esc(k)+'">'+esc(accountName(k))+(id==='journalFrom'?' · '+money(b[k]):'')+'</option>').join('')+'</select>';
- sheet('Распределить имеющиеся деньги','<p>Гонорар за стройку записывается в карточке объекта.</p><label class="field">Откуда'+select('journalFrom',sources)+'</label><label class="field">Куда'+select('journalTo',destinations)+'</label>'+field('Сумма','journalTransferAmount')+reasonField(),async()=>{
+ sheet('Распределить имеющиеся деньги','<p>Перенос между назначениями сохраняет баланс компании. Гонорар за стройку записывается в карточке объекта.</p><label class="field">Откуда'+select('journalFrom',sources)+'</label><label class="field">Куда'+select('journalTo',destinations)+'</label>'+field('Сумма','journalTransferAmount')+reasonField()+'<div class="fw-impact" id="journalTransferPreview" role="status"></div>',async()=>{
   const from=$('journalFrom').value,to=$('journalTo').value;
   if(!sources.includes(from)||!destinations.includes(to))throw new Error('Выберите источник и назначение денег компании');
-  return {command:'transfer',revision:snap.revision,payload:{from,to,amount:positive('journalTransferAmount'),reason:reason()}};
+  if(from===to)throw new Error('Выберите другое назначение.');
+  const amount=positive('journalTransferAmount');
+  if(amount<=0)throw new Error('Укажите сумму больше нуля.');
+  if(amount>num(b[from]))throw new Error('Сумма превышает остаток по выбранному источнику.');
+  if(state.financialJournal?.revision!==snap.revision)throw new Error('Данные изменились. Откройте распределение заново.');
+  return {command:'transfer',revision:snap.revision,payload:{from,to,amount,reason:reason()}};
  });
+ const source=$('journalFrom'),target=$('journalTo'),amount=$('journalTransferAmount');
+ const update=()=>{
+  const from=source.value,to=target.value,cents=Math.round(amount.valueAsNumber*100);
+  const move=(account,change)=>accountName(account)+' '+money(b[account])+' → '+money((Math.round(num(b[account])*100)+change)/100);
+  let impact='Укажите сумму для предварительного расчёта.';
+  if(from===to)impact='Выберите другое назначение.';
+  else if(cents>Math.round(num(b[from])*100))impact='Сумма превышает остаток по выбранному источнику.';
+  else if(cents>0&&amount.validity.valid)impact=move(from,-cents)+'\n'+move(to,cents)+'\nИзменение денег компании 0 ₽';
+  $('journalTransferPreview').textContent=impact;
+ };
+ if(source.value===target.value)target.selectedIndex=1;
+ source.onchange=target.onchange=amount.oninput=update;update();
 }
 function reconcile(){const snap=state.financialJournal;sheet('Повторная сверка','<p>Все деньги по журналу: '+money(total(snap.balances))+'. Разница будет отдельной записью с вашей причиной и изменит свободный резерв.</p>'+field('Все деньги фактически','journalCash')+reasonField()+'<label><input type="checkbox" role="switch" id="journalChecked"> Фактическую сумму проверил</label>',async()=>{if(!$('journalChecked').checked)throw new Error('Подтвердите сверку');return {command:'reconcile',revision:snap.revision,payload:{cash:positive('journalCash'),reason:reason(),confirmed:true}};});}
 async function adjustReserve(){
  if(!ready())return;
+ if(state.financialJournal?.workspace?.version===2)return window.ARHITTEKFinanceWorkspace?.openTools('accounts');
  const first=await rpc('get_financial_journal');await loadAll();const snap=state.financialJournal;
  if(!ready()||!valid(snap)||first.active!==snap.active||first.revision!==snap.revision||first.fingerprint!==snap.fingerprint)throw new Error('Данные изменились. Повторите корректировку');
  const current=snap.active?budget(state):ARHITTEKBudget.calculate(state,ARHITTEKCash.day());
@@ -218,7 +236,7 @@ async function adjustReserve(){
  const preview=()=>{const target=Number($('journalReserve').value);$('journalReservePreview').textContent=$('journalReserve').value!==''&&Number.isFinite(target)&&target>=0?'Изменение резерва: '+money(target-before)+'. Все деньги после корректировки: '+money(cash+target-before):'';};
  $('journalReserve').addEventListener('input',preview);preview();
 }
-function reverse(id){const snap=state.financialJournal,o=[...snap.operations,...(snap.history||[])].find(x=>x.id===id);if(!o)return;sheet('Отмена финансовой записи','<p>'+esc(o.reason)+'</p><p>Исходная запись сохранится в истории. Сервер проверит, что зависимые распределения позволяют отмену.</p>'+reasonField(),async()=>({command:'reverse',revision:snap.revision,payload:{operation:id,reason:reason()}}));}
+function reverse(id){const snap=state.financialJournal,o=[...(snap.operations||[]),...(snap.history||[])].find(x=>x.id===id);if(!o)return;sheet('Отмена финансовой записи','<p>'+esc(o.reason)+'</p><p>Исходная запись сохранится в истории. Сервер проверит, что зависимые распределения позволяют отмену.</p>'+reasonField(),async()=>({command:'reverse',revision:snap.revision,payload:{operation:id,reason:reason()}}));}
 function panel(id,html){let p=$('cash-panel-'+id);if(!p){const target=document.querySelector('.finance-visual-panel[data-fin-panel="'+id+'"]');if(!target)return;target.classList.add('cash-managed');p=document.createElement('section');p.id='cash-panel-'+id;target.appendChild(p);}p.innerHTML=html;}
 const btn=(text,action,id='')=>'<button class="btn btn-secondary" data-journal="'+action+'" data-id="'+esc(id)+'">'+esc(text)+'</button>';
 const row=(label,value)=>'<div class="fee-row"><div class="fl">'+esc(label)+'</div><div class="fv">'+money(value)+'</div></div>';
@@ -227,12 +245,16 @@ function displayedBalance(label,value,shortfall='Не покрыто деньг�
 }
 function renderFinance(){
  if(!owner())return;const snap=state.financialJournal;
+ if(snap?.active&&!valid(snap)){
+  for(const id of ['overview','reserve','amortization'])panel(id,'<p role="alert">Загрузите полный журнал перед изменением остатков.</p>');
+  return;
+ }
  if(!snap?.active){const el=$('cash-panel-reserve');if(el&&!$('journalPending'))el.insertAdjacentHTML('afterbegin',pendingButton());
   if(el&&!el.querySelector('[data-journal="adjust-reserve"]'))el.insertAdjacentHTML('afterbegin',btn('Корректировать резерв','adjust-reserve')+'<details class="card"><summary>История корректировок резерва</summary>'+(state.cashCounts||[]).filter(o=>o.changes?.reserve_adjustment).map(o=>{const a=o.changes.reserve_adjustment;return '<div class="card"><strong>'+esc(o.changes.cash_count?.new?.note)+'</strong><p>'+esc(new Date(o.created_at).toLocaleString('ru-RU'))+'</p>'+displayedBalance('Свободно до операции',a.before,'Не покрыто до операции')+displayedBalance('Свободно после операции',a.after,'Не покрыто после операции')+row('Изменение',a.delta)+'</div>';}).join('')+'</details>');return;}
  if($('cashMonthPicker')){$('cashMonthPicker').hidden=false;if(!$('journalPeriodNote')){const note=document.createElement('p');note.id='journalPeriodNote';note.className='note';note.textContent='Месяц относится к спискам поступлений и выплат. Подтверждённые остатки показаны на текущий момент.';$('cashMonthPicker').appendChild(note);}}
  const b=budget(state),companyBalance=snap.workspace?.company_cash??round(b.cashBalance-b.constructionHeld);
  const summary='<div class="card"><h3>Текущие подтверждённые остатки</h3>'+displayedBalance('Баланс компании',companyBalance,'Недостача по учёту денег')+row('Деньги проектов и заказчиков',b.projectsHeld)+row('Зарезервировано команде',b.teamHeld)+row('Зарезервировано на расходы',b.costsHeld)+row('Амортизация',b.amortization)+displayedBalance('Свободно для расходов',b.companyReserve)+'<p class="note">Подтверждено сервером · запись №'+snap.revision+'. Обычные правки карточек не изменяют эти суммы.</p></div>';
- const operations=[...snap.operations,...(snap.history||[])],reversed=new Set(operations.map(o=>o.reverses).filter(Boolean));
+ const operations=[...(snap.operations||[]),...(snap.history||[])],reversed=new Set(operations.map(o=>o.reverses).filter(Boolean));
  const history='<details class="card"><summary>Журнал · '+operations.length+' записей</summary>'+operations.map(o=>'<div class="card"><strong>'+esc(o.reason)+'</strong><p class="note">'+esc(new Date(o.created_at).toLocaleString('ru-RU'))+' · '+esc(findEmployee(o.actor)?.name||'Владелец')+'</p>'+row('Изменение всех денег',o.cash_delta)+row('Изменение свободного резерва',o.changes.reserve||0)+displayedBalance('Свободно до операции',num(o.balances_after.reserve)-num(o.changes.reserve),'Не покрыто до операции')+displayedBalance('Свободно для расходов',o.balances_after.reserve)+(o.kind!=='activate'&&!o.reverses&&!o.is_reversed&&!reversed.has(o.id)?btn('Отменить с причиной','reverse',o.id):'<p class="note">'+(o.is_reversed||reversed.has(o.id)?'Отменено отдельной записью':'Зафиксировано')+'</p>')+'</div>').join('')+(snap.moreHistory===false||operations.length<100?'':btn('Показать более ранние операции','history'))+'</details>';
  panel('overview',summary+btn('Добавить доход компании','income')+history);
  panel('reserve','<div class="finance-v-hero reserve-hero"><span>Свободно для расходов</span><strong data-company-reserve>'+money(Math.max(0,b.companyReserve))+'</strong></div>'+summary+btn('Корректировать резерв','adjust-reserve')+btn('Распределить деньги','transfer')+btn('Сверить все деньги','reconcile')+'<details class="card"><summary>Финансовое закрытие проектов</summary>'+(state.projects||[]).map(p=>'<div class="card"><strong>'+esc(p.name)+'</strong>'+row('Деньги проекта',snap.balances['project:'+p.id])+(ARHITTEKCash.constructionProject(state,p)?'<p class="note">Средства заказчика. Вознаграждение компании — через «Распределить деньги» с основанием.</p>':/заверш/i.test(findStatus(p.status_id)?.name||'')?btn('Проверить финансовое закрытие','close',p.id):'<p class="note">После завершения появится расчёт для подтверждения.</p>')+'</div>').join('')+'</details>'+history);
@@ -240,7 +262,7 @@ function renderFinance(){
  // Existing cash forms, invoice payment and payroll controls are retained by the caller.
 }
 async function olderHistory(){
- const snap=state.financialJournal,actor=session.employeeId,token=session.token,ops=[...snap.operations,...(snap.history||[])];
+ const snap=state.financialJournal,actor=session.employeeId,token=session.token,ops=[...(snap.operations||[]),...(snap.history||[])];
  const rows=await rpc('get_financial_journal_history',{p_before:Math.min(...ops.map(o=>o.revision))});
  if(!owner()||session.employeeId!==actor||session.token!==token||state.financialJournal!==snap)return;
  if(!Array.isArray(rows))throw new Error('Не удалось загрузить историю');
@@ -250,10 +272,10 @@ async function reverseProjectPayment(sourceId){
  if(!ready()){showToast('Обновите финансовые данные перед отменой платежа');return;}
  const snap=state.financialJournal,actor={employee:session.employeeId,token:session.token};
  const current=()=>state.financialJournal===snap&&owner()&&actor.employee===session.employeeId&&actor.token===session.token;
- const operations=()=>[...snap.operations,...(snap.history||[])];
+ const operations=()=>[...(snap.operations||[]),...(snap.history||[])];
  const source=()=>operations().find(o=>o.source_table==='ledger_entries'&&o.source_id===sourceId);
  let original=source();
- while(!original&&snap.operations.length===100&&snap.moreHistory!==false){
+ while(!original&&snap.operations?.length===100&&snap.moreHistory!==false){
   await olderHistory();
   if(!current())return;
   original=source();

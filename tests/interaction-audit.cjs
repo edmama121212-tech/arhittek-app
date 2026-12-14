@@ -7,8 +7,9 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE||undefined,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage'],headless:true});
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
- await context.addInitScript({path:path.join(__dirname,'mock.js')});
+ await context.addInitScript({content:'if(window===window.top){\n'+fs.readFileSync(path.join(__dirname,'mock.js'),'utf8')+'\n}'});
  await context.addInitScript(()=>{
+  if(window!==window.top)return;
   sessionStorage.removeItem('arhittek_ui_route_v1');
   window.__heldQueries=[];window.__queryHold=null;
   const create=supabase.createClient;

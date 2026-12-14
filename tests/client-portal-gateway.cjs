@@ -29,10 +29,37 @@ await check('Client accounting uses scoped journal totals and the agreed fee',()
  assert.equal(toSnapshot(f,finance,validateSnapshot).accounting.fee_remaining_kopeks,null);
  f.accounting.fee_agreed=20000;
  assert.equal(toSnapshot(f,finance,validateSnapshot).accounting.fee_remaining_kopeks,0);
+ f.accounting.spent='120001.60';
  f.accounting.remaining='-1.10';
  assert.equal(toSnapshot(f,finance,validateSnapshot).accounting.remaining_kopeks,-110);
  f.accounting.spent='100.001';
  assert.throws(()=>toSnapshot(f,finance,validateSnapshot));
+});
+await check('Client summary reconciles signed movements and withholds all three inconsistent numbers',()=>{
+ const f=fixture();
+ f.accounting={received:115000,spent:100000,remaining:999999,fee_from_budget:10000,fee_paid:25000,fee_agreed:20000};
+ for(const remaining of [999999,'15000.01',null]){
+  f.accounting.remaining=remaining;
+  const {accounting:a}=toSnapshot(f,finance,validateSnapshot);
+  assert.deepEqual([a.received_kopeks,a.spent_kopeks,a.remaining_kopeks],[null,null,null]);
+  assert.equal(a.fee_paid_kopeks,2500000);
+ }
+ f.accounting.remaining=15000;
+ assert.equal(toSnapshot(f,finance,validateSnapshot).accounting.remaining_kopeks,1500000);
+});
+await check('A missing or fast device stage timestamp leaves the budget visible without a false completion date',()=>{
+ const f=fixture();
+ f.accounting={received:115000,spent:100000,remaining:15000,fee_from_budget:0,fee_paid:0,fee_agreed:15000};
+ const time=Date.parse(f.generated_at);
+ for(const shift of [null,1000,60000,0,-1000]){
+  const stamp=shift===null?null:new Date(time+shift).toISOString();
+  f.stages=[{id:id(17),project_id:pid,name:'Отделка',done:true,done_at:stamp,due_date:null}];
+  const {stages:[stage],accounting}=toSnapshot(f,finance,validateSnapshot,time);
+  assert.equal(accounting.remaining_kopeks,1500000);
+  const verified=shift!==null&&shift<=0;
+  assert.equal(stage.status,verified?'completed':'reported');
+  assert.equal(stage.completed_at,verified?stamp:null);
+ }
 });
 await check('Live material and work invoices accrue on top while fee receipts leave the object budget unchanged',()=>{
  const f=fixture(),accounting={received:100000,spent:65000,remaining:35000,fee_from_budget:0,fee_paid:0,fee_agreed:null};

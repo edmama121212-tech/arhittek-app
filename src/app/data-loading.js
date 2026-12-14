@@ -175,10 +175,12 @@ async function loadAllData(){
     }catch(e){setSyncStatus('off','нет связи');showToast('Не удалось загрузить список сотрудников');}
     showLoginScreen();loadAllInFlight=false;return;
   }
-  const accessActor={employeeId:session.employeeId,token:session.token};
+  let accessActor={employeeId:session.employeeId,token:session.token,generation:accessGeneration};
+  const currentAccess=()=>accessActor.generation===accessGeneration&&accessActor.employeeId===session?.employeeId&&accessActor.token===session?.token;
   let accessConfirmed=false;
   try{
-    await verifyCurrentEmployeeAccess();
+    accessActor=await verifyCurrentEmployeeAccess();
+    if(!currentAccess()||!hasVerifiedAccess())return;
     accessConfirmed=true;
     const ownerRead=read=>isOwner()?read():Promise.resolve({data:[],error:null,count:0});
     const documentRead=read=>canUseDocuments()?read():Promise.resolve({data:[],error:null,count:0});
@@ -210,7 +212,7 @@ async function loadAllData(){
       loadStudioPreferences(),
     ]);
 
-    if(accessActor.employeeId!==session?.employeeId||accessActor.token!==session?.token||!hasVerifiedAccess())return;
+    if(!currentAccess()||!hasVerifiedAccess())return;
     // kpForms and stages are optional — may not exist until migrations run
     const errs = [proj,emp,cat,st,dept,led,photos,invs,tzForms,tzRefs,company,tsPay,compExp,compInc,counts,statusHistory,journal,salaryHistory].map(r=>r.error).filter(Boolean);
     if(errs.length) throw errs[0];
@@ -258,10 +260,12 @@ async function loadAllData(){
       sessionStorage.setItem('arhittek_frozen_tried','1');
       try{
         const {data: frozenData, error: frErr} = await sb.from('statuses').insert({name:'Заморожен'}).select('*').single();
+        if(!currentAccess())return;
         if(frErr) throw frErr;
         if(frozenData) state.statuses.push(frozenData);
       }catch(frErr){ console.warn('Не удалось создать статус «Заморожен» автоматически — возможно, нужно добавить вручную', frErr); }
     }
+    if(!currentAccess())return;
     state.departments = dept.data || [];
     // Автосоздание категории «Ландшафтный дизайн» в проектном отделе (self-install, одна попытка за сессию)
     if(session?.isAdmin && !state.categories.some(c=>(c.name||'').toLowerCase().includes('ландшафт')) && !sessionStorage.getItem('arhittek_landscape_tried')){
@@ -278,10 +282,12 @@ async function loadAllData(){
         const payloadCat = {name:'Ландшафтный дизайн'};
         if(deptId) payloadCat.department_id = deptId;
         const {data: lcData, error: lcErr} = await sb.from('categories').insert(payloadCat).select('*').single();
+        if(!currentAccess())return;
         if(lcErr) throw lcErr;
         if(lcData) state.categories.push(lcData);
       }catch(lcErr){ console.warn('Не удалось создать категорию «Ландшафтный дизайн» автоматически — возможно, нужно добавить вручную', lcErr); }
     }
+    if(!currentAccess())return;
     void refreshProjectNumbers();
     state.ledger = led.data || [];
     state.photos = photos.data || [];
@@ -331,11 +337,10 @@ async function loadAllData(){
       showLoginScreen();
     }
   }catch(e){
+    if(!currentAccess())return;
     console.error(e);
-    if(accessActor.employeeId===session?.employeeId&&accessActor.token===session?.token){
-      if(accessConfirmed)clearPrivateState();else revokeVerifiedAccess();
-      applyRole();
-    }
+    if(accessConfirmed)clearPrivateState();else revokeVerifiedAccess();
+    applyRole();
     const wasOk = document.getElementById('syncDot').classList.contains('off') === false;
     setSyncStatus('off', 'нет связи');
     state.financialDataReady=false;
@@ -355,7 +360,7 @@ async function loadAllData(){
 // (обычно скрытые) секции, что и renderAll(), когда данные приходят.
 async function loadDeferredData(){
   if(!isOwner())return;
-  const actor={employeeId:session.employeeId,token:session.token};
+  const actor={employeeId:session.employeeId,token:session.token,generation:accessGeneration};
   try{
     const [hist, trashProj, trashEmp, trashCat, trashLed, trashCompanyExpenses, trashCompanyIncome, trashTariffs] = await Promise.all([
       fetchAllRows(()=>sb.from('audit_log').select('*',{count:'exact'}).order('created_at', {ascending:false}),{maxRows:5000}),
@@ -367,7 +372,7 @@ async function loadDeferredData(){
       fetchAllRows(()=>sb.from('company_income').select('*',{count:'exact'}).not('deleted_at', 'is', null).order('deleted_at', {ascending:false})),
       fetchAllRows(()=>sb.from('kp_catalog').select('*',{count:'exact'}).not('deleted_at', 'is', null).order('deleted_at', {ascending:false})),
     ]);
-    if(!isOwner()||actor.employeeId!==session.employeeId||actor.token!==session.token)return;
+    if(!isOwner()||actor.generation!==accessGeneration||actor.employeeId!==session.employeeId||actor.token!==session.token)return;
     state.history = hist.error ? [] : (hist.data || []);
     state.trash = {
       projects: trashProj.error ? [] : (trashProj.data || []),

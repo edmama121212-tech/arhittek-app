@@ -542,6 +542,17 @@ check('Construction summary separates invoices, work, confirmed payments and com
   ['Осталось выплатить',18262.54],
  ]);assert.equal(JSON.stringify(app.state),before);
 });
+check('The owner sees an excess fee without an automatic refund or a budget change',()=>{
+ const app=cardFixture({financialJournal:{active:true,workspace:{
+  construction_cash_by_project:{object:15000},construction_budget_activity:{object:{received:115000,spent:100000}},
+  construction_fees_received:{object:270040.01},construction_fee_agreements:{object:270000},
+ }}});
+ const before=JSON.stringify(app.state),fin=app.getConstructionFinancials(object({}));
+ assert.equal(fin.excessFee,40.01);assert.equal(fin.remainingFee,0);
+ assert.equal(fin.budgetRemaining,15000);
+ assert.deepEqual(JSON.parse(JSON.stringify(app.constructionSummaryRows(fin).at(-1))),['Выплачено сверх начисленного',40.01]);
+ assert.equal(JSON.stringify(app.state),before);
+});
 check('Completed pre-journal objects show saved figures while recent objects use the live journal',()=>{
  const app=cardFixture({
   statuses:[{id:'closed',name:'Завершён'}],

@@ -241,29 +241,37 @@ function checkOverdueNotifications(){
   }
 }
 
-// Кнопка запроса разрешения в приложении
+// Keep the invitation in the overview flow so it never covers a form or a navigation target.
 function showNotifPrompt(){
-  if(!('Notification' in window)) return;
-  if(Notification.permission === 'granted') return;
-  // Показываем тост с предложением
-  setTimeout(()=>{
-    if(Notification.permission === 'default'){
-      const toast = document.createElement('div');
-      toast.style.cssText = `position:fixed;bottom:80px;left:50%;transform:translateX(-50%);width:calc(100% - 32px);max-width:448px;background:#1a2d45;border:1px solid rgba(61,143,224,0.3);border-radius:14px;padding:14px 16px;z-index:9999;display:flex;align-items:center;gap:12px;box-shadow:0 8px 32px rgba(0,0,0,0.4);`;
-      toast.innerHTML = `
-        <div style="font-size:24px;">🔔</div>
-        <div style="flex:1;">
-          <div style="font-size:13px;font-weight:600;margin-bottom:2px;">Включить уведомления?</div>
-          <div style="font-size:11px;color:rgba(255,255,255,0.5);">Сообщения заказчиков, просрочки и важные события</div>
-        </div>
-        <button onclick="requestNotificationPermission().then(ok=>{ if(ok) showToast('Уведомления включены'); this.closest('[data-notif-toast]').remove(); })" style="background:var(--blue);color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">Включить</button>
-        <button onclick="this.closest('[data-notif-toast]').remove()" style="background:transparent;color:rgba(255,255,255,0.4);border:none;font-size:18px;cursor:pointer;padding:4px;">×</button>
-      `;
-      toast.setAttribute('data-notif-toast','1');
-      document.body.appendChild(toast);
-      setTimeout(()=>toast.remove(), 12000);
+  const anchor=document.querySelector('#overviewContent .overview-actions')||document.getElementById('kpiGrid');
+  if(!anchor||!isOwner()||!supportsPush()||Notification.permission!=='default'||document.querySelector('[data-notif-toast]'))return;
+  const prompt=document.createElement('section');
+  prompt.dataset.notifToast='1';
+  prompt.setAttribute('aria-labelledby','notification-prompt-title');
+  prompt.innerHTML=`
+    <div><strong id="notification-prompt-title">Включить уведомления?</strong>
+      <p>О сообщениях заказчиков, просрочках и важных событиях</p></div>
+    <button type="button" class="btn btn-primary">Включить</button>
+    <button type="button" class="icon-btn" aria-label="Закрыть предложение включить уведомления">×</button>`;
+  const [enable,close]=prompt.querySelectorAll('button');
+  const dismiss=()=>{
+    if(prompt.contains(document.activeElement))document.getElementById('premiumOpenPayroll')?.focus({preventScroll:true});
+    prompt.remove();
+  };
+  enable.onclick=async()=>{
+    enable.disabled=true;
+    const ok=await requestNotificationPermission();
+    if(!prompt.isConnected||!isOwner())return;
+    if(ok||Notification.permission==='denied'){
+      showToast(ok?'Уведомления включены':'Уведомления заблокированы в настройках браузера');
+      dismiss();
+    }else{
+      enable.disabled=false;
+      prompt.querySelector('p').textContent='Подключить уведомления не удалось. Попробуйте ещё раз или вернитесь к ним в настройках.';
     }
-  }, 3000);
+  };
+  close.onclick=dismiss;
+  anchor.after(prompt);
 }
 
 // Запуск

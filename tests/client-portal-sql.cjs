@@ -44,6 +44,20 @@ const checks=[];async function check(name,fn){try{await fn();checks.push({name,p
  insert into public.invoices values('${ID(4)}','${ID(1)}','1',current_date,'Материал',100000,false,null,'Смеси для подготовки стен');`);
  await check('Prepared installation creates successfully against current referenced schema',()=>db.exec(fs.readFileSync(path.join(ROOT,'supabase/client-portal-draft.sql'),'utf8')));
  if(checks.some(c=>!c.pass))throw Error(checks[0].error);
+ await check('Stage transitions use server time, preserve prior completions and clear dates on undo',async()=>{
+  const migration=fs.readFileSync(path.join(ROOT,'supabase/migrations/20261214093000_portal_stage_clock.sql'),'utf8');
+  await db.query("insert into public.project_stages(id,project_id,name,done,done_at) values($1,$2,'History',true,'2025-01-01T10:00:00Z')",[ID(425),ID(1)]);
+  await db.exec(migration);
+  await db.exec(migration);
+  const result=async sql=>(await db.query(sql)).rows[0].ok;
+  assert.equal(await result("select done_at = '2025-01-01T10:00:00Z' as ok from public.project_stages where name='History'"),true);
+  assert.equal(await result("update public.project_stages set done=true,done_at='2099-01-01' where name='History' returning done_at='2025-01-01T10:00:00Z' as ok"),true);
+  assert.equal(await result("update public.project_stages set done=false where name='History' returning done_at is null as ok"),true);
+  assert.equal(await result("update public.project_stages set done=true,done_at='2099-01-01' where name='History' returning done_at=statement_timestamp() as ok"),true);
+  const inserted=await db.query("insert into public.project_stages(id,project_id,name,done,done_at) values($1,$2,'New',true,null) returning done_at=statement_timestamp() as ok",[ID(426),ID(1)]);
+  assert.equal(inserted.rows[0].ok,true);
+  await db.query('delete from public.project_stages where id in ($1,$2)',[ID(425),ID(426)]);
+ });
  await db.exec("alter table public.projects add column client_name text default '',add column phone text default '',add column created_at timestamptz default now(),add column updated_at timestamptz default now(),add column completed_at timestamptz,add column advance numeric,add column expenses numeric,add column balance numeric,add column fee_paid numeric;");
  await db.exec(fs.readFileSync(path.join(ROOT,'supabase/client-portal-isolation.sql'),'utf8'));
  await db.exec(`

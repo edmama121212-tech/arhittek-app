@@ -21,7 +21,7 @@ const cases = [
       entry('income',47.12,{project_id:'archived-land'}),expense(200.10)],
     expected:[6062.62,200.10,5862.52],
     breakdown:{'Дизайн интерьера':924.92,'Архитектурное решение':1111.11,'Ландшафтный дизайн':47.12,
-      'Дизайн мебели':250.25,'Полученный гонорар':3500.05,'Аренда помещений':207.02,'Прочие доходы':22.15}},
+      'Дизайн мебели':250.25,'Полученный гонорар':3500.05,'Аренда помещений':207.02,'Прочие поступления':22.15}},
   { task:'Платёж долга компании виден в расходах, накладная объекта остаётся в строительстве',labels:{'qa-0':'Возврат долгов'},
     rows:[expense(400000,{description:'Платёж по календарю'}),entry('project_expense',8000,{project_id:'build-qa'})],expected:[0,400000,-400000]},
   { task:'Длинный список оплаченных расходов прокручивается внутри карточки', longExpenses:true,
@@ -81,19 +81,20 @@ async function run(browser, spec, index) {
     await context.addInitScript({content:fs.readFileSync(path.join(__dirname,'mock.js'),'utf8')+';('+seed.toString()+')('+JSON.stringify({day,...spec})+')'});
     await context.route('**/*', async route=>{
       const url=new URL(route.request().url());
-      if (url.hostname!=='app.test') return route.fulfill({body:'',contentType:'text/javascript'});
+      if (url.origin!=='http://127.0.0.1:41731') return route.fulfill({body:'',contentType:'text/javascript'});
       const file=path.join(root, url.pathname==='/'?'index.html':url.pathname);
       if(!fs.existsSync(file) || !fs.statSync(file).isFile()) return route.fulfill({status:404,body:''});
       return route.fulfill({path:file});
     });
     const page=await context.newPage(),errors=[];
     page.on('pageerror',e=>errors.push(e.message));
-    await page.goto('https://app.test/');
+    await page.addLocatorHandler(page.locator('[data-notif-toast]'),prompt=>prompt.getByRole('button').last().click());
+    await page.goto('http://127.0.0.1:41731/');
     await page.waitForFunction(()=>typeof hasVerifiedAccess==='function'&&hasVerifiedAccess()&&state.financialDataReady&&!loadAllInFlight);
     await page.locator('#nav-finance').click();
     const workspace=page.locator('#financeWorkspace');
     const expenseAction=workspace.getByRole('button',{name:'Добавить общий расход',exact:true});
-    assert.equal(await workspace.getByRole('button').count(),1);
+    assert.equal(await workspace.getByRole('button').count(),spec.active===false?1:2);
     assert.equal(await expenseAction.isEnabled(),spec.active!==false);
     const expectedCash=spec.active===false?null:75000;
     const balance=workspace.locator('.fw-overview-title .fw-company-balance strong');
@@ -104,10 +105,10 @@ async function run(browser, spec, index) {
     const report=workspace.locator('.fw-overview-grid');
     const cards=report.locator('article[data-metric]');
     assert.deepEqual(await cards.evaluateAll(items=>items.map(el=>el.dataset.metric)),['revenue','expense','net']);
-    assert.deepEqual(await cards.locator(':scope > span').allTextContents(),['Выручка','Расход','Доход']);
+    assert.deepEqual(await cards.locator(':scope > span').allTextContents(),['Поступления','Выплаты','Разница']);
     const actual=(await cards.locator(':scope > strong').allTextContents()).map(parseRubles);
     assert.deepEqual(actual,spec.expected,spec.task);
-    const table=workspace.getByRole('table',{name:'Доходы по направлениям'});
+    const table=workspace.getByRole('table',{name:'Поступления по направлениям'});
     const lines=await table.locator('tr[data-direction-row]').evaluateAll(trs=>trs.map(tr=>[tr.cells[0].textContent,tr.cells[1].textContent]));
     const amounts=Object.fromEntries(lines.map(([name,value])=>[name,parseRubles(value)]));
     assert.equal(lines.length,Object.keys(amounts).length);
@@ -187,8 +188,10 @@ async function run(browser, spec, index) {
         assert.ok((await list.getAttribute('aria-label'))?.trim());
         assert.equal(await list.locator('li').count(),spec.rows.length);
         assert.match(await list.locator('li').last().innerText(),/Печать комплекта 1\D/);
-        await list.focus();
-        assert.ok(await list.evaluate(el=>document.activeElement===el && el.scrollHeight>el.clientHeight));
+        assert.ok(await list.evaluate(el=>{
+          el.focus();
+          return document.activeElement===el && el.scrollHeight>el.clientHeight;
+        }));
         await list.press('Home');
         await page.waitForFunction(()=>document.querySelector('.fw-company-expenses[open] > ul')?.scrollTop===0);
         assert.ok(await list.evaluate(el=>el.lastElementChild.getBoundingClientRect().top>=el.getBoundingClientRect().bottom));
@@ -287,7 +290,7 @@ async function run(browser, spec, index) {
   try {
     if(output)fs.mkdirSync(output,{recursive:true});
     const build=crypto.createHash('sha256').update(fs.readFileSync(path.join(root,'index.html'))).update(fs.readFileSync(path.join(root,'finance-workspace.js'))).update(fs.readFileSync(path.join(root,'cash-finance.js'))).digest('hex').slice(0,16);
-    const rows=[['ID','Сборка','Сценарий','Операции','Начало учёта','Выручка / расход / доход','Ширина экрана','Столбцов']];
+    const rows=[['ID','Сборка','Сценарий','Операции','Начало учёта','Поступления / выплаты / разница','Ширина экрана','Столбцов']];
     for(const [i,spec] of cases.entries()) rows.push(['FW-MONTH-REPORT',build,...await run(browser,spec,i)]);
     if(output)fs.writeFileSync(path.join(output,'QA_MONTH_REPORT_RUNS.csv'),'\uFEFF'+rows.map(row=>row.map(value=>'"'+String(value).replaceAll('"','""')+'"').join(',')).join('\n')+'\n');
     console.log(rows.length-1,'monthly report journeys passed. Build',build);

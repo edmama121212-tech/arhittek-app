@@ -75,7 +75,7 @@ function renderOverview(){
 
   const kpiGrid = document.getElementById('kpiGrid');
   kpiGrid.innerHTML = `
-    <div data-key-activate tabindex="0" role="button" class="kpi accent-red" style="cursor:pointer;" onclick="document.getElementById('debtCard').scrollIntoView({behavior:'smooth'})">
+    <div data-key-activate tabindex="0" role="button" class="kpi accent-red" style="cursor:pointer;" aria-controls="overviewOverdue">
       <div class="big" data-countup="${overdue.length}">0</div>
       <div class="lbl">Просрочки</div>
     </div>
@@ -93,6 +93,24 @@ function renderOverview(){
     </div>
   `;
   kpiGrid.querySelectorAll('[data-countup]').forEach(animateCountUp);
+  const deadlines=document.getElementById('overviewOverdue');
+  const toggle=kpiGrid.querySelector('[aria-controls="overviewOverdue"]');
+  toggle.setAttribute('aria-expanded',String(!deadlines.hidden));
+  deadlines.innerHTML=overdue.length?'<h2>Проекты с истёкшим сроком</h2>':'<p>Просроченных проектов нет</p>';
+  for(const project of overdue.sort((a,b)=>a.end_date.localeCompare(b.end_date))){
+    const row=document.createElement('button');
+    row.type='button';
+    row.className='list-item';
+    row.innerHTML='<span class="li-name">'+escapeHtml(project.name)+'</span><span class="li-meta">'+escapeHtml(fmtDate(project.end_date))+'</span>';
+    row.onclick=()=>isConstructionCategory(project.category_id)?openObjectView(project.id):openProjectSheet(project.id);
+    deadlines.append(row);
+  }
+  toggle.onclick=()=>{
+    deadlines.hidden=!deadlines.hidden;
+    toggle.setAttribute('aria-expanded',String(!deadlines.hidden));
+    if(!deadlines.hidden)deadlines.scrollIntoView({block:'nearest',behavior:'instant'});
+  };
+
 
   // Долги и выручка — один объединённый список: проекты где balance > 0
   // (проектный отдел; строительные объекты не входят — там остаток это бюджет

@@ -124,11 +124,114 @@
     </div>`;
   }
   const defaultTitle=card=>(Number(card.floors)===1?'Одноэтажный':Number(card.floors)===3?'Трёхэтажный':'Двухэтажный')+' дом';
+  // Page zoom stays unchanged during form entry. A plan gets its own modal
+  // surface with a bounded transform, keyboard controls and two-pointer pinch.
+  function openPlan(trigger){
+    const original=trigger.querySelector('img');
+    if(!original||document.querySelector('.catalog-zoom[open]'))return;
+    const dialog=document.createElement('dialog');
+    dialog.className='catalog-zoom';
+    dialog.setAttribute('aria-label',original.alt);
+    dialog.innerHTML=`
+      <div class="catalog-zoom-controls">
+        <button type="button" aria-label="Уменьшить">−</button>
+        <button type="button" aria-label="Исходный размер">100%</button>
+        <button type="button" aria-label="Увеличить">+</button>
+        <button type="button" aria-label="Закрыть план" autofocus>×</button>
+      </div>
+      <div class="catalog-zoom-stage" tabindex="0" aria-label="Перемещайте план пальцем или стрелками. Масштаб меняют кнопки плюс и минус.">
+        <img draggable="false">
+      </div>`;
+    const stage=dialog.querySelector('.catalog-zoom-stage'),img=stage.querySelector('img');
+    const [less,reset,more,close]=dialog.querySelectorAll('button');
+    let scale=1,x=0,y=0;
+    const clamp=(v,bound)=>Math.max(-bound,Math.min(v,bound));
+    function paint(){
+      const w=stage.clientWidth,h=stage.clientHeight;
+      const fit=Math.min(w/(img.naturalWidth||w),h/(img.naturalHeight||h));
+      x=clamp(x,Math.max(0,((img.naturalWidth||w)*fit*scale-w)/2));
+      y=clamp(y,Math.max(0,((img.naturalHeight||h)*fit*scale-h)/2));
+      img.style.transform='translate('+x+'px,'+y+'px) scale('+scale+')';
+      reset.textContent=Math.round(100*scale)+'%';
+      less.disabled=scale<=1;
+      more.disabled=scale>=8;
+    }
+    const pointers=new Map();
+    function gesture(){
+      const [a,b=a]=[...pointers.values()];
+      const box=stage.getBoundingClientRect();
+      return {x:(a.clientX+b.clientX-box.width)/2-box.left,y:(a.clientY+b.clientY-box.height)/2-box.top,
+        distance:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)};
+    }
+    function zoom(next,from={x:0,y:0},to=from){
+      const adjusted=Math.max(1,Math.min(8,next));
+      x=to.x+(x-from.x)*adjusted/scale;
+      y=to.y+(y-from.y)*adjusted/scale;
+      scale=adjusted;
+      paint();
+    }
+    stage.onpointerdown=e=>{
+      if(e.button!==0||pointers.size>=2)return;
+      stage.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId,e);
+    };
+    stage.onpointermove=e=>{
+      if(!pointers.has(e.pointerId))return;
+      const start=gesture();
+      pointers.set(e.pointerId,e);
+      const end=gesture();
+      zoom(start.distance?scale*end.distance/start.distance:scale,start,end);
+    };
+    stage.onpointerup=stage.onpointercancel=stage.onlostpointercapture=e=>pointers.delete(e.pointerId);
+    more.onclick=()=>zoom(scale*1.5);
+    less.onclick=()=>zoom(scale/1.5);
+    reset.onclick=()=>zoom(1);
+    close.onclick=()=>dialog.close();
+    dialog.onkeydown=e=>{
+      switch(e.key){
+        case '+':case '=': more.click();break;
+        case '-': less.click();break;
+        case '0':reset.click();break;
+        case 'ArrowLeft':x+=45;break;
+        case 'ArrowRight':x-=45;break;
+        case 'ArrowUp':y+=45;break;
+        case 'ArrowDown':y-=45;break;
+        default:return;
+      }
+      e.preventDefault();
+      paint();
+    };
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    img.onload=paint;
+    img.onerror=()=>{img.alt='План недоступен. Попробуйте открыть его позже.';};
+    img.alt=original.alt;
+    img.src=original.currentSrc||original.src;
+    const observer=new ResizeObserver(paint);
+    observer.observe(stage);
+    dialog.onclose=()=>{
+      observer.disconnect();
+      dialog.remove();
+      if(trigger.isConnected)trigger.focus({preventScroll:true});
+    };
+    paint();
+  }
   function tabs(card,suffix='',handler='showTab'){
-    return active(card).map(f=>`<div class="tab" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" onclick="${handler}('${f.key}${suffix}',this)">${f.label}</div>`).join('');
+    return active(card).map(f=>`<button type="button" class="tab" aria-pressed="false" aria-controls="${f.key}${suffix}" onclick="${handler}('${f.key}${suffix}',this)">${f.label}</button>`).join('');
   }
   function panels(card,suffix=''){
-    return active(card).map(f=>`<div class="panel" id="${f.key}${suffix}"><div class="plan-wrap"><div class="plan-label">${f.title} <span>${esc(card[f.area]||'—')} м²</span></div><div class="plan-img-container">${card.images?.[f.image]?`<img class="plan-img" src="${esc(card.images[f.image])}" alt="${f.title}: план" loading="lazy"/>`:'<div class="catalog-plan-empty">План не добавлен</div>'}</div></div><div class="explication"><div class="expl-header"><span class="expl-header-title">Экспликация</span><span class="expl-header-total">${esc(card[f.area]||'—')} м²</span></div>${rows(card[f.rooms])}</div><div style="height:12px"></div></div>`).join('');
+    return active(card).map(f=>{
+      const area=suffix?catalogAreaText(card[f.area]):card[f.area]||'—';
+      const plan=card.images?.[f.image];
+      const image=plan?`<button type="button" class="catalog-plan-open" aria-label="Увеличить план · ${f.title}" onclick="CatalogFloors.openPlan(this)">
+        <img class="plan-img" src="${esc(plan)}" alt="${f.title}: план" loading="lazy"/><span>Увеличить план</span></button>`:
+        '<div class="catalog-plan-empty">План не добавлен</div>';
+      return `<div class="panel" id="${f.key}${suffix}">
+        <div class="plan-wrap"><div class="plan-label">${f.title} <span>${esc(area)} м²</span></div><div class="plan-img-container">${image}</div></div>
+        <div class="explication"><div class="expl-header"><span class="expl-header-title">Экспликация</span>
+          <span class="expl-header-total">${esc(area)} м²</span></div>${rows(card[f.rooms])}</div><div style="height:12px"></div>
+      </div>`;
+    }).join('');
   }
   function editor(){
     return definitions.map(f=>`<section class="ce-floor-section" id="ce-section-${f.key}">
@@ -170,5 +273,5 @@
         Number(right.slice(0,-2))-Number(left.slice(0,-2)) || String(a.id).localeCompare(String(b.id));
     };
   }
-  root.CatalogFloors = Object.freeze({albumContents,albumContentsHTML,compareCards,definitions,tags,enabled,active,slots,label,rate,setRates,getRates,autoPrice,price,priceText,catalogAreaText,catalogFootprintText,individualPriceText,pricesHTML,rows,normalizeRooms,calculateAreas,defaultTitle,areaNumber,tabs,panels,editor,previewTabs,previewPanels});
+  root.CatalogFloors = Object.freeze({albumContents,albumContentsHTML,compareCards,definitions,tags,enabled,active,slots,label,rate,setRates,getRates,autoPrice,price,priceText,catalogAreaText,catalogFootprintText,individualPriceText,pricesHTML,rows,normalizeRooms,calculateAreas,defaultTitle,areaNumber,tabs,panels,openPlan,editor,previewTabs,previewPanels});
 })(typeof window!=='undefined'?window:globalThis);

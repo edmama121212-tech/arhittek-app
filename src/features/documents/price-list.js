@@ -69,7 +69,7 @@ function ensurePriceSheet(){
       <div id="priceGroupBox" class="card" style="display:none;margin-bottom:10px"></div>
       <div id="priceCustomBox" class="card" style="display:none;margin-bottom:10px;max-height:340px;overflow:auto"></div>
       <div class="field">
-        <label>Заголовок для клиента</label>
+        <label for="priceListTitle">Заголовок для клиента</label>
         <input id="priceListTitle" type="text" value="Прайс-лист услуг ARHITTEK">
       </div>
       <label style="display:flex;align-items:flex-start;gap:9px;margin:4px 0 14px;font-size:12px;color:var(--text-dim)">

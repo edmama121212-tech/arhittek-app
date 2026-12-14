@@ -6,6 +6,18 @@ let editingContractId=null;
 let editingContractRevision=null;
 let contractSaveInProgress=false;
 let contractHistoryRows=[];
+let contractHistoryRequest=0,projectContractRequest=0,objectDocumentRequest=0,historyListRequest=0;
+let contractDraftVersion=0,contractDefaultsRetry=null;
+
+function setContractDefaultsRetry(retry){
+  contractDefaultsRetry=retry;
+  const message=$('ct-project-sync-status');
+  if(message){
+    message.hidden=!retry;
+    message.textContent=retry?.conflict?'Договор сохранён. Другой сотрудник изменил реквизиты проекта. Обновите карточку и сверьте их с договором.':
+      retry?'Договор сохранён. Реквизиты проекта не обновлены. Повторите сохранение без правок, чтобы обновить только проект.':'';
+  }
+}
 let contractSearchQuery='';
 let documentReturnContext=null;
 let linkedDocumentProjectId=null;
@@ -77,19 +89,22 @@ function applyContractSnapshot(s){
 function contractRowSnapshot(row){ return row?.changes?.snapshot?.new || row?.changes?.snapshot || null; }
 
 async function queryContractHistory(strict=false){
+  const request=++contractHistoryRequest,token=session?.token;
   try{
     const {data,error}=await fetchAllRows(()=>sb.from('audit_log').select('*',{count:'exact'}).eq('entity_type','contract').order('created_at',{ascending:false}));
     if(error) throw error;
-    contractHistoryRows=data||[];
+    if(token!==session?.token)return [];
+    if(request===contractHistoryRequest)contractHistoryRows=data||[];
+    return data||[];
   }catch(e){
     if(strict) throw e;
     console.error('contract history load error',e);
-    contractHistoryRows=[];
+    if(request===contractHistoryRequest && token===session?.token)contractHistoryRows=[];
+    return null;
   }
-  return contractHistoryRows;
 }
-function latestContractRowsForProject(projectId){
-  return latestUniqueContracts(contractHistoryRows).filter(r=>{
+function latestContractRowsForProject(projectId,rows){
+  return latestUniqueContracts(rows).filter(r=>{
     const s=contractRowSnapshot(r);
     return s && s.project_id===projectId;
   });
@@ -113,11 +128,14 @@ function latestUniqueContracts(rows){
 }
 async function renderContractHistory(){
   const list=$('ct-history-list'); if(!list) return;
-  await queryContractHistory();
-  if(!contractHistoryRows.length){
+  const request=++historyListRequest,token=session?.token;
+  const history=await queryContractHistory();
+  if(request!==historyListRequest||token!==session?.token)return;
+  if(!history){list.textContent='Не удалось загрузить договоры. Повторите поиск.';return;}
+  if(!history.length){
     list.innerHTML='<div class="empty-state">Сохранённых договоров пока нет</div>'; return;
   }
-  let rows=latestUniqueContracts(contractHistoryRows);
+  let rows=latestUniqueContracts(history);
   if(contractSearchQuery.trim()){
     const q=contractSearchQuery.trim().toLowerCase();
     rows=rows.filter(r=>{
@@ -146,12 +164,15 @@ async function renderContractHistory(){
 }
 async function loadContractVersion(rowId){
   if(contractSaveInProgress) return;
+  const draft=++contractDraftVersion,token=session?.token;
   let row=contractHistoryRows.find(r=>String(r.id)===String(rowId));
   if(!row){
     const {data}=await sb.from('audit_log').select('*').eq('id',rowId).maybeSingle();
     row=data;
   }
+  if(draft!==contractDraftVersion||token!==session?.token)return;
   const s=contractRowSnapshot(row); if(!s) return;
+  setContractDefaultsRetry(null);
   editingContractId=row.entity_id;
   editingContractRevision=row.created_at;
   contractEditingSaved=true;
@@ -183,8 +204,7 @@ async function deleteSavedContract(rowId){
       if(error) throw error;
     }
 
-    editingContractId=null;
-    await queryContractHistory();
+    if(editingContractId===entityId)newContractDraft(false);
     await renderContractHistory();
 
     if(s.project_id){
@@ -195,7 +215,6 @@ async function deleteSavedContract(rowId){
     }
 
     showToast('Договор удалён');
-    newContractDraft();
   }catch(e){
     console.error(e);
     showToast('Не удалось удалить договор');
@@ -207,7 +226,11 @@ async function saveContractVersion(){
   if(!s.client_name && !s.object && !s.number){showToast('Заполните хотя бы заказчика, объект или номер договора');return;}
   if(!editingContractId) editingContractId=(crypto?.randomUUID?.() || ('contract-'+Date.now()+'-'+Math.random().toString(16).slice(2)));
   const contractId=editingContractId;
-  const revision=editingContractRevision;
+  const revision=editingContractRevision,token=session?.token,draft=contractDraftVersion;
+  const sameDraft=()=>draft===contractDraftVersion && token===session?.token && editingContractId===contractId;
+  const retry=contractDefaultsRetry;
+  const retryOnly=retry?.id===contractId && revision===retry.revision && JSON.stringify(retry.snapshot)===JSON.stringify(s);
+  const expectedProject=retryOnly?retry.project:state.projects.find(p=>p.id===s.project_id);
   const saveButton=$('ct-save-history');
   contractSaveInProgress=true;
   saveButton.disabled=true;
@@ -222,6 +245,7 @@ async function saveContractVersion(){
 
   try{
     const rows=await queryContractHistory(true);
+    if(!sameDraft())return;
     const identity=contractIdentity(s);
     const existing=rows.find(r=>r.entity_id===contractId);
     const changedIdentity=identity!==contractIdentity(contractRowSnapshot(existing));
@@ -234,9 +258,9 @@ async function saveContractVersion(){
       await renderContractHistory();
       return;
     }
-    let updatedRevision=null;
-    if(existing){
-      updatedRevision=new Date().toISOString();
+    let updatedRevision=revision;
+    if(!retryOnly && existing){
+      updatedRevision=new Date(Math.max(Date.now(),(Date.parse(existing.created_at)||0)+1)).toISOString();
       const {data,error}=await sb.from('audit_log').update({
         entity_name:`Договор № ${s.number||'без номера'}${projectName?' · '+projectName:''}`,
         action:'update',
@@ -250,19 +274,29 @@ async function saveContractVersion(){
         return;
       }
       updatedRevision=data.created_at;
-    }else{
+    }else if(!retryOnly){
       const {data,error}=await sb.from('audit_log').insert({
         entity_type:'contract', entity_id:contractId,
         entity_name:`Договор № ${s.number||'без номера'}${projectName?' · '+projectName:''}`,
         action:'create', changes:payloadChanges
       }).select('created_at').maybeSingle();
       if(error) throw error;
-      updatedRevision=data?.created_at||null;
+      if(!data?.created_at)throw new Error('Нет подтверждения записи договора');
+      updatedRevision=data.created_at;
     }
-
-    await saveContractFields(s).catch(e=>console.warn('contract project fields',e));
-    showToast('Договор сохранён');
-    if(editingContractId===contractId){
+    if(token!==session?.token)return;
+    let defaultsSaved=false,conflict=false;
+    try{
+      await saveContractFields(s,expectedProject);
+      defaultsSaved=true;
+    }catch(error){
+      conflict=error.code==='CONTRACT_DEFAULTS_CHANGED';
+      console.warn('contract project fields',error);
+    }
+    if(token!==session?.token)return;
+    showToast(defaultsSaved?(retryOnly?'Реквизиты проекта обновлены':'Договор сохранён'):'Договор сохранён. Реквизиты проекта не обновлены.');
+    if(sameDraft()){
+      setContractDefaultsRetry(defaultsSaved?null:{id:contractId,revision:updatedRevision,snapshot:s,project:expectedProject,conflict});
       contractEditingSaved=true;
       editingContractRevision=updatedRevision;
       if(JSON.stringify(contractSnapshotFromForm())===JSON.stringify(s)) contractView.dataset.dirty='0';
@@ -270,13 +304,15 @@ async function saveContractVersion(){
     await renderContractHistory();
     if(s.project_id) await renderProjectContractList(s.project_id);
     if(typeof currentObjectId!=='undefined' && currentObjectId===s.project_id) await renderObjectDocuments(s.project_id);
-  }catch(e){ console.error(e); showToast('Не удалось сохранить договор'); }
+  }catch(e){ console.error(e); if(sameDraft())showToast(retryOnly?'Договор сохранён. Не удалось повторить обновление проекта.':'Не удалось сохранить договор'); }
   finally{
     contractSaveInProgress=false;
     saveButton.disabled=false;
   }
 }
 function newContractDraft(notify=true){
+  contractDraftVersion++;
+  setContractDefaultsRetry(null);
   editingContractId=null;
   editingContractRevision=null;
   contractEditingSaved=false;
@@ -337,20 +373,21 @@ async function detachContractFromProject(rowId,projectId){
   if(!row){await queryContractHistory();row=contractHistoryRows.find(r=>String(r.id)===String(rowId));}
   if(!row)return;
   const s=contractRowSnapshot(row)||{};
+  if(!projectId||s.project_id!==projectId){showToast('Связь договора с проектом изменилась. Обновите список.');return;}
   if(!confirm('Открепить договор № '+(s.number||'без номера')+' от проекта? Сам договор останется сохранённым.'))return;
   try{
     const next={...s,project_id:null};
     const changesObj={...(row.changes||{}),snapshot:{old:s,new:next},project_id:{old:projectId||s.project_id||null,new:null}};
     const actor=(typeof session!=='undefined'&&session?.name)?session.name:'';
     if(actor)changesObj._actor=actor;
-    const {error}=await sb.from('audit_log').update({
+    const {data,error}=await sb.from('audit_log').update({
       entity_name:'Договор № '+(s.number||'без номера'),
       action:'update',
       changes:changesObj,
-      created_at:new Date().toISOString()
-    }).eq('id',row.id);
+      created_at:new Date(Math.max(Date.now(),(Date.parse(row.created_at)||0)+1)).toISOString()
+    }).eq('id',row.id).eq('entity_type','contract').eq('created_at',row.created_at).select('id').maybeSingle();
     if(error)throw error;
-    showToast('Договор откреплён. Он остался в сохранённых договорах.');
+    showToast(data?'Договор откреплён. Он остался в сохранённых договорах.':'Договор уже изменён или удалён. Проверьте обновлённый список.');
     await queryContractHistory();
     if(projectId)await renderProjectContractList(projectId);
     if(typeof currentObjectId!=='undefined'&&currentObjectId===projectId)await renderObjectDocuments(projectId);
@@ -358,27 +395,32 @@ async function detachContractFromProject(rowId,projectId){
 }
 async function detachKpFromProject(kpId,projectId){
   const kp=(state?.kpForms||[]).find(k=>k.id===kpId);
-  if(!kp)return;
+  if(!kp||!projectId||kp.project_id!==projectId)return;
   if(!confirm('Открепить это КП от проекта? Само КП останется в сохранённых.'))return;
   try{
-    const {error}=await sb.from('kp_forms').update({project_id:null,updated_at:new Date().toISOString()}).eq('id',kpId);
+    const query=sb.from('kp_forms').update({project_id:null,updated_at:new Date().toISOString()}).eq('project_id',projectId);
+    const {data,error}=await kpVersionQuery(query,kp).select('id').maybeSingle();
     if(error)throw error;
-    showToast('КП откреплено. Оно осталось в сохранённых КП.');
+    showToast(data?'КП откреплено. Оно осталось в сохранённых КП.':'КП изменено или удалено. Проверьте обновлённый список.');
     await loadAll();
-    if(projectId){
+    if(editingProjectId===projectId){
       renderKpListForProject(projectId);
       refreshProjectKpAttachSelect(projectId);
-      if(typeof currentObjectId!=='undefined'&&currentObjectId===projectId)await renderObjectDocuments(projectId);
     }
+    if(typeof currentObjectId!=='undefined'&&currentObjectId===projectId)await renderObjectDocuments(projectId);
   }catch(e){console.error(e);showToast('Не удалось открепить КП');}
 }
 window.detachKpFromProject=detachKpFromProject;
 window.detachContractFromProject=detachContractFromProject;
 
 async function renderProjectContractList(projectId){
-  const list=$('pf-contract-list'); if(!list) return;
-  await queryContractHistory();
-  const rows=latestContractRowsForProject(projectId);
+  const list=$('pf-contract-list'); if(!list||editingProjectId!==projectId)return;
+  const request=++projectContractRequest,token=session?.token,draft=projectNumberDraftVersion;
+  list.textContent='Загрузка договоров…';
+  const history=await queryContractHistory();
+  if(request!==projectContractRequest||token!==session?.token||draft!==projectNumberDraftVersion||editingProjectId!==projectId)return;
+  if(!history){list.textContent='Не удалось загрузить договоры. Откройте карточку повторно.';return;}
+  const rows=latestContractRowsForProject(projectId,history);
   if(!rows.length){list.innerHTML='<div class="empty-state">Договор пока не прикреплён</div>';return;}
   list.innerHTML=rows.map(r=>{const s=contractRowSnapshot(r)||{};return `<div class="list-item"><div style="flex:1"><div class="li-name">Договор № ${escDoc(s.number||'без номера')}</div><div class="li-meta">${escDoc(contractLabel(s.contract_type))} · ${escDoc(s.client_name||'Без заказчика')}</div></div><div class="li-actions"><button type="button" class="icon-btn" data-open-contract-id="${escDoc(r.id)}" title="Открыть">✏️</button><button type="button" class="icon-btn" data-detach-project-contract-id="${escDoc(r.id)}" title="Открепить от проекта">🔗</button></div></div>`;}).join('');
 }
@@ -399,7 +441,7 @@ function openContractHistoryFromAnywhere(rowId){
   }
   if($('projectSheetOverlay')?.classList.contains('active') && typeof closeProjectSheet==='function') closeProjectSheet();
   openContractsView();
-  setTimeout(()=>loadContractVersion(rowId),0);
+  loadContractVersion(rowId);
 }
 
 function refreshKpProjectPicker(){
@@ -424,12 +466,16 @@ function renderKpProjectResults(){
 async function attachKpToCurrentProject(){
   const select=$('pf-kp-attach-select'); if(!select||!editingProjectId||!select.value) return;
   try{
-    const {error}=await sb.from('kp_forms').update({project_id:editingProjectId,updated_at:new Date().toISOString()}).eq('id',select.value);
+    const projectId=editingProjectId,kp=state.kpForms.find(k=>k.id===select.value);
+    if(!kp||kp.project_id){showToast('КП уже прикреплено или недоступно');refreshProjectKpAttachSelect(projectId);return;}
+    const query=sb.from('kp_forms').update({project_id:projectId,updated_at:new Date().toISOString()}).is('project_id',null);
+    const {data,error}=await kpVersionQuery(query,kp).select('id').maybeSingle();
     if(error)throw error;
-    showToast('КП прикреплено к проекту');
+    showToast(data?'КП прикреплено к проекту':'КП изменено или удалено. Проверьте обновлённый список.');
     await loadAll();
-    renderKpListForProject(editingProjectId);
-    refreshProjectKpAttachSelect(editingProjectId);
+    if(editingProjectId!==projectId)return;
+    renderKpListForProject(projectId);
+    refreshProjectKpAttachSelect(projectId);
   }catch(e){console.error(e);showToast('Не удалось прикрепить КП');}
 }
 function refreshProjectKpAttachSelect(projectId){
@@ -438,9 +484,13 @@ function refreshProjectKpAttachSelect(projectId){
   sel.innerHTML='<option value="">— выбрать сохранённое КП —</option>'+free.map(k=>`<option value="${escDoc(k.id)}">${escDoc(k.client_name||k.object||'КП')} · ${escDoc(typeof fmtDate==='function'?fmtDate(k.kp_date):k.kp_date||'')}</option>`).join('');
 }
 async function renderObjectDocuments(projectId){
-  const box=$('objDocumentsContent'); if(!box) return;
-  await queryContractHistory();
-  const contracts=latestContractRowsForProject(projectId);
+  const box=$('objDocumentsContent'); if(!box||currentObjectId!==projectId)return;
+  const request=++objectDocumentRequest,token=session?.token;
+  box.textContent='Загрузка документов…';
+  const history=await queryContractHistory();
+  if(request!==objectDocumentRequest||token!==session?.token||currentObjectId!==projectId)return;
+  if(!history){box.textContent='Не удалось загрузить договоры. Откройте объект повторно.';return;}
+  const contracts=latestContractRowsForProject(projectId,history);
   const kps=(state?.kpForms||[]).filter(k=>k.project_id===projectId);
   const cHtml=contracts.length?contracts.map(r=>{const s=contractRowSnapshot(r)||{};return `<div class="list-item"><div style="flex:1"><div class="li-name">Договор № ${escDoc(s.number||'без номера')}</div><div class="li-meta">${escDoc(s.client_name||'Без заказчика')}</div></div><div class="li-actions"><button class="icon-btn" type="button" data-object-contract-id="${escDoc(r.id)}" title="Открыть">✏️</button><button class="icon-btn" type="button" data-object-detach-contract-id="${escDoc(r.id)}" title="Открепить">🔗</button></div></div>`;}).join(''):'<div class="empty-state">Договоров нет</div>';
   const kHtml=kps.length?kps.map(k=>`<div class="list-item"><div style="flex:1"><div class="li-name">КП · ${escDoc(k.client_name||'Без имени')}</div><div class="li-meta">${escDoc(typeof fmtDate==='function'?fmtDate(k.kp_date):k.kp_date||'')} · ${escDoc(kpMoney(kpRowSummary(k)))}</div></div><div class="li-actions"><button class="icon-btn" type="button" data-object-kp-id="${escDoc(k.id)}" title="Открыть">✏️</button><button class="icon-btn" type="button" data-object-detach-kp-id="${escDoc(k.id)}" title="Открепить">🔗</button></div></div>`).join(''):'<div class="empty-state">КП нет</div>';
@@ -472,6 +522,8 @@ if(contractView){
     const word=document.createElement('button');word.type='button';word.id='ct-export-word';word.className='btn btn-secondary';word.style.marginBottom='8px';word.textContent='Скачать Word';
     const del=document.createElement('button');del.type='button';del.id='ct-delete-contract';del.className='btn btn-danger';del.style.marginTop='8px';del.textContent='Удалить договор';
     pdf.parentNode.insertBefore(save,pdf);pdf.parentNode.insertBefore(word,pdf);pdf.parentNode.insertBefore(del,pdf.nextSibling);
+    const status=document.createElement('p');status.id='ct-project-sync-status';status.setAttribute('role','status');status.hidden=true;
+    save.before(status);
     del.addEventListener('click',async()=>{
       if(!editingContractId){showToast('Сначала откройте сохранённый договор');return;}
       await queryContractHistory();
@@ -571,7 +623,10 @@ if(typeof openContractsView==='function'){
   const old=openContractsView;
   openContractsView=function(){
     const r=old.apply(this,arguments);
+    contractDraftVersion++;
     editingContractId=null;
+    editingContractRevision=null;
+    setContractDefaultsRetry(null);
     if(!linkedDocumentProjectId) newContractDraft(false);
     renderContractHistory();
     if(contractView) contractView.dataset.dirty='0';
@@ -588,7 +643,7 @@ if(typeof openObjectView==='function'){
 }
 if(typeof openKpView==='function'){
   const old=openKpView;
-  openKpView=function(){const r=old.apply(this,arguments);refreshKpProjectPicker();if($('view-kp'))$('view-kp').dataset.dirty='0';return r;};
+  openKpView=function(){const r=old.apply(this,arguments);refreshKpProjectPicker();return r;};
 }
 if(typeof loadKpForm==='function'){
   const old=loadKpForm;
@@ -616,9 +671,9 @@ if(typeof resetKpForm==='function'){
 if(typeof saveKpForm==='function'){
   const old=saveKpForm;
   saveKpForm=async function(){
+    const projectId=editingKpProjectId;
     const r=await old.apply(this,arguments);
-    if(r===true && $('view-kp'))$('view-kp').dataset.dirty='0';
-    if(r===true && editingKpProjectId){renderKpListForProject(editingKpProjectId);if(typeof currentObjectId!=='undefined'&&currentObjectId===editingKpProjectId)renderObjectDocuments(editingKpProjectId);}
+    if(r===true && projectId && currentObjectId===projectId)renderObjectDocuments(projectId);
     return r;
   };
 }
@@ -626,8 +681,7 @@ if(typeof saveKpForm==='function'){
 // Existing addEventListener bindings in index.html keep the original function reference,
  // so refresh the enhanced UI explicitly after those legacy handlers run.
  $('openContractsBtn')?.addEventListener('click',()=>{documentReturnContext=null;linkedDocumentProjectId=null;setTimeout(()=>{newContractDraft(false);renderContractHistory();},0);});
- $('kpNewBtn')?.addEventListener('click',()=>setTimeout(()=>{const keep=linkedDocumentProjectId||null;if(keep)editingKpProjectId=keep;refreshKpProjectPicker();},0));
- $('openKpBtn')?.addEventListener('click',()=>{documentReturnContext=null;linkedDocumentProjectId=null;setTimeout(()=>{resetKpForm();refreshKpProjectPicker();},0);});
+ $('openKpBtn')?.addEventListener('click',()=>{documentReturnContext=null;linkedDocumentProjectId=null;resetKpForm();});
 
  // Existing index.html back handlers always go to «Ещё». Capture the click first
  // so documents opened from a project/object return to the same place.
@@ -652,9 +706,15 @@ if(typeof saveKpForm==='function'){
  if(typeof loadKpFormById==='function'){
    const originalLoadKpById=loadKpFormById;
    loadKpFormById=function(id){
-     const kp=(state?.kpForms||[]).find(k=>k.id===id);
-     const sourceProject=(typeof editingProjectId!=='undefined'&&editingProjectId) || (typeof currentObjectId!=='undefined'&&currentObjectId) || kp?.project_id || null;
-     if(sourceProject){documentReturnContext=currentDocumentOrigin(sourceProject);linkedDocumentProjectId=sourceProject;}
+     const sourceProject=$('projectSheetOverlay')?.classList.contains('active')?editingProjectId:
+       $('view-object')?.classList.contains('active')?currentObjectId:null;
+     if(sourceProject){
+       documentReturnContext=currentDocumentOrigin(sourceProject);
+       linkedDocumentProjectId=sourceProject;
+     }else if(!$('view-kp')?.classList.contains('active')){
+       documentReturnContext=null;
+       linkedDocumentProjectId=null;
+     }
      return originalLoadKpById.apply(this,arguments);
    };
  }

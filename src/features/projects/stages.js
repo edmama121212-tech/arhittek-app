@@ -184,7 +184,8 @@ function toggleStageByName(projectId,nameEnc,makeDone){
   const existing=state.projectStages.find(s=>s.project_id===projectId && (s.name===name || STAGE_LEGACY_MAP[s.name]===name));
   if(!existing && !makeDone)return Promise.resolve();
   const stage=existing||{project_id:projectId,name,sort_order:state.projectStages.filter(s=>s.project_id===projectId).length};
-  return saveStageChange(projectId,stage,{name,done:!!makeDone,done_at:makeDone?new Date().toISOString():null});
+  // The write response carries the authoritative database timestamp.
+  return saveStageChange(projectId,stage,{name,done:!!makeDone,done_at:null});
 }
 let stageReloadTimer=null;
 async function refreshProjectStages(){
@@ -284,7 +285,7 @@ function addStage(projectId){
 
 async function markStageDone(stageId,projectId){
   const stage=state.projectStages.find(s=>s.id===stageId && s.project_id===projectId);
-  if(stage)return saveStageChange(projectId,stage,{done:true,done_at:new Date().toISOString()});
+  if(stage)return saveStageChange(projectId,stage,{done:true,done_at:null});
 }
 async function markStageUndone(stageId,projectId){
   const stage=state.projectStages.find(s=>s.id===stageId && s.project_id===projectId);

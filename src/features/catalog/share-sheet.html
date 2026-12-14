@@ -4,15 +4,15 @@
     <div class="sheet-handle"></div>
     <div class="sheet-title">
       <span>Ссылка для клиента</span>
-      <button class="sheet-close" onclick="document.getElementById('shareLinkOverlay').classList.remove('active')">×</button>
+      <button class="sheet-close" aria-label="Закрыть" onclick="document.getElementById('shareLinkOverlay').classList.remove('active')">×</button>
     </div>
     <div style="margin-bottom:14px;">
-      <label class="form-label">Название ссылки (для себя)</label>
-      <input class="form-input" id="sl-name" placeholder="Клиент Ахмад, июль 2026"/>
+      <label class="form-label" for="sl-name">Название ссылки (для себя)</label>
+      <input class="form-input" id="sl-name" oninput="invalidateShareLink()" onchange="invalidateShareLink()" placeholder="Например, дома с мансардой"/>
     </div>
     <div style="margin-bottom:14px;" id="sl-filter-row">
-      <label class="form-label">Фильтр карточек</label>
-      <select class="form-input" id="sl-filter">
+      <label class="form-label" for="sl-filter">Фильтр карточек</label>
+      <select class="form-input" id="sl-filter" oninput="invalidateShareLink()" onchange="invalidateShareLink()">
         <option value="all">Все карточки</option>
         <option value="1">Только 1-этажные</option>
         <option value="2">Только 2-этажные</option>
@@ -21,8 +21,8 @@
     </div>
     <div id="sl-single-note" style="display:none;margin-bottom:14px;font-size:12px;color:var(--text-dim);background:var(--blue-soft);border-radius:8px;padding:8px 10px;">Ссылка ведёт только на этот конкретный проект.</div>
     <div style="margin-bottom:16px;">
-      <label class="form-label">Срок действия ссылки</label>
-      <select class="form-input" id="sl-expires">
+      <label class="form-label" for="sl-expires">Срок действия ссылки</label>
+      <select class="form-input" id="sl-expires" oninput="invalidateShareLink()" onchange="invalidateShareLink()">
         <option value="2">2 дня</option>
         <option value="3">3 дня</option>
         <option value="4">4 дня</option>
@@ -35,14 +35,15 @@
         <option value="0">Бессрочно</option>
       </select>
     </div>
-    <button class="btn btn-primary" style="width:100%;" onclick="generateShareLink()">Создать ссылку</button>
+    <button id="sl-create" class="btn btn-primary" style="width:100%;" onclick="generateShareLink()">Создать ссылку</button>
     <div id="sl-result" style="display:none;margin-top:14px;">
-      <label class="form-label">Ссылка готова — скопируй и отправь клиенту</label>
+      <label class="form-label" for="sl-url" id="sl-summary"></label>
       <div style="display:flex;gap:8px;margin-top:6px;">
-        <input class="form-input" id="sl-url" readonly style="font-size:11px;"/>
+        <input class="form-input" id="sl-url" readonly onclick="this.select()"/>
         <button class="btn btn-primary" style="flex-shrink:0;padding:0 14px;" onclick="copyShareUrl()">Копировать</button>
       </div>
     </div>
+    <p id="sl-status" role="status"></p>
   </div>
 </div>
 

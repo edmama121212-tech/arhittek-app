@@ -21,7 +21,7 @@ const journalFixture = () => {
   await ctx.route('**/*',r=>{
     const u=new URL(r.request().url());
     const f=path.join(root,u.pathname==='/'?'index.html':u.pathname.slice(1));
-    if(u.hostname==='app.test'&&fs.existsSync(f)&&fs.statSync(f).isFile())return r.fulfill({path:f});
+    if(u.origin==='http://127.0.0.1:41731'&&fs.existsSync(f)&&fs.statSync(f).isFile())return r.fulfill({path:f});
     return r.fulfill({body:'',contentType:'text/javascript'});
   });
   let p,fw,dialog;
@@ -48,7 +48,7 @@ const journalFixture = () => {
       p=await ctx.newPage();p.setDefaultTimeout(6000);p.on('pageerror',e=>errors.push(e.message));fw=p.locator('#financeWorkspace');dialog=p.getByRole('dialog');
       const start=Date.now();let steps=0,goalStarted=0,goalMs=0;const focusIssues=[];const checkFocus=async(expected)=>{const actual=await focus();if(actual!==expected)focusIssues.push({expected,actual})};
       try{
-        await p.goto('https://app.test/',{waitUntil:'domcontentloaded',timeout:30000});await p.waitForFunction(()=>typeof hasVerifiedAccess==='function'&&hasVerifiedAccess()&&state.financialDataReady&&!loadAllInFlight);
+        await p.goto('http://127.0.0.1:41731/',{waitUntil:'domcontentloaded',timeout:30000});await p.waitForFunction(()=>typeof hasVerifiedAccess==='function'&&hasVerifiedAccess()&&state.financialDataReady&&!loadAllInFlight);
         await p.locator('.bottom-nav').getByRole('button',{name:/^Финансы/}).click();
         const companyBalance=fw.locator('.fw-overview-title .fw-company-balance strong');
         await companyBalance.waitFor();if(type==='record-income')await shot('00-finance');
@@ -59,7 +59,7 @@ const journalFixture = () => {
         goalStarted=Date.now();
         if(type==='report'){
           await fw.getByText(entry,{exact:true}).click();steps++;
-          assert.ok(await fw.getByText('Выручка',{exact:true}).isVisible());
+          assert.ok(await fw.locator('.fw-report').getByText('Поступления',{exact:true}).isVisible());
           await fw.getByText(entry,{exact:true}).click();
         }else{
           await button(fw,entry).click();steps++;

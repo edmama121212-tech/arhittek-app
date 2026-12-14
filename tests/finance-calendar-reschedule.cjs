@@ -73,7 +73,7 @@ const twoFrames = page => page.evaluate(() => new Promise(resolve => requestAnim
     const servedHashes = {};
     await ctx.route('**/*',route=>{
       const url = new URL(route.request().url());
-      const file = url.hostname === 'app.test' ? path.join(root,url.pathname === '/' ? 'index.html' : url.pathname.slice(1)) : null;
+      const file = url.origin === 'http://127.0.0.1:41731' ? path.join(root,url.pathname === '/' ? 'index.html' : url.pathname.slice(1)) : null;
       if (!file || !fs.existsSync(file)) return route.fulfill({body:'',contentType:'text/javascript'});
       if (['index.html','finance-workspace.js'].includes(path.basename(file))){
         const body = fs.readFileSync(file);
@@ -92,7 +92,8 @@ const twoFrames = page => page.evaluate(() => new Promise(resolve => requestAnim
         return {data,error:null};
       } catch(error) { return {error:{message:error.message,code:error.code},data:null}; }
     });
-    await page.goto('https://app.test/');
+    await page.addLocatorHandler(page.locator('[data-notif-toast]'),prompt=>prompt.getByRole('button').last().click());
+    await page.goto('http://127.0.0.1:41731/');
     await page.waitForFunction(()=>state.financialDataReady && !loadAllInFlight);
     await page.evaluate(async()=>{
       const previous = sb.rpc.bind(sb);

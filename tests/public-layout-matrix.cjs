@@ -134,6 +134,14 @@ async function catalogue(page, profile) {
     await assertFit(page, `catalogue ${label}`, [...containers, '.plan-wrap', '.explication']);
   }
 
+  await card.locator('.panel.active .catalog-plan-open').click();
+  const zoom=page.locator('.catalog-zoom[open]');
+  await zoom.waitFor();
+  await zoom.getByRole('button',{name:'Увеличить',exact:true}).click();
+  await assertFit(page,'catalogue enlarged plan',['.catalog-zoom','.catalog-zoom-controls']);
+  await zoom.getByRole('button',{name:'Закрыть план'}).click();
+  await zoom.waitFor({state:'hidden'});
+
   if (profile.width === 390) {
     await page.setViewportSize({ width: 844, height: 390 });
     await card.locator('.tab').filter({ hasText: 'Фасад' }).click();

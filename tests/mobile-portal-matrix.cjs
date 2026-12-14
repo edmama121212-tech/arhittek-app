@@ -5,7 +5,8 @@ const { chromium, devices, webkit } = require('playwright');
 
 const root = path.resolve(process.env.TEST_APP_ROOT || path.join(__dirname, '..'));
 const { validateSnapshot } = require(path.join(root, 'client-portal.js'));
-const portalOrigin = 'https://portal.test';
+// Route fixtures only, with outgoing network access disabled in both browser engines.
+const portalOrigin = 'https://127.0.0.1:8809';
 const portalUrl = `${portalOrigin}/arhittek-app/client-portal.html`;
 const apiPath = '/functions/v1/construction-client-portal/';
 const apiOrigin = 'https://chbkkoxwzpaghanofvqk.supabase.co';
@@ -75,8 +76,11 @@ async function startPage(browser, profile, events) {
   const context = await browser.newContext({
     ...(mobile ? devices['iPhone 13'] : {}),
     viewport: {width: profile.width, height: profile.height},
-    reducedMotion: 'reduce', serviceWorkers: 'block', timezoneId: 'Europe/Moscow'
+    reducedMotion: 'reduce', offline: browser.browserType().name() === 'chromium', serviceWorkers: 'block', timezoneId: 'Europe/Moscow'
   });
+  // WebKit's offline flag rejects even loopback navigation before routing.
+  // Only the page-level fixtures below can reply. Block every unmatched request.
+  await context.route('**/*',route => route.abort('blockedbyclient'));
   const page = await context.newPage();
   let authorized = false;
   page.setDefaultTimeout(6000);
@@ -99,7 +103,8 @@ async function startPage(browser, profile, events) {
       if ((!authorized && !isOwner) || request.headers().authorization !== `Bearer ${token}` || !replies[endpoint]) {
         return route.fulfill({status: 403, headers});
       }
-      return route.fulfill({...replies[endpoint](request.postDataJSON()), headers});
+      const reply = events.replies?.[endpoint] || replies[endpoint];
+      return route.fulfill({...reply(request.postDataJSON()), headers});
     }
     if (address.origin !== portalOrigin) return route.abort();
     if (address.pathname === '/owner-preview-fixture') return route.fulfill({contentType:'text/html',body:
@@ -293,6 +298,72 @@ async function checkOwnerInvoicePreview(browser) {
   }
 }
 
+async function checkDiscussionRecovery(browser) {
+  const rows = new Map();
+  const events = { errors: [], calls: [], replies: {
+    snapshot() {
+      const s = snapshot();
+      Object.assign(s.accounting,{fee_paid_kopeks:27004000,fee_remaining_kopeks:0});
+      s.stages[0].status = 'reported';
+      return { json:validateSnapshot(s) };
+    },
+    discussion: () => ({ json:[...rows.values()] }),
+    message({message_id:id,invoice_id,body}) {
+      rows.set(id,{id,invoice_id,body,role:'customer',created_at:new Date().toISOString()});
+      return { status:503 };
+    }
+  }};
+  const { page,context } = await startPage(browser,profiles[0],events);
+  const tab = name => page.locator('[data-portal-view="' + name + '"]').click();
+  const visibility = hidden => page.evaluate(value => {
+    Object.defineProperty(document,'hidden',{value,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  },hidden);
+  try {
+    await page.goto(portalUrl);
+    await page.locator('#client-login-input').fill('matrix-fixture');
+    await page.locator('#client-password-input').fill('matrix-password');
+    await page.locator('#client-login-form button[type=submit]').click();
+    await page.getByText('Выплачено сверх начисленного').waitFor();
+    assert.match(await page.locator('#money-content .budget-panel').last().innerText(),/40\s*₽/);
+    await assertFit(page,320,'fee excess');
+    await tab('stages');
+    await page.getByText('Завершение уточняется').waitFor();
+    await assertFit(page,320,'stage date pending');
+    await tab('questions');
+    const field = page.locator('#client-question-body');
+    await field.fill('Вопрос по объекту до переключения');
+    await tab('documents');
+    await page.locator('[data-invoice-open="' + invoiceId + '"]').click();
+    await page.locator('#invoice-question').click();
+    assert.equal(await field.inputValue(),'');
+    await field.fill('Вопрос по накладной до сворачивания');
+    await visibility(true);
+    await page.locator('#portal-content').waitFor({state:'hidden'});
+    await visibility(false);
+    await page.getByText('Продолжить вопрос').click();
+    assert.equal(await field.inputValue(),'Вопрос по накладной до сворачивания');
+    await page.locator('#invoice-question-close').click();
+    await page.locator('#invoice-back').click();
+    await tab('questions');
+    const original = 'Вопрос по объекту до переключения';
+    assert.equal(await field.inputValue(),original);
+    await page.locator('.discussion-form button').click();
+    await page.getByText(/Доставка пока не подтверждена/).waitFor();
+    await visibility(true);
+    await visibility(false);
+    await page.getByText('Сообщение отправлено.').waitFor();
+    assert.equal(await field.inputValue(),'');
+    await field.fill(original);
+    await page.locator('.discussion-form button').click();
+    await page.getByText('Этот вопрос уже доставлен.').waitFor();
+    assert.equal(events.calls.filter(c=>c.endpoint==='message').length,1);
+    assert.equal(rows.size,1);
+    assert.equal([...rows.values()][0].invoice_id,null);
+    assert.deepEqual(events.errors,[]);
+  } finally { await context.close(); }
+}
+
 async function run() {
   const engines = (process.env.PORTAL_MATRIX_ENGINES || 'chromium').split(',');
   const passes = Number(process.env.PORTAL_MATRIX_PASSES || 3);
@@ -305,6 +376,15 @@ async function run() {
     } : {};
     const browser = await browsers[engine].launch(options);
     try {
+      const recovery = engine + ' 320×568 restore question drafts and reconcile delivery';
+      try {
+        await checkDiscussionRecovery(browser);
+        results.push({scenario:recovery,passed:true});
+        console.log('PASS ' + recovery);
+      } catch (error) {
+        results.push({scenario:recovery,passed:false,error:error.message});
+        console.error('FAIL ' + recovery,error.message);
+      }
       const ownerScenario = `${engine} 320×568 scoped owner invoice preview`;
       try {
         await checkOwnerInvoicePreview(browser);

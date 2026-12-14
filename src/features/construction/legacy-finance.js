@@ -111,7 +111,9 @@ function getConstructionFinancials(p, ledgerOverride=null){
   const percentTerms=agreedRate!==null||(!archivedBudget&&markup.companyMarkupRate>0);
   const feeMode=agreedFee!==null?'fixed':percentTerms?'percent':null;
   const accruedFee=feeMode==='percent'?markup.companyMarkupAmount:agreedFee;
-  const remainingFee=accruedFee===null?null:Math.max(0,Math.round(accruedFee*100)-Math.round(companyMarkupRecordedPaid*100))/100;
+  const feeDueMinor=accruedFee===null?null:Math.round(accruedFee*100)-Math.round(companyMarkupRecordedPaid*100);
+  const remainingFee=feeDueMinor===null?null:Math.max(0,feeDueMinor)/100;
+  const excessFee=feeDueMinor===null?null:Math.max(0,-feeDueMinor)/100;
   // A document-based advance calculation is separate from cash history. A
   // direct client purchase funds the same document without entering our cash.
   // Only object costs draw on its advance. Earned fees are tracked separately.
@@ -119,7 +121,7 @@ function getConstructionFinancials(p, ledgerOverride=null){
   const calculatedAdvanceBalance=Math.round((received-costFromAdvance)*100)/100;
   const documentaryPct=received>0?Math.max(0,Math.min(100,Math.round(costFromAdvance/received*100))):costFromAdvance>0?100:0;
   return {received, directPaid, matTotal, workTotal, otherTotal, manualTotal, rolePayouts,
-    directCosts, expenses: totalCosts, cashOutgoing, budgetReceived, budgetSpent, budgetRemaining, archivedBudget, invoiceTotal, unpaidInvoices, undatedCashRows, feeMode, accruedFee, remainingFee,
+    directCosts, expenses: totalCosts, cashOutgoing, budgetReceived, budgetSpent, budgetRemaining, archivedBudget, invoiceTotal, unpaidInvoices, undatedCashRows, feeMode, accruedFee, remainingFee, excessFee,
     balance, hasJournalBalance, cashRemaining, cashOverspend:Math.max(0,-balance), pct, isOverspent: balance < 0,...markup,companyMarkupRecordedPaid,costFromAdvance,calculatedAdvanceBalance,documentaryPct,
     advanceRemaining:Math.max(0,calculatedAdvanceBalance),
     advanceShortfall:Math.max(0,-calculatedAdvanceBalance),
@@ -139,6 +141,7 @@ function constructionSummaryRows(fin,{includeDocumentTotals=true}={}){
       [fin.feeMode==='percent'?'Начислено гонорара · '+constructionAmount(fin.companyMarkupRate)+'% сверху':'Начислено гонорара',fin.accruedFee],
       feePaid,
       ['Осталось выплатить',fin.remainingFee],
+      ...(fin.excessFee>0?[['Выплачено сверх начисленного',fin.excessFee]]:[]),
     ]:[feePaid,budgetBalance]),
   ];
 }

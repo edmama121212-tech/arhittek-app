@@ -93,6 +93,11 @@ async function serve(route) {
   for (const [marker, library] of localLibraries) {
     if (url.href.includes(marker)) file = path.join(root, 'node_modules', library);
   }
+  if (file && file.endsWith('.html') && fs.existsSync(file)) {
+    // Omit speculative font connections as well as requests intercepted by Playwright.
+    const body = fs.readFileSync(file, 'utf8').replace(/<link\b[^>]*(?:preconnect|dns-prefetch|fonts\.googleapis\.com)[^>]*>/gi, '');
+    return route.fulfill({ contentType: 'text/html', body });
+  }
   if (file && fs.existsSync(file) && fs.statSync(file).isFile()) return route.fulfill({ path: file });
   return route.fulfill({ body: '', contentType: route.request().resourceType() === 'stylesheet' ? 'text/css' : 'text/javascript' });
 }
@@ -211,7 +216,27 @@ async function checkSheet(page, width, entry, result) {
   await assertFits(surface, width);
   if (!['#financeWorkspaceModal', '#financialJournalSheet', '#cashInvoiceOverlay'].includes(entry.overlay)) await checkClose(close);
 
+  const focusInside = () => overlay.evaluate(el => el.contains(document.activeElement));
+  assert.ok(await focusInside(), 'focus must enter the visible dialog');
+  await page.keyboard.press('Tab');
+  assert.ok(await focusInside(), 'Tab moved focus behind the dialog');
+
+  const labelled = {
+    '#cashInvoiceOverlay': ['cashInvoiceExisting','cashInvoiceAmount','cashInvoiceDate','cashInvoiceNote'],
+    '#shareLinkOverlay': ['sl-filter','sl-expires'],
+    '#priceListSheetOverlay': ['priceListTitle'],
+  };
+  for (const id of labelled[entry.overlay] || []) {
+    assert.ok(await overlay.locator('#' + id).evaluate(el => el.labels?.[0]?.textContent.trim()), id + ' is missing a label');
+  }
+  if (entry.name === 'project editor' || entry.name === 'invoice editor with photo') {
+    const bounds = await close.boundingBox();
+    assert.ok(bounds.width >= 44 && bounds.height >= 44, 'close requires a 44px touch target');
+  }
+
   if (entry.name === 'invoice editor with photo') {
+    const remove = await overlay.locator('.invoice-remove-attachment').boundingBox();
+    assert.ok(remove.width >= 44 && remove.height >= 44, 'remove requires a 44px touch target');
     const photo = page.locator('#invSheet-photo-img');
     await photo.waitFor({ state: 'visible' });
     await page.waitForFunction(() => document.getElementById('invSheet-photo-img').naturalWidth === 1200);
@@ -244,6 +269,7 @@ async function checkSheet(page, width, entry, result) {
   }
   if (entry.name === 'catalog viewer') {
     const frame = page.frameLocator('#cardViewerFrame');
+    assert.ok((await page.locator('#cardViewerFrame').getAttribute('title'))?.trim());
     const frameWidth = await page.locator('#cardViewerFrame').evaluate(element => element.clientWidth);
     await assertFits(frame.locator('body'), frameWidth);
   }
@@ -257,7 +283,15 @@ async function checkSheet(page, width, entry, result) {
     element.scrollLeft = 9999;
   });
   await assertFits(surface, width);
-  await close.click();
+  if (width === 390 && entry.name === 'catalog viewer') {
+    const frame = page.frameLocator('#cardViewerFrame');
+    await frame.locator('a').last().focus();
+    await page.keyboard.press('Tab');
+    assert.ok(await focusInside(), 'Tab must return to the viewer controls from the last preview link');
+    await frame.locator('button.tab').first().focus();
+  }
+  if (width === 390) await page.keyboard.press('Escape');
+  else await close.click();
   await overlay.waitFor({ state: 'hidden' });
 
   if (entry.name === 'invoice editor with photo') {
@@ -269,6 +303,163 @@ async function checkSheet(page, width, entry, result) {
     await close.click();
     await overlay.waitFor({ state: 'hidden' });
   }
+}
+
+async function checkInvoiceFocus(page) {
+  await invoiceView(page);
+  const overlay = page.locator('#invoiceSheetOverlay');
+  const description = overlay.locator('#invSheet-desc');
+  const draft = 'Черновик только для этой накладной';
+  await description.fill(draft);
+  await page.locator('.inv-row[onclick*="invoice-paid"]').evaluate(row => row.focus());
+  assert.ok(await description.evaluate(field => document.activeElement === field), 'another invoice stole focus');
+  for (const key of ['Shift+Tab', 'Tab']) {
+    for (let n = 0; n < 20; n++) {
+      await page.keyboard.press(key);
+      assert.ok(await overlay.evaluate(el => el.contains(document.activeElement)), key + ' escaped the invoice editor');
+    }
+  }
+  await page.evaluate(() => {
+    window.__invoiceConfirm = { original: window.confirm, messages: [] };
+    window.confirm = message => { window.__invoiceConfirm.messages.push(message); return false; };
+  });
+  try {
+    for (const action of [call('openInvoiceSheet','invoice-paid'), p => p.keyboard.press('Escape')]) {
+      await action(page);
+      assert.match(await page.evaluate(() => window.__invoiceConfirm.messages.pop()), /несохранённые изменения/);
+      assert.equal(await description.inputValue(), draft);
+      assert.equal(await overlay.getAttribute('data-dirty'), '1');
+      assert.equal(await page.evaluate(() => invSheetCurrentId), 'invoice-material');
+    }
+  } finally {
+    await page.evaluate(() => {
+      window.confirm = window.__invoiceConfirm.original;
+      delete window.__invoiceConfirm;
+    });
+  }
+  await page.keyboard.press('Escape');
+  await overlay.waitFor({ state: 'hidden' });
+  assert.ok(await page.locator('.inv-row[onclick*="invoice-material"]').evaluate(row => row === document.activeElement),
+    'focus should return to the invoice row');
+}
+
+async function checkSummary(page, width) {
+  await nav('overview')(page);
+  if (width <= 430) {
+    const kpis = page.locator('#kpiGrid .kpi');
+    assert.equal(await kpis.count(), 4);
+    const navTop = (await page.locator('.bottom-nav').boundingBox()).y;
+    const last = await kpis.last().boundingBox();
+    assert.ok(last.y + last.height <= navTop, 'all four metrics must be visible above mobile navigation');
+  }
+  const contrasts = await page.evaluate(() => {
+    function light(color) {
+      const channels = color.match(/[\d.]+/g).slice(0, 3).map(v => Number(v) / 255)
+        .map(n => n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+    }
+    const html = document.documentElement;
+    const saved = html.dataset.studioTheme;
+    const checks = [];
+    for (const theme of ['dark','light']) {
+      html.dataset.studioTheme = theme;
+      for (const el of document.querySelectorAll('.constr-budget-summary tfoot td')) {
+        const style = getComputedStyle(el);
+        const [low, high] = [light(style.color),light(style.backgroundColor)].sort((a,b) => a - b);
+        checks.push({ theme, text: el.textContent, ratio: (high + .05) / (low + .05) });
+      }
+    }
+    html.dataset.studioTheme = saved;
+    return checks;
+  });
+  assert.equal(contrasts.length, 6);
+  for (const check of contrasts) assert.ok(check.ratio >= 4.5, JSON.stringify(check));
+  if (width === 390) {
+    const overdue=page.locator('#kpiGrid [aria-controls="overviewOverdue"]');
+    const list=page.locator('#overviewOverdue');
+    await overdue.press('Enter');
+    assert.match(await list.innerText(),/Просроченных проектов нет/);
+    await page.evaluate(()=>{
+      state.projects.find(p=>p.id==='site').end_date='2026-10-25';
+      renderOverview();
+    });
+    try {
+      assert.equal(await list.locator('button').count(),1);
+      assert.match(await list.innerText(),/Ремонт загородного дома/);
+      await list.locator('button').click();
+      await page.locator('#view-object.active').waitFor();
+      assert.equal(await page.evaluate(()=>currentObjectId),'site');
+    } finally {
+      await page.evaluate(()=>{
+        state.projects.find(p=>p.id==='site').end_date='2026-11-20';
+        renderOverview();
+      });
+    }
+    await nav('overview')(page);
+    await overdue.click();
+    assert.ok(await list.isHidden());
+  }
+}
+
+async function checkNestedFocus(page) {
+  await nav('overview')(page);
+  const prompt = page.locator('[data-notif-toast]');
+  if (await prompt.isVisible()) {
+    const close = prompt.getByRole('button', { name: /Закрыть предложение/ });
+    const bounds = await close.boundingBox();
+    assert.ok(bounds.width >= 44 && bounds.height >= 44);
+    assert.equal(await prompt.evaluate(node => getComputedStyle(node).position), 'static');
+    await close.click();
+  }
+  await projectView(page);
+  await page.locator('#project-tab-money').click();
+  await page.locator('#pf-add-payment').click();
+  const payment = page.locator('#paymentSheetOverlay');
+  await payment.waitFor();
+  assert.ok(await payment.evaluate(el => el.contains(document.activeElement)));
+  assert.ok(await page.locator('#projectSheetOverlay').evaluate(el => el.inert));
+  await page.keyboard.press('Escape');
+  await payment.waitFor({state:'hidden'});
+  assert.ok(await page.locator('#pf-add-payment').evaluate(el => el===document.activeElement));
+  await page.keyboard.press('Escape');
+  await page.locator('#projectSheetOverlay').waitFor({state:'hidden'});
+  assert.ok(await page.locator('#view-projects').evaluate(el => el.contains(document.activeElement)));
+}
+
+async function checkRevokedSheets(page) {
+  await invoiceView(page);
+  await page.locator('#invSheet-desc').fill('Изменение из предыдущего сеанса');
+  const result = await page.evaluate(async () => {
+    // Simulate overlapping legacy panels, including one native modal.
+    viewCard('qa-card');
+    openCardEditor(null);
+    document.getElementById('kp-project-dialog').showModal();
+    const installed = ['invoiceSheetOverlay', 'cardViewerOverlay', 'cardEditorOverlay']
+      .every(id => document.getElementById(id).style.display === 'flex');
+    const rpc = sb.rpc;
+    let release;
+    sb.rpc = (name, args) => name === 'get_employee_access'
+      ? new Promise(resolve => { release = () => resolve(rpc(name, args)); })
+      : rpc(name, args);
+    const pending = verifyCurrentEmployeeAccess().then(() => true, () => false);
+    revokeVerifiedAccess();
+    release();
+    const accepted = await pending;
+    sb.rpc = rpc;
+    return {
+      installed, accepted, authorized: hasVerifiedAccess(),
+      dialog: !!document.querySelector('dialog[open], [data-front-sheet]'),
+      loginBlocked: !!document.getElementById('loginOverlay').closest('[inert]'),
+      invoice: invSheetCurrentId,
+      description: document.getElementById('invSheet-desc').value,
+      picture: document.getElementById('invSheet-photo-img').getAttribute('src'),
+      card: document.getElementById('cardViewerFrame').srcdoc,
+      cardCount: cardsData.length,
+      clientPanel: !!document.getElementById('obj-client-access'),
+    };
+  });
+  assert.deepEqual(result, { installed:true, accepted:false, authorized:false, dialog:false, loginBlocked:false,
+    invoice:null, description:'', picture:null, card:'', cardCount:0, clientPanel:false });
 }
 
 async function checkInvoiceDeletion(page, width) {
@@ -418,6 +609,11 @@ async function checkObjectFileDelivery(page, width) {
 
     const share = page.locator('[data-object-files-share]');
     const status = page.locator('[data-object-files-status]');
+    assert.ok(await share.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight &&
+        el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    }), 'share must be visible and clickable without scrolling past navigation');
     await share.click();
     assert.deepEqual(await page.evaluate(() => window.__sharedZip),
       { name: archive.suggestedFilename(), size: bytes.length, type: 'application/zip' });
@@ -514,7 +710,6 @@ async function auditProfile(browser, engine, profile, report) {
       const editor=page.locator('#ct-terms-editor');
       await editor.locator('textarea').focus();
       await assertFits(editor,width);
-      page.once('dialog',dialog=>dialog.accept());
       await click('#contractsBack')(page);
       await page.locator('#view-more.active').waitFor();
     });
@@ -525,7 +720,7 @@ async function auditProfile(browser, engine, profile, report) {
         await assertFits(page.locator('#view-object'), width);
       });
     }
-    for (const tab of ['more', 'calendar', 'forecast', 'history', 'accounts', 'settings']) {
+    for (const tab of ['more', 'calendar', 'forecast', 'history', 'accounts', 'settings', 'review']) {
       await run(`finance ${tab}`, async () => {
         await nav('finance')(page);
         await page.evaluate(() => ARHITTEKFinanceWorkspace.openTools('more'));
@@ -535,19 +730,47 @@ async function auditProfile(browser, engine, profile, report) {
         await assertFits(finance, width);
       });
     }
+    await run('summary placement and contrast', () => checkSummary(page, width));
+    if (width === 390) await run('nested payment focus and notification placement', () => checkNestedFocus(page));
     for (const entry of sheets) await run(entry.name, () => checkSheet(page, width, entry, result));
+    await run('invoice draft and keyboard focus', () => checkInvoiceFocus(page));
     await run('invoice deletion and linked payment history', () => checkInvoiceDeletion(page, width));
     await run('construction archive download and sharing', () => checkObjectFileDelivery(page, width));
+    if (width === 390) await run('revoked access dismisses sheets and rejects delayed authorization', () => checkRevokedSheets(page));
     await run('staff login: employee selection and PIN', async () => {
       await page.goto(`${origin}/?staff-login=1`, { waitUntil: 'domcontentloaded' });
       const login = page.locator('#loginOverlay');
       const owner = login.locator('[onclick="selectLoginEmployee(\'admin\')"]');
       await owner.waitFor({ state: 'visible' });
       await assertFits(login, width);
-      await owner.click();
+      if (width === 390) await owner.press('Enter');
+      else await owner.click();
       assert.ok(await login.locator('#loginPin').isVisible());
       await assertFits(login, width);
+      if (width === 390) {
+        await page.evaluate(() => {
+          const rpc=sb.rpc;
+          window.__loginQA={calls:0};
+          sb.rpc=(name,args)=>{
+            if(name!=='verify_employee_pin')return rpc(name,args);
+            window.__loginQA.calls++;
+            return new Promise(resolve=>{window.__loginQA.release=()=>resolve({
+              data:{employee_id:args.p_employee_id,session_token:'cancelled-login',name:'Тест'}
+            });});
+          };
+        });
+        await login.locator('#loginPin').fill('000000');
+        await login.locator('#loginPin').press('Enter');
+        await login.locator('#loginPin').press('Enter');
+      }
       await login.locator('#loginBackBtn').click();
+      if (width === 390) {
+        assert.deepEqual(await page.evaluate(async () => {
+          window.__loginQA.release();
+          await Promise.resolve();
+          return [window.__loginQA.calls, !!session,document.getElementById('loginPin').value];
+        }),[1,false,''], 'a cancelled login request must not restore a session');
+      }
       assert.ok(await login.locator('#loginEmployeeList').isVisible());
     });
   } finally {

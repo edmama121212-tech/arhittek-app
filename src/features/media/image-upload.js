@@ -122,9 +122,9 @@ function ceLoadImg(input, previewId, idx, nameId){
 
 function cePrevTab(panelId,tabEl){
   ['prev-facade',...CatalogFloors.definitions.map(f=>'prev-'+f.key)].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display='none';});
-  document.getElementById('prev-tabs').querySelectorAll(':scope > div').forEach(t=>{t.style.color='#888';t.style.borderBottomColor='transparent';t.style.fontWeight='500';});
+  document.getElementById('prev-tabs').querySelectorAll(':scope > div').forEach(t=>{t.setAttribute('aria-pressed',String(t===tabEl));t.style.color='#526174';t.style.borderBottomColor='transparent';t.style.fontWeight='500';});
   const panel=document.getElementById(panelId); if(panel) panel.style.display='block';
-  tabEl.style.color='#3D8FE0'; tabEl.style.borderBottomColor='#3D8FE0'; tabEl.style.fontWeight='600';
+  tabEl.style.color='#175ec2'; tabEl.style.borderBottomColor='#3D8FE0'; tabEl.style.fontWeight='600';
 }
 
 // Price uses the whole-house area tariff. Explicit manual prices remain editable.

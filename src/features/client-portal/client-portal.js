@@ -7,7 +7,7 @@
   const MIME_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
   const FILE_EXTENSIONS = {'application/pdf':['pdf'],'image/jpeg':['jpg','jpeg'],'image/png':['png'],'image/webp':['webp']};
   const STATES = new Set(['planned', 'in_progress', 'completed', 'accepted']);
-  const STATUS_LABELS = {planned:'Запланировано',in_progress:'В работе',completed:'Выполнено',accepted:'Принято'};
+  const STATUS_LABELS = {planned:'Запланировано',in_progress:'В работе',completed:'Выполнено',reported:'Завершение уточняется',accepted:'Принято'};
   const TOKEN_PATTERN = /^[a-f0-9]{64}$/;
   const SCOPE_PATTERN = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
   const SNAPSHOT_ACCEPT = 'application/json; profile=invoice-entry-date';
@@ -47,6 +47,10 @@
   function unique(rows) { const set = new Set(); for (const row of rows) { if (set.has(row.id)) invalid(); set.add(row.id); } return set; }
   function scope(row, expected) { if (id(row.scope_ref) !== expected) invalid(); }
   function exactFee(amount,rateBps = 1500) { if (!Number.isSafeInteger(rateBps) || rateBps < 0 || rateBps > 10000) invalid(); return Number((BigInt(amount) * BigInt(rateBps) + 5000n) / 10000n); }
+  function feeExcess(a) {
+    if (a.fee_agreed_kopeks === null || a.fee_paid_kopeks === null) return null;
+    return Math.max(0, a.fee_paid_kopeks - a.fee_agreed_kopeks);
+  }
   function quantityAmount(quantity,unitPrice) {
     const [whole,fraction = ''] = quantity.split('.'), denominator = 10n ** BigInt(fraction.length);
     return Number((BigInt(whole + fraction) * BigInt(unitPrice) + denominator / 2n) / denominator);
@@ -69,7 +73,10 @@
     object(s,keys);
     if (s.schema_version !== 2 || s.scope !== 'construction_client_readonly' || s.complete !== true) invalid();
     const generated = instant(s.generated_at), expires = instant(s.access_expires_at,true);
-    if (generated > now + 120000 || generated < now - 300000 || (expires !== null && expires <= now)) invalid();
+    if (generated > now + 120000 || generated < now - 300000) {
+      throw Object.assign(new Error('Invalid client portal response'),{clockMismatch:true});
+    }
+    if (expires !== null && expires <= now) invalid();
     const asOf = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(generated));
     function actualDate(value) { date(value,false); if (value > asOf) invalid(); }
     function actualInstant(value) { const timestamp = instant(value,true); if (timestamp !== null && timestamp > generated) invalid(); }
@@ -81,6 +88,12 @@
       const accountingKeys = ['received_kopeks','spent_kopeks','remaining_kopeks','fee_from_budget_kopeks','fee_paid_kopeks','fee_agreed_kopeks','fee_remaining_kopeks'];
       const a = object(s.accounting,accountingKeys);
       for (const key of accountingKeys) if (a[key] !== null) money(a[key],key === 'remaining_kopeks');
+      // These totals share one journal cut. Opening entries, corrections and
+      // refunds are movements already; never deduct the separate cash rows again.
+      const {received_kopeks:received,spent_kopeks:spent,remaining_kopeks:remaining} = a;
+      if (received === null || spent === null || remaining === null) {
+        if (received !== null || spent !== null || remaining !== null) invalid();
+      } else if (add(received,-spent) !== remaining) invalid();
       const remainingFee = a.fee_agreed_kopeks === null || a.fee_paid_kopeks === null ? null : Math.max(0,a.fee_agreed_kopeks - a.fee_paid_kopeks);
       if (a.fee_remaining_kopeks !== remainingFee) invalid();
     }
@@ -98,7 +111,7 @@
     for (const st of s.stages) {
       object(st,['id','scope_ref','name','status','due_date','completed_at']);
       id(st.id); scope(st,project); text(st.name,250);
-      if (!STATES.has(st.status) || st.status === 'accepted') invalid();
+      if ((!STATES.has(st.status) && st.status !== 'reported') || st.status === 'accepted') invalid();
       date(st.due_date); actualInstant(st.completed_at);
       if ((st.status === 'completed') !== (st.completed_at !== null)) invalid();
     }
@@ -160,7 +173,7 @@
     if (s.row_counts.documents !== documentCount || documentCount > MAX_ROWS) invalid();
     return s;
   }
-  const exported = Object.freeze({validateSnapshot,exactFee,quantityAmount});
+  const exported = Object.freeze({validateSnapshot,exactFee,quantityAmount,feeExcess});
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (root) root.ARHITTEKClientPortal = exported;
   if (!root || !root.document) return;
@@ -198,6 +211,8 @@
       row('Выплачено',a.fee_paid_kopeks === null ? 'Данные уточняются' : rubles(a.fee_paid_kopeks)),
       row('Осталось выплатить',a.fee_remaining_kopeks !== null ? rubles(a.fee_remaining_kopeks) :
         a.fee_agreed_kopeks === null ? 'Общая сумма не указана' : 'Данные уточняются'));
+    const excess = feeExcess(a);
+    if (excess > 0) fee.append(row('Выплачено сверх начисленного',rubles(excess)));
     section.append(spending,fee);
   }
   function renderMoney(s) {
@@ -320,7 +335,7 @@
     }
     if (!invoice.documents.length) content.append(el('p','item-meta','Файл накладной пока не опубликован.'));
     if (accountMode && root.ARHITTEKCustomerDiscussion) {
-      const question = el('button','button invoice-question','Задать вопрос');
+      const question = el('button','button invoice-question',questionDrafts.get(invoice.id)?.text ? 'Продолжить вопрос' : 'Задать вопрос');
       question.type = 'button';
       question.id = 'invoice-question';
       content.append(question);
@@ -340,6 +355,9 @@
   let accountMode = false, ownerSession = null, loginAttempt = null, reportPending = false, activeSection = 'summary';
   let savedOnDevice = false;
   let documentPreview = null, documentRequest = null, discussion = null, invoiceDiscussion = null;
+  // Keep unsent text only in this page's authenticated session, never in storage.
+  const questionDrafts = new Map();
+  let questionSubject = null;
   let selectedInvoiceId = null, invoiceListScroll = 0;
   let thumbnailObserver = null, thumbnailRequests = 0, largeThumbnailPending = false;
   const invoiceThumbnails = new Map(), waitingThumbnails = new Set();
@@ -376,6 +394,8 @@
     controllers.clear(); documentRequest = null;
   }
   function stop(title,message) {
+    questionDrafts.clear();
+    questionSubject = null;
     access = null; boundScope = null; ownerSession = null; savedOnDevice = false;
     cancelRequests();
     resetView(title,message);
@@ -467,15 +487,19 @@
     if (!accountMode || !container || !module || !access || !snapshot) return null;
     const token = access, scope = boundScope;
     const active = () => token === access && scope === boundScope && contextIsActive();
-    return module.mount({container,snapshot,onDenied:() => { if (active()) expire(); },call:async (endpoint,body) => {
+    return module.mount({container,snapshot,drafts:questionDrafts,initialSubject:invoiceId ?? questionSubject,
+      onSubjectChange:id => { if (invoiceId === null) questionSubject = id; },
+      onDenied:() => { if (active()) expire(); },call:async (endpoint,body) => {
       if (!active() || !['discussion','message'].includes(endpoint)) invalid();
       if (invoiceId !== null && endpoint === 'message' && body.invoice_id !== invoiceId) invalid();
       const controller = new AbortController(); controllers.add(controller);
+      const timeout = root.setTimeout(() => controller.abort(),12000);
       try {
         const response = await call(endpoint,body,controller,token);
+        const result = await response.json();
         if (!active() || controller.signal.aborted) invalid();
-        return response;
-      } finally { controllers.delete(controller); }
+        return result;
+      } finally { root.clearTimeout(timeout); controllers.delete(controller); }
     }});
   }
   function mountDiscussion() {
@@ -486,6 +510,8 @@
     invoiceDiscussion = null;
     $('invoice-discussion-content').replaceChildren();
     $('invoice-question-title').textContent = '';
+    const button = $('invoice-question');
+    if (button) button.textContent = questionDrafts.get(selectedInvoiceId)?.text ? 'Продолжить вопрос' : 'Задать вопрос';
   }
   function closeInvoiceQuestion() {
     const dialog = $('invoice-question-dialog');
@@ -541,6 +567,9 @@
     root.scrollTo({top:invoiceListScroll,left:0,behavior:'instant'});
   }
   function render(s) {
+    const invoiceIds = new Set(s.invoices.map(invoice => invoice.id));
+    for (const id of questionDrafts.keys()) if (id !== null && !invoiceIds.has(id)) questionDrafts.delete(id);
+    if (!invoiceIds.has(questionSubject)) questionSubject = null;
     $('project-name').textContent = s.project.name; $('project-address').textContent = s.project.address; $('project-status').textContent = s.project.status;
     $('updated-at').textContent = 'Обновлено ' + timeFormat(s.generated_at) + ' · МСК';
     renderMoney(s); renderStages(s); renderWorks(s); renderDocuments(s); renderReceipts(s); renderRefunds(s);
@@ -728,6 +757,7 @@
       } catch (error) {
         if (currentEpoch !== epoch || !access) return;
         if (error.denied) expire();
+        else if (error.clockMismatch) resetView('Данные недоступны','Время на устройстве расходится со временем обновления. Проверьте автоматическую настройку даты и времени и повторите проверку.',true);
         else resetView('Данные недоступны','Не удалось проверить актуальные данные. Попробуйте обновить кабинет. Если ошибка повторится, свяжитесь с ARHITTEK.',true);
       } finally { root.clearTimeout(responseTimeout); controllers.delete(controller); if (request === pending) request = null; }
     })();
@@ -745,6 +775,7 @@
     }
     const controller = new AbortController(), currentEpoch = epoch;
     loginAttempt = controller; controllers.add(controller);
+    const timeout = root.setTimeout(() => controller.abort(),12000);
     const controls = Array.from(form.elements);
     for (const field of controls) field.disabled = true;
     $('client-password-input').value = '';
@@ -759,11 +790,11 @@
       saveDeviceSession();
       refresh();
     } catch (error) {
-      if (currentEpoch !== epoch || controller.signal.aborted) return;
+      if (currentEpoch !== epoch) return;
       status.textContent = error.status === 429 ? 'Слишком много попыток. Попробуйте позже.' :
         error.denied || error.status === 400 ? 'Проверьте логин и пароль.' : 'Вход сейчас недоступен. Попробуйте ещё раз.';
     } finally {
-      controllers.delete(controller); if (loginAttempt === controller) loginAttempt = null;
+      root.clearTimeout(timeout); controllers.delete(controller); if (loginAttempt === controller) loginAttempt = null;
       for (const field of controls) field.disabled = false;
     }
   }
@@ -831,6 +862,7 @@
     const currentEpoch = epoch, controller = new AbortController();
     documentRequest = {id:documentId,controller};
     controllers.add(controller); button.disabled = true;
+    const timeout = root.setTimeout(() => controller.abort(),60000);
     $('document-status').textContent = 'Проверяем документ…';
     try {
       const blob = await fetchDocument(file,controller);
@@ -849,12 +881,12 @@
       root.setTimeout(() => { root.URL.revokeObjectURL(url); blobURLs.delete(url); },1000);
       $('document-status').textContent = 'Документ передан в загрузки.';
     } catch (error) {
-      if (currentEpoch !== epoch || controller.signal.aborted || !access) return;
+      if (currentEpoch !== epoch || documentRequest?.controller !== controller || !access) return;
       if (error.denied) expire();
       else $('document-status').textContent = 'Документ не загружен. Повторите попытку или обратитесь в ARHITTEK.';
     } finally {
       if (documentRequest?.controller === controller) documentRequest = null;
-      controllers.delete(controller); button.disabled = false;
+      root.clearTimeout(timeout); controllers.delete(controller); button.disabled = false;
     }
   }
   function init() {

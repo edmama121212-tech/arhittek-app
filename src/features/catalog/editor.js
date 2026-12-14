@@ -26,19 +26,13 @@ let ceFloorsSelected = 2;
 // Preserve the exact plan inputs shown when an existing card was opened.
 // Safe descriptive edits must not re-upload or rewrite old plans.
 let cePlanSaveBaseline = null;
-function cardMetadataInputs(){
-  return {
-    title:document.getElementById('ce-title').value.trim(),
-    price:document.getElementById('ce-price').value.trim(),
-    tags:JSON.stringify([document.getElementById('ce-tags').value.trim(),ceStyleSelected,...ceFeatureSelected.slice().sort()])
-  };
-}
+let ceOpenedCard=null,ceOpenedFields=null;
 function captureCardPlanState(){
   const value=id=>document.getElementById(id)?.value?.trim()||'';
   return {
     fields:[value('ce-num'),ceFloorsSelected,ceFeatureSelected.includes('basement'),ceFeatureSelected.includes('mansard'),value('ce-area'),value('ce-footprint'),value('ce-beds'),value('ce-baths'),
       ...CatalogFloors.definitions.flatMap(f=>[value('ce-area'+f.suffix),value('ce-expl'+f.suffix)])],
-    images:ceImages.slice(),thumbnails:ceThumbs.slice(),metadata:cardMetadataInputs()
+    images:ceImages.slice(),thumbnails:ceThumbs.slice()
   };
 }
 function cardPlanUnchanged(){
@@ -63,10 +57,56 @@ function applyCardsRole(){
 }
 
 // ── Загрузка карточек из Supabase ──
-let cardsLoadPromise=null;
+let cardsLoadPromise=null,catalogAccessGeneration=0;
+function clearPrivateCatalog(){
+  catalogAccessGeneration++;
+  cardEditorGeneration++;
+  shareListGeneration++;
+  cardsLoadPromise=null;
+  closeCardEditor();
+  closeCardViewer();
+  cardsData=[];
+  cardViewerList=[];
+  cardViewerIndex=0;
+  ceOpenedCard=ceOpenedFields=ceCurrentId=cePdfImportMeta=cePlanSaveBaseline=null;
+  ceImages=window.CatalogFloors?.slots?.()||[];
+  ceThumbs=window.CatalogFloors?.slots?.()||[];
+  ceScreenshotPlans={};
+  ceAlbumContents=[];
+  ceScanPending={};
+  ceContentsChanged=false;
+  ceStyleSelected='';
+  ceFeatureSelected=[];
+  ceFloorsSelected=2;
+  cardImageSelections.clear();
+  pendingCatalogLinks.clear();
+  shareLinkProjectId=null;
+  invalidateShareLink();
+  const sheet=document.getElementById('shareLinkOverlay');
+  sheet.classList.remove('active');
+  sheet.dataset.dirty='0';
+  document.getElementById('cardEditorOverlay').dataset.dirty='0';
+  for(const id of ['cards-search','catalog-pdf-file','sl-name'])document.getElementById(id).value='';
+  for(const id of ['cards-list','cards-links-list','cards-stats','cards-search-count','catalog-conditions','cards-pdf-result',
+    'ce-quality-status','ce-contents-status','cardViewerCounter','prev-title','prev-tags','prev-num','prev-area','prev-beds',
+    'prev-footprint','prev-prices','prev-album-contents'])document.getElementById(id)?.replaceChildren();
+  document.querySelectorAll('#cardEditorOverlay input,#cardEditorOverlay textarea').forEach(field=>{
+    if(field.type==='checkbox')field.checked=false;
+    else if(field.type!=='radio')field.value='';
+  });
+  document.querySelectorAll('#cardEditorOverlay img[id]').forEach(img=>img.removeAttribute('src'));
+  document.querySelectorAll('#cardEditorOverlay .ce-scan-status,#cardEditorOverlay [id$="-rows"],#cardEditorOverlay [id$="-badge"],#cardEditorOverlay [id^="prev-total"]').forEach(el=>el.replaceChildren());
+  document.querySelectorAll('#cardEditorOverlay canvas').forEach(canvas=>{canvas.width=0;});
+  document.getElementById('catalog-extra').open=false;
+  currentCardFloorFilter=currentCardStyleFilter=currentFeatureFilter='all';
+  for(const id of ['cards-filters','feature-filters','style-filters']){
+    setCatalogFilterButton('#'+id+' .filter-chip',document.querySelector('#'+id+' .filter-chip'));
+  }
+  for(const id of ['cards-links-section','cards-admin-bar','cardViewerEditBtn','cardViewerPdfBtn'])document.getElementById(id).style.display='none';
+}
 function loadCards(){
   if(cardsLoadPromise)return cardsLoadPromise;
-  const actor=session?.token;
+  const actor=session?.token,access=catalogAccessGeneration;
   cardsLoadPromise=(async()=>{
   try{
     const { data, error } = await fetchAllRows(()=>sb.from('project_cards')
@@ -74,7 +114,7 @@ function loadCards(){
       .is('deleted_at', null)
       .order('created_at', { ascending: false }));
     if(error) throw error;
-    if(actor!==session?.token)return;
+    if(actor!==session?.token||access!==catalogAccessGeneration)return;
     cardsData = data || [];
     applyCardsRole();
     renderCardsStats();
@@ -84,7 +124,7 @@ function loadCards(){
   } catch(e){
     console.error('loadCards error', e);
   }
-  })().finally(()=>{cardsLoadPromise=null;});
+  })().finally(()=>{if(access===catalogAccessGeneration)cardsLoadPromise=null;});
   return cardsLoadPromise;
 }
 
@@ -118,6 +158,8 @@ function makeThumbFromUrl(url){
 // Идемпотентно — карточки, у которых всё уже в порядке, пропускаются.
 async function backfillCardThumbnails(){
   if(!canEditCards()) return;
+  const actor=session?.token,access=catalogAccessGeneration;
+  const active=()=>canEditCards()&&access===catalogAccessGeneration&&actor===session?.token;
   const needsWork = cardsData.filter(c =>
     Array.isArray(c.images) && c.images.some(Boolean) &&
     (!Array.isArray(c.thumbnails) || c.thumbnails.length < c.images.filter(Boolean).length || c.images.some(im=>im && im.startsWith('data:')))
@@ -128,6 +170,7 @@ async function backfillCardThumbnails(){
       const newImages = [];
       const newThumbs = [];
       for(let i=0;i<card.images.length;i++){
+        if(!active())return;
         const src = card.images[i];
         if(!src){ newImages.push(null); newThumbs.push(null); continue; }
         let fullUrl = src;
@@ -140,19 +183,25 @@ async function backfillCardThumbnails(){
         }
         newImages.push(fullUrl);
         const thumbDataUrl = await makeThumbFromUrl(fullUrl);
+        if(!active())return;
         const thumbBlob = dataURLtoBlob(thumbDataUrl);
         const thumbName = `cards/thumb_${card.id}_${Date.now()}_${i}_${Math.random().toString(36).slice(2,7)}.jpg`;
         const {error: thErr} = await sb.storage.from('expense-photos').upload(thumbName, thumbBlob, {contentType:'image/jpeg', upsert:true});
         if(thErr) throw thErr;
         newThumbs.push(sb.storage.from('expense-photos').getPublicUrl(thumbName).data.publicUrl);
       }
-      const {error: updErr} = await sb.from('project_cards').update({images:newImages, thumbnails:newThumbs}).eq('id', card.id);
-      if(updErr) throw updErr;
-      card.images = newImages;
-      card.thumbnails = newThumbs;
+      if(!active())return;
+      const stamp=new Date().toISOString();
+      const {error:updErr,data:updated}=await guardCatalogVersion(sb.from('project_cards')
+        .update({images:newImages,thumbnails:newThumbs,updated_at:stamp}),card).select('id').maybeSingle();
+      if(updErr)throw updErr;
+      if(!active())return;
+      if(!updated)continue;
+      const current=cardsData.indexOf(card);
+      if(current>=0)cardsData[current]={...card,images:newImages,thumbnails:newThumbs,updated_at:stamp};
     }catch(e){ console.warn('Не удалось обновить превью карточки каталога', card.id, e); }
   }
-  renderCardsList();
+  if(active())renderCardsList();
 }
 
 // ── Рендер списка карточек ──
@@ -162,6 +211,16 @@ function setCatalogFilterButton(selector,selected){
     button.setAttribute('aria-pressed',String(button===selected));
   });
 }
+function resetCatalogFilters(){
+  currentCardFloorFilter=currentFeatureFilter=currentCardStyleFilter='all';
+  document.getElementById('cards-search').value='';
+  for(const id of ['cards-filters','feature-filters','style-filters']){
+    setCatalogFilterButton('#'+id+' .filter-chip',document.querySelector('#'+id+' .filter-chip'));
+  }
+  document.getElementById('catalog-extra').open=false;
+  renderCardsList();
+}
+
 function filterCards(val, el){
   currentCardFloorFilter = val;
   setCatalogFilterButton('#cards-filters .filter-chip',el);
@@ -266,7 +325,13 @@ function renderCardsList(){
   const stats = document.getElementById('cards-stats');
   if (stats) stats.hidden = !studioPrefs.catalogStats || terms.length > 0;
   const count = document.getElementById('cards-search-count');
-  if (count) count.textContent = terms.length ? 'Найдено проектов: ' + filtered.length : '';
+  if (count) count.textContent = 'Найдено проектов: ' + filtered.length;
+  const conditions = document.getElementById('catalog-conditions');
+  if(conditions)conditions.textContent=[...document.querySelectorAll('#catalog-extra .filter-chip.active:not(:first-child)')].map(el=>el.textContent).join(' · ');
+  const reset = document.querySelector('#view-cards .catalog-reset');
+  if(reset)reset.disabled=!terms.length && [currentCardFloorFilter,currentFeatureFilter,currentCardStyleFilter].every(v=>v==='all');
+  cardViewerList=filtered;
+
 
   if(!filtered.length){
     container.innerHTML = `<div class="note" style="text-align:center;padding:40px 0;opacity:0.5;">
@@ -275,17 +340,15 @@ function renderCardsList(){
     return;
   }
 
-  // Сохраняем текущий отфильтрованный список для листания в просмотрщике
-  cardViewerList = filtered;
 
   container.innerHTML = filtered.map(card => {
     const title = catalogListTitle(card);
     const preview = card.thumbnails?.[0] || card.images?.[0];
     return `
-    <div class="card catalog-list-card" onclick="viewCard('${card.id}')">
-      ${canEditCards() ? `<button class="icon-btn" title="Получить ссылку на этот проект" onclick="event.stopPropagation(); createShareLinkForProject('${card.id}',${htmlJsArg(card.title||'Проект')})" style="position:absolute;top:8px;right:8px;font-size:15px;background:var(--card-solid);border:1px solid var(--line-strong);border-radius:8px;width:30px;height:30px;display:flex;align-items:center;justify-content:center;z-index:2;">🔗</button>` : ''}
+    <div class="card catalog-list-card" onclick="if (!event.target.closest('button')) viewCard('${card.id}')">
+      ${canEditCards() ? `<button class="icon-btn" aria-label="Получить ссылку на ${escapeHtml(title)}" title="Получить ссылку на этот проект" onclick="event.stopPropagation(); createShareLinkForProject('${card.id}',${htmlJsArg(title)})" style="position:absolute;top:8px;right:8px;font-size:15px;background:var(--card-solid);border:1px solid var(--line-strong);border-radius:8px;width:44px;height:44px;display:flex;align-items:center;justify-content:center;z-index:2;"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-3 3M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l3-3"/></svg></button>` : ''}
       <div class="catalog-list-info">
-        <div class="catalog-list-title">${escapeHtml(title)}</div>
+        <button type="button" class="catalog-list-title" aria-label="Открыть ${escapeHtml(title)}" onclick="viewCard('${card.id}')">${escapeHtml(title)}</button>
         <div style="font-size:11px;color:var(--text-dim);">
           ${card.floors} эт. · ${CatalogFloors.catalogAreaText(card.total_area)} м² · ${CatalogFloors.catalogFootprintText(card.footprint)}
         </div>
@@ -297,7 +360,7 @@ function renderCardsList(){
       </div>
       <div class="catalog-list-preview">
         ${preview?`<img src="${escapeHtml(preview)}" alt="Фасад ${escapeHtml(title)}" loading="lazy" decoding="async" onerror="this.nextElementSibling.hidden=false;this.remove()">`:''}
-        <span ${preview?'hidden':''} role="img" aria-label="Фото не загружено">🏠</span>
+        <span ${preview?'hidden':''} role="img" aria-label="Фото не загружено"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M3 11 12 3 21 11V21H3ZM10 21V14H14V21"/></svg></span>
       </div>
     </div>`;
   }).join('');
@@ -310,6 +373,7 @@ function openCardEditor(id){
   CatalogScreenshot.reset();
   cardEditorGeneration++;
   ceCurrentId = id || null;
+  ceOpenedCard = cardsData.find(card=>card.id===id) || null;
   cePdfImportMeta = null;
   ceAlbumContents = CatalogFloors.albumContents(cardsData.find(card=>card.id===id));
   ceContentsChanged=false;
@@ -374,7 +438,6 @@ function openCardEditor(id){
       const cardTags = Array.isArray(card.tags) ? card.tags : (card.tags||'').split(',').map(t=>t.trim());
       if(cardTags.includes('Классический')) selectStyle('classic');
       else if(cardTags.includes('Современный')) selectStyle('modern');
-      else { ceStyleSelected=''; ['classic','modern'].forEach(id=>{const btn=document.getElementById('style-btn-'+id);if(btn){btn.style.borderColor='#374151';btn.style.background='transparent';btn.style.color='#6b7280';}}); }
       ceFeatureSelected=[];
       if(cardTags.includes('Цокольный этаж'))ceFeatureSelected.push('basement');
       if(cardTags.includes('Мансарда'))ceFeatureSelected.push('mansard');
@@ -417,12 +480,13 @@ function openCardEditor(id){
   cePrevTab('prev-facade',document.querySelector('#prev-tabs > div'));
   cePreview();
   cePlanSaveBaseline = id && cardsData.some(card=>card.id===id) ? captureCardPlanState() : null;
+  ceOpenedFields=ceOpenedCard?{...readCatalogFields(),images:ceImages.slice(),thumbnails:ceThumbs.slice()}:null;
   overlay.style.display = 'flex';
 }
 
 function closeCardEditor(){
-  CatalogPdfImport.cancel();
-  CatalogScreenshot.reset();
+  window.CatalogPdfImport?.cancel?.();
+  window.CatalogScreenshot?.reset?.();
   document.getElementById('cardEditorOverlay').style.display = 'none';
 }
 
@@ -435,27 +499,21 @@ function selectFloors(n){
   [1,2,3].forEach(i=>{
     const btn = document.getElementById('floors-btn-'+i);
     if(!btn) return;
-    if(i===n){
-      btn.style.borderColor='#3b82f6';btn.style.background='rgba(59,130,246,0.15)';btn.style.color='#3b82f6';
-    } else {
-      btn.style.borderColor='#374151';btn.style.background='transparent';btn.style.color='#6b7280';
-    }
+    btn.setAttribute('aria-pressed',String(i===n));
   });
   const fs = document.getElementById('prev-floors-stat'); if(fs) fs.textContent=n;
   cePreview();
 }
 
 function selectStyle(s){
+  if(ceStyleSelected!==(s||''))markCardEditorDirty();
   ceStyleSelected = s || '';
   ['classic','modern'].forEach(id=>{
     const btn=document.getElementById('style-btn-'+id);
     if(!btn) return;
-    if(s===id){
-      btn.style.borderColor='#3b82f6';btn.style.background='rgba(59,130,246,0.15)';btn.style.color='#3b82f6';
-    } else {
-      btn.style.borderColor='#374151';btn.style.background='transparent';btn.style.color='#6b7280';
-    }
+    btn.setAttribute('aria-pressed',String(s===id));
   });
+  cePreview();
 }
 
 function toggleFeature(f){

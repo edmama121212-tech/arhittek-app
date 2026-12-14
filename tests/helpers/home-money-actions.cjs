@@ -60,7 +60,7 @@ module.exports = async function run({page,fw,db,command,snap,day,wallet,uuid,shi
       const expected=await readMetric('net'),expenses=await readMetric('expense');
       const cash=await readMetric('balance'),revenue=await readMetric('revenue');
       assert.equal(await fw.getByRole('button',{name:'Добавить общий расход',exact:true}).count(),1);
-      assert.equal(await fw.getByRole('button').count(),1);
+      assert.equal(await fw.getByRole('button').count(),2);
       await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('more'));
       assert.ok(await fw.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
       assert.ok(await opener.evaluate(e=>e.getBoundingClientRect().height>=44));

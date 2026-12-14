@@ -236,9 +236,10 @@ function dataURLtoBlob(dataurl){
 
 // Выгружаем изображения карточки в Storage и возвращаем массив URL.
 // Уже загруженные (http…) остаются как есть; base64 — грузятся; при ошибке фоллбэк на base64.
-async function uploadCardImages(images,targetId=ceCurrentId){
+async function uploadCardImages(images,targetId=ceCurrentId,active=()=>true){
   const out = [];
   for(let i=0;i<images.length;i++){
+    if(!active())throw new Error('Сеанс изменился');
     const img = images[i];
     if(!img){ out.push(null); continue; }
     if(typeof img === 'string' && (img.startsWith('http://') || img.startsWith('https://'))){ out.push(img); continue; }
@@ -261,31 +262,8 @@ async function uploadCardImages(images,targetId=ceCurrentId){
   return out;
 }
 
-async function saveCard(){
-  if(!canEditCards()){showToast('Нет доступа к редактированию каталога');return;}
-  if(CatalogPdfImport.busyReading()){showToast('Дождитесь завершения чтения PDF');return;}
-  const cardId=ceCurrentId,generation=cardEditorGeneration,saveKey=cardId || 'new:'+generation;
-  const importMeta=cePdfImportMeta?JSON.parse(JSON.stringify(cePdfImportMeta)):null;
-  const screenshotPlans=JSON.parse(JSON.stringify(ceScreenshotPlans));
-  const saveActor=session?.token;
-  if(cardSavesInFlight.has(saveKey))return;
-  const images=ceImages.slice(),thumbs=ceThumbs.slice();
-  // A legacy PDF quality report must not block a tag/description-only edit.
-  // Only the metadata columns may be written in this path: existing plans,
-  // images, schedules and their verification history stay untouched.
-  const metadataOnly=!!cardId&&cardsData.some(card=>card.id===cardId)
-    && !importMeta&&!Object.keys(screenshotPlans).length
-    && typeof cardPlanUnchanged==='function'&&cardPlanUnchanged();
-  const btn = document.getElementById('ce-save-btn');
-  cardSavesInFlight.add(saveKey);
-  btn.disabled = true;
-  btn.textContent = 'Сохранение…';
-  let persisted=false;
-
-  try{
-    // Snapshot all fields before the first await. Another editor may open
-    // while photos upload, and it must never become the target of this save.
-    const payload = {
+function readCatalogFields(){
+  return {
       project_number: document.getElementById('ce-num').value.trim(),
       title: 'Проект №'+(document.getElementById('ce-num').value.trim())+' — '+(document.getElementById('ce-title').value.trim()),
       floors: ceFloorsSelected,
@@ -308,10 +286,77 @@ async function saveCard(){
         [f.area,document.getElementById('ce-area'+f.suffix).value.trim()],
         [f.rooms,parseExpl(document.getElementById('ce-expl'+f.suffix).value,document.getElementById('ce-area'+f.suffix).value)]
       ])),
-      images,
-      thumbnails: thumbs,
-      updated_at: new Date().toISOString(),
     };
+}
+
+function guardCatalogVersion(query,card){
+  query=query.eq('id',card.id).is('deleted_at',null);
+  return card.updated_at==null?query.is('updated_at',null):query.eq('updated_at',card.updated_at);
+}
+function sameCatalogValue(a,b){
+  return a===b || (a==null && b==null) || JSON.stringify(a)===JSON.stringify(b);
+}
+
+// The opened snapshot is stable across background refreshes. Retry the
+// compare-and-set race only if the concurrent changes are independent.
+async function updateCatalogCard(opened,payload,editedFields,metadataOnly,active){
+  for(let attempt=0;attempt<2;attempt++){
+    const {data:current,error}=await sb.from('project_cards').select('*').eq('id',opened.id).is('deleted_at',null).maybeSingle();
+    if(error)throw error;
+    if(!current)throw new Error('Карточка удалена или недоступна');
+    if(!active())throw new Error('Сеанс изменился');
+    const changed=key=>!sameCatalogValue(current[key],opened[key]);
+    const conflict=key=>changed(key)&&!sameCatalogValue(current[key],payload[key]);
+    const planFields=['floors','total_area','footprint','images','thumbnails','pdf_import_meta',
+      ...CatalogFloors.definitions.flatMap(f=>[f.area,f.rooms])];
+    const planTags=row=>CatalogFloors.tags(row).filter(t=>t==='Мансарда'||t==='Цокольный этаж').sort();
+    if([...editedFields].some(conflict) || (!metadataOnly && (planFields.some(conflict) || !sameCatalogValue(planTags(current),planTags(opened))))
+      || (editedFields.has('title')&&changed('project_number'))){
+      throw new Error('Эти данные уже изменили. Скопируйте свои правки и откройте карточку заново.');
+    }
+    const patch={};
+    for(const key of editedFields)if(!sameCatalogValue(current[key],payload[key]))patch[key]=payload[key];
+    if(!Object.keys(patch).length)return {data:current};
+    patch.updated_at=new Date(Math.max(Date.now(),(Date.parse(current.updated_at)||0)+1)).toISOString();
+    const result=await guardCatalogVersion(sb.from('project_cards').update(patch),current).select('*').maybeSingle();
+    if(result.error||result.data?.id)return result;
+  }
+  throw new Error('Карточка изменилась во время сохранения. Откройте её заново.');
+}
+
+async function saveCard(){
+  if(!canEditCards()){showToast('Нет доступа к редактированию каталога');return;}
+  if(CatalogPdfImport.busyReading()){showToast('Дождитесь завершения чтения PDF');return;}
+  const cardId=ceCurrentId,generation=cardEditorGeneration,saveKey=cardId || 'new:'+generation;
+  const importMeta=cePdfImportMeta?JSON.parse(JSON.stringify(cePdfImportMeta)):null;
+  const screenshotPlans=JSON.parse(JSON.stringify(ceScreenshotPlans));
+  const saveActor=session?.token,opened=ceOpenedCard,before=ceOpenedFields,access=catalogAccessGeneration;
+  const active=()=>canEditCards()&&saveActor===session?.token&&access===catalogAccessGeneration;
+  if(cardSavesInFlight.has(saveKey))return;
+  const images=ceImages.slice(),thumbs=ceThumbs.slice();
+  // A legacy PDF quality report must not block a tag/description-only edit.
+  // Only the metadata columns may be written in this path: existing plans,
+  // images, schedules and their verification history stay untouched.
+  const metadataOnly=!!cardId&&cardsData.some(card=>card.id===cardId)
+    && !importMeta&&!Object.keys(screenshotPlans).length
+    && typeof cardPlanUnchanged==='function'&&cardPlanUnchanged();
+  const btn = document.getElementById('ce-save-btn');
+  cardSavesInFlight.add(saveKey);
+  btn.disabled = true;
+  btn.textContent = 'Сохранение…';
+  let persisted=false;
+
+  try{
+    // Snapshot all fields before the first await. Another editor may open
+    // while photos upload, and it must never become the target of this save.
+    const payload={...readCatalogFields(),images,thumbnails:thumbs};
+    const editedFields=new Set();
+    if(cardId){
+      if(!opened || opened.id!==cardId || !before)throw new Error('Откройте актуальную карточку заново');
+      for(const field of Object.keys(payload)){
+        if(!sameCatalogValue(payload[field],before[field]))editedFields.add(field);
+      }
+    }
     if(importMeta||ceContentsChanged)payload.album_contents=ceAlbumContents.slice();
     // Check the entered price before any automatic calculation can mask
     // an invalid negative or malformed amount on a metadata-only edit.
@@ -323,14 +368,14 @@ async function saveCard(){
     }
     const resolvedPrice=CatalogFloors.price(payload);
     if(resolvedPrice!==null)payload.price=String(resolvedPrice);
-    let qualityMeta=importMeta||JSON.parse(JSON.stringify(cardsData.find(c=>c.id===cardId)?.pdf_import_meta||null));
+    let qualityMeta=importMeta||JSON.parse(JSON.stringify(opened?.pdf_import_meta||null));
     if(Object.keys(screenshotPlans).length)qualityMeta={...qualityMeta,sources:{...qualityMeta?.sources,plans:{...qualityMeta?.sources?.plans,...screenshotPlans}}};
     const publicationReview=metadataOnly?CatalogQuality.reviewMetadata(payload):CatalogQuality.reviewCard(payload,qualityMeta);CatalogQuality.show(publicationReview);
     if(!publicationReview.passed){showToast('Сохранение заблокировано: '+publicationReview.issues[0]);return {ok:false,qualityBlocked:true,error:publicationReview.issues.join('. ')};}
     if(!metadataOnly){
       if(qualityMeta){qualityMeta.publication_quality={...publicationReview,checked_at:new Date().toISOString()};payload.pdf_import_meta=qualityMeta;if(importMeta)Object.assign(importMeta,qualityMeta);}
-      payload.images=await uploadCardImages(images,cardId);
-      payload.thumbnails=await uploadCardImages(thumbs,cardId);
+      payload.images=await uploadCardImages(images,cardId,active);
+      payload.thumbnails=await uploadCardImages(thumbs,cardId,active);
     }
     if(cardEditorGeneration===generation){
       if(images.length===ceImages.length&&images.every((image,index)=>image===ceImages[index]))ceImages=payload.images.slice();
@@ -338,36 +383,33 @@ async function saveCard(){
     }
 
     if(Object.keys(screenshotPlans).length){
-      const meta=importMeta||JSON.parse(JSON.stringify(cardsData.find(c=>c.id===cardId)?.pdf_import_meta||{}));
+      const meta=importMeta||JSON.parse(JSON.stringify(opened?.pdf_import_meta||{}));
       meta.sources={...meta.sources,plans:{...meta.sources?.plans,...screenshotPlans}};
       payload.pdf_import_meta=meta;
     }
     let result,duplicate=false,contentsUpdated=false,planRefresh=null;
+    if(!active())return {ok:false};
     let savedId = cardId;
     if(cardId){
-      const updatePayload=metadataOnly?{title:payload.title,tags:payload.tags,price:payload.price,updated_at:payload.updated_at}:payload;
-      if(metadataOnly && payload.album_contents){
-        updatePayload.album_contents=payload.album_contents;
-        const inputs=cardMetadataInputs();
-        for(const key of Object.keys(inputs)){
-          if(inputs[key]===cePlanSaveBaseline.metadata[key])delete updatePayload[key];
-        }
-      }
-      result = await sb.from('project_cards').update(updatePayload).eq('id', cardId).select(metadataOnly && payload.album_contents?'*':'id').maybeSingle();
+      if(payload.album_contents)editedFields.add('album_contents');
+      if(!metadataOnly && payload.pdf_import_meta)editedFields.add('pdf_import_meta');
+      result=await updateCatalogCard(opened,payload,editedFields,metadataOnly,active);
     } else if(importMeta){
       payload.pdf_import_meta=importMeta;
       result=await sb.rpc('import_catalog_pdf',{p_card:payload});
       if(result.data){savedId=result.data.id;duplicate=result.data.created===false;contentsUpdated=result.data.contents_updated===true;}
     } else {
-      payload.created_at = new Date().toISOString();
+      payload.created_at = payload.updated_at = new Date().toISOString();
       result = await sb.from('project_cards').insert(payload).select('id').single();
       if(result.data) savedId = result.data.id;
     }
 
+    if(!active())return {ok:false};
     if(result.error) throw result.error;
     if(!result.data?.id)throw new Error('Не получено подтверждение сохранения карточки');
     persisted=true;
     if(duplicate&&window.CatalogPlan)planRefresh=await CatalogPlan.refreshExisting({id:savedId,incoming:payload,client:sb,allowed:canEditCards,actor:saveActor});
+    if(!active())return {ok:false};
     if(cardEditorGeneration===generation)ceCurrentId=savedId;
 
     // Синхронизация с WordPress
@@ -376,15 +418,17 @@ async function saveCard(){
       if(duplicate && contentsUpdated && !planRefresh?.updated){
         const stored=await sb.from('project_cards').select('*').eq('id',savedId).single();
         if(stored.error||!stored.data)throw stored.error||new Error('Не удалось загрузить сохранённую карточку');
+        if(!active())return {ok:false};
         await syncCardToWordPress(stored.data,savedId);
       }else if(!duplicate||planRefresh?.updated){
-        await syncCardToWordPress(planRefresh?.card||(metadataOnly && payload.album_contents?result.data:payload),savedId);
+        await syncCardToWordPress(planRefresh?.card||(cardId?result.data:payload),savedId);
       }
     } catch(wpErr) {
       siteSyncFailed=true;
       console.warn('WordPress sync error:', wpErr.message);
     }
 
+    if(!active())return {ok:false};
     if(cardEditorGeneration===generation){
       document.getElementById('cardEditorOverlay').dataset.dirty='0';
       closeCardEditor();
@@ -393,6 +437,7 @@ async function saveCard(){
     showToast(siteSyncFailed?'Карточка сохранена. Не удалось обновить сайт':contentsUpdated?'Состав проекта обновлён':planRefresh?.updated?'Планы обновлены по шаблону. Повторная карточка не создана':duplicate?'Проект уже есть в каталоге. Повторная карточка не создана':cardId?'Проект обновлён':'Проект создан');
     return {ok:true,id:savedId,duplicate,contentsUpdated,updatedPlans:!!planRefresh?.updated};
   } catch(e){
+    if(!active())return {ok:false};
     console.error('saveCard error', e);
     showToast(persisted?'Карточка сохранена. Не удалось обновить список — повторите обновление':'Ошибка сохранения: '+(e.message||e));
     return {ok:false,error:e.message||String(e)};
@@ -420,11 +465,15 @@ async function deleteCard(){
   if(!canEditCards())return;
   if(!ceCurrentId) return;
   if(!confirm('Удалить эту карточку?')) return;
+  const opened=ceOpenedCard,generation=cardEditorGeneration,access=catalogAccessGeneration;
+  if(!opened || opened.id!==ceCurrentId || cardSavesInFlight.has(ceCurrentId))return;
   try{
-    const {error}=await sb.from('project_cards').update({ deleted_at: new Date().toISOString() }).eq('id', ceCurrentId);
+    const {data,error}=await guardCatalogVersion(sb.from('project_cards').update({ deleted_at: new Date().toISOString() }),opened).select('id').maybeSingle();
+    if(access!==catalogAccessGeneration||!canEditCards())return;
     if(error)throw error;
+    if(!data){showToast('Карточка изменилась или уже удалена. Обновите список.');await loadCards();return;}
     showToast('Проект удалён');
-    closeCardEditor();
+    if(cardEditorGeneration===generation)closeCardEditor();
     await loadCards();
   } catch(e){
     showToast('Ошибка удаления');
@@ -497,135 +546,202 @@ document.addEventListener('keydown', (e)=>{
 });
 
 // ── Ссылки для клиентов ──
-let shareLinksData = [];
-let shareLinkProjectId = null; // если задан — ссылка ведёт на один конкретный проект каталога
+let shareLinkProjectId=null,shareLinkGeneration=0,shareListGeneration=0;
+let shareResult=null;
+const pendingCatalogLinks=new Map();
 
+function catalogShareUrl(link){
+  return location.origin+location.pathname.replace(/index\.html$/,'')+'catalog.html?t='+encodeURIComponent(link.token);
+}
+function catalogLinkExpired(link){
+  return link.expires_at!=null && !(Date.parse(link.expires_at)>Date.now());
+}
+function catalogShareScope(link){
+  if(link.project_id){
+    const card=cardsData.find(card=>card.id===link.project_id);
+    return card ? catalogListTitle(card) : 'Один проект';
+  }
+  return ({all:'Все карточки',1:'Только 1-этажные',2:'Только 2-этажные',3:'3+ этажа'})[link.floors_filter||'all'];
+}
+function catalogShareSummary(link){
+  const expires=link.expires_at ? (catalogLinkExpired(link)?'Истекла ':'До ')+new Date(link.expires_at).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}) : 'Бессрочно';
+  return catalogShareScope(link)+' · '+expires;
+}
 async function renderShareLinks(){
-  if(!canEditCards()) return;
+  const container=document.getElementById('cards-links-list');
+  if(!container||!canEditCards())return;
+  const generation=++shareListGeneration,actor=session?.token;
+  const active=()=>generation===shareListGeneration&&actor===session?.token&&canEditCards();
   try{
-    const { data, error } = await fetchAllRows(()=>sb.from('share_links')
-      .select('*',{count:'exact'})
-      .is('deleted_at', null)
-      .order('created_at', { ascending: false }));
-    if(error) throw error;
-    shareLinksData = data || [];
-  } catch(e){ shareLinksData = []; }
+    const {data,error}=await fetchAllRows(()=>sb.from('share_links')
+      .select('*',{count:'exact'}).is('deleted_at',null).order('created_at',{ascending:false}));
+    if(error)throw error;
+    if(!active())return;
+    if(!data?.length){
+      container.innerHTML='<div class="note">Нет активных ссылок</div>';
+      return;
+    }
+    container.innerHTML=data.map(link=>`
+      <div class="catalog-link-row">
+        <div>
+          <strong>${escapeHtml(link.label||'Ссылка')}</strong>
+          <p>${escapeHtml(catalogShareSummary(link))}</p>
+          <p>Создана ${new Date(link.created_at).toLocaleDateString('ru-RU')}</p>
+        </div>
+        <div class="catalog-link-actions">
+          ${catalogLinkExpired(link)?'':'<button type="button" class="btn btn-secondary">Копировать</button>'}
+          <button type="button" class="btn catalog-revoke" aria-label="Деактивировать ссылку «${escapeHtml(link.label||'Ссылка')}»">×</button>
+        </div>
+        <input hidden class="form-input" readonly aria-label="Ссылка для ручного копирования">
+        <p role="status"></p>
+      </div>`).join('');
+    for(const [i,row] of [...container.children].entries()){
+      const link=data[i];
+      row.querySelector('.btn-secondary')?.addEventListener('click',()=>{
+        if(active())copyCatalogLink(link,row.querySelector('input'),row.querySelector('[role=status]'),active);
+      });
+      row.querySelector('.catalog-revoke').onclick=()=>{if(active())deactivateLink(link.id);};
+    }
+  }catch(error){
+    if(active())container.innerHTML='<div role="alert">Не удалось загрузить ссылки.</div><button class="btn btn-secondary" onclick="renderShareLinks()">Повторить</button>';
+  }
+}
 
-  const container = document.getElementById('cards-links-list');
-  if(!container) return;
+function invalidateShareLink(){
+  shareLinkGeneration++;
+  shareResult=null;
+  document.getElementById('sl-result').style.display='none';
+  document.getElementById('sl-url').value='';
+  document.getElementById('sl-summary').textContent='';
+  document.getElementById('sl-status').textContent='';
+  const create=document.getElementById('sl-create');
+  create.disabled=false;
+  create.textContent='Создать ссылку';
+}
+function createShareLink(){
+  createShareLinkForProject(null,'');
+}
+function createShareLinkForProject(cardId,cardTitle){
+  if(!canEditCards())return;
+  invalidateShareLink();
+  shareLinkProjectId=cardId||null;
+  document.getElementById('sl-name').value=cardId?(cardTitle||'Проект'):'';
+  document.getElementById('sl-filter').value='all';
+  document.getElementById('sl-filter-row').style.display=cardId?'none':'';
+  document.getElementById('sl-single-note').style.display=cardId?'':'none';
+  document.getElementById('sl-expires').value=studioPrefs.shareDays;
+  document.getElementById('shareLinkOverlay').classList.add('active');
+}
+function catalogShareIntent(){
+  return {
+    project_id:shareLinkProjectId,
+    floors_filter:shareLinkProjectId?'all':document.getElementById('sl-filter').value,
+    label:document.getElementById('sl-name').value.trim()||'Ссылка',
+    days:document.getElementById('sl-expires').value
+  };
+}
+function activeCatalogShare(attempt){
+  return attempt&&attempt.generation===shareLinkGeneration&&attempt.actor===session?.token&&canEditCards()
+    &&document.getElementById('shareLinkOverlay').classList.contains('active')
+    &&attempt.key===JSON.stringify(catalogShareIntent());
+}
 
-  if(!shareLinksData.length){
-    container.innerHTML = '<div class="note" style="opacity:0.5;">Нет активных ссылок</div>';
+// Reuse the primary key and token after a lost response. Verify that a
+// previously accepted row still represents exactly this request before use.
+async function writeCatalogLink(operation){
+  const {link}=operation;
+  if(operation.sent){
+    const {data,error}=await sb.from('share_links').select('*').eq('id',link.id).maybeSingle();
+    if(error)throw error;
+    if(data){
+      if(data.deleted_at||data.token!==link.token||data.project_id!==link.project_id||data.floors_filter!==link.floors_filter
+        ||data.label!==link.label||(data.expires_at?Date.parse(data.expires_at):null)!==(link.expires_at?Date.parse(link.expires_at):null)){
+        throw new Error('Ссылка изменилась');
+      }
+      return data;
+    }
+  }
+  if(operation.access!==catalogAccessGeneration||operation.actor!==session?.token||!canEditCards())throw new Error('Сеанс изменился');
+  operation.sent=true;
+  const {error}=await sb.from('share_links').insert(link);
+  if(error)throw error;
+  return link;
+}
+async function generateShareLink(){
+  const create=document.getElementById('sl-create');
+  if(!canEditCards()||create.disabled)return;
+  const intent=catalogShareIntent(),{days,...fields}=intent;
+  if(!['0','2','3','4','5','6','7','14','30','90'].includes(days)){showToast('Выберите срок действия ссылки');return;}
+  if(!['all','1','2','3'].includes(intent.floors_filter)){showToast('Выберите фильтр карточек');return;}
+  const key=JSON.stringify(intent),actor=session?.token,access=catalogAccessGeneration;
+  const attempt={key,actor,generation:shareLinkGeneration};
+  const status=document.getElementById('sl-status');
+  create.disabled=true;
+  create.textContent='Создаём…';
+  status.textContent='';
+  try{
+    let operation=pendingCatalogLinks.get(key);
+    if(!operation||operation.actor!==actor||catalogLinkExpired(operation.link)){
+      const now=Date.now();
+      operation={actor,access,link:{...fields,id:crypto.randomUUID(),token:crypto.randomUUID().replace(/-/g,''),
+        created_at:new Date(now).toISOString(),expires_at:Number(days)?new Date(now+Number(days)*86400000).toISOString():null}};
+      pendingCatalogLinks.set(key,operation);
+    }
+    operation.pending??=writeCatalogLink(operation).finally(()=>{operation.pending=null;});
+    const link=await operation.pending;
+    if(pendingCatalogLinks.get(key)===operation)pendingCatalogLinks.delete(key);
+    if(actor===session?.token&&access===catalogAccessGeneration)renderShareLinks();
+    if(!activeCatalogShare(attempt))return;
+    shareResult={...attempt,link};
+    document.getElementById('sl-url').value=catalogShareUrl(link);
+    document.getElementById('sl-summary').textContent=catalogShareSummary(link);
+    document.getElementById('sl-result').style.display='block';
+    document.getElementById('shareLinkOverlay').dataset.dirty='0';
+    create.textContent='Ссылка создана';
+    status.textContent='Ссылка готова для копирования';
+  }catch(error){
+    if(!activeCatalogShare(attempt))return;
+    status.textContent='Создание не подтверждено. Повторите попытку, чтобы проверить ссылку.';
+    create.textContent='Повторить';
+    create.disabled=false;
+  }
+}
+function copyShareUrl(){
+  const result=shareResult;
+  if(!activeCatalogShare(result))return invalidateShareLink();
+  return copyCatalogLink(result.link,document.getElementById('sl-url'),document.getElementById('sl-status'),()=>activeCatalogShare(result));
+}
+async function copyCatalogLink(link,input,status,active){
+  if(catalogLinkExpired(link)){
+    input.value='';
+    status.textContent='Срок действия ссылки истёк. Создайте новую.';
     return;
   }
-
-  const base = location.origin + location.pathname.replace('index.html','');
-  const now = Date.now();
-
-  container.innerHTML = shareLinksData.map(link => {
-    const isExpired = link.expires_at && new Date(link.expires_at).getTime() < now;
-    const expiresText = link.expires_at
-      ? isExpired
-        ? `<span style="color:var(--red);">⛔ Истекла ${new Date(link.expires_at).toLocaleDateString('ru')}</span>`
-        : `<span style="color:var(--green);">Действует до ${new Date(link.expires_at).toLocaleDateString('ru')}</span>`
-      : `<span style="color:var(--text-dim);">Бессрочная</span>`;
-
-    return `<div style="padding:10px 0;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;${isExpired?'opacity:0.55;':''}">
-      <div style="flex:1;min-width:0;">
-        <div style="font-size:13px;font-weight:600;">${escapeHtml(link.label||'Ссылка')}${link.project_id ? ' <span style="color:var(--gold);font-weight:600;">· один проект</span>' : ''}</div>
-        <div style="font-size:11px;color:var(--text-dim);margin-top:2px;">
-          ${link.project_id ? 'Ссылка на один проект' : (link.floors_filter==='all' ? 'Все карточки' : link.floors_filter+'-этажные')}
-          · создана ${new Date(link.created_at).toLocaleDateString('ru')}
-        </div>
-        <div style="font-size:11px;margin-top:2px;">${expiresText}</div>
-        ${!isExpired ? `<div style="font-size:10px;color:var(--blue);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-          ${base}catalog.html?t=${link.token}
-        </div>` : ''}
-      </div>
-      <div style="display:flex;gap:6px;flex-shrink:0;">
-        ${!isExpired ? `<button style="background:rgba(0,113,235,0.15);color:var(--blue);border:none;border-radius:8px;padding:6px 12px;font-size:12px;cursor:pointer;font-family:inherit;"
-          onclick="navigator.clipboard.writeText('${base}catalog.html?t=${link.token}').then(()=>showToast('Скопировано!'))">
-          Копировать
-        </button>` : ''}
-        <button style="background:rgba(224,82,82,0.12);color:var(--red);border:none;border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer;"
-          onclick="deactivateLink('${link.id}')">✕</button>
-      </div>
-    </div>`;
-  }).join('');
-}
-
-function createShareLink(){
-  shareLinkProjectId = null;
-  document.getElementById('sl-name').value = '';
-  document.getElementById('sl-result').style.display = 'none';
-  document.getElementById('sl-filter-row').style.display = '';
-  document.getElementById('sl-single-note').style.display = 'none';
-  document.getElementById('sl-expires').value = studioPrefs.shareDays;
-  document.getElementById('shareLinkOverlay').classList.add('active');
-}
-
-// Ссылка на один конкретный проект каталога — видна только тем, у кого есть
-// доступ к разделу «Каталог» (canEditCards): администратору и сотрудникам
-// с правом видеть готовые проекты.
-function createShareLinkForProject(cardId, cardTitle){
-  if(!canEditCards()) return;
-  shareLinkProjectId = cardId;
-  document.getElementById('sl-name').value = cardTitle || 'Проект';
-  document.getElementById('sl-result').style.display = 'none';
-  document.getElementById('sl-filter-row').style.display = 'none';
-  document.getElementById('sl-single-note').style.display = '';
-  document.getElementById('sl-expires').value = studioPrefs.shareDays;
-  document.getElementById('shareLinkOverlay').classList.add('active');
-}
-
-async function generateShareLink(){
-  if(!canEditCards())return;
-  const label = document.getElementById('sl-name').value.trim() || 'Ссылка';
-  const filter = shareLinkProjectId ? 'all' : document.getElementById('sl-filter').value;
-  const expiresValue = document.getElementById('sl-expires').value;
-  const expiresDays = Number(expiresValue);
-  if(!['0','2','3','4','5','6','7','14','30','90'].includes(expiresValue)){showToast('Выберите срок действия ссылки');return;}
-  const token = (window.crypto && crypto.randomUUID)
-    ? crypto.randomUUID().replace(/-/g,'')
-    : Math.random().toString(36).slice(2) + Date.now().toString(36) + Math.random().toString(36).slice(2);
-  const expires_at = expiresDays > 0
-    ? new Date(Date.now() + expiresDays*24*60*60*1000).toISOString()
-    : null;
-
+  const url=catalogShareUrl(link);
   try{
-    const { error } = await sb.from('share_links').insert({
-      label, floors_filter: filter, token, project_id: shareLinkProjectId || null,
-      created_at: new Date().toISOString(),
-      expires_at,
-    });
-    if(error) throw error;
-
-    const base = location.origin + location.pathname.replace('index.html','');
-    const url = base + 'catalog.html?t=' + token;
-    document.getElementById('sl-url').value = url;
-    document.getElementById('sl-result').style.display = 'block';
-    await renderShareLinks();
-  } catch(e){
-    const details = [e.message, e.code, e.details, e.hint].filter(Boolean).join(' · ');
-    showToast('Ошибка создания ссылки: ' + (details || 'неизвестная ошибка'));
-    console.error('generateShareLink error:', e);
+    await navigator.clipboard.writeText(url);
+    if(active())status.textContent='Ссылка скопирована';
+  }catch(error){
+    if(!active())return;
+    input.hidden=false;
+    input.value=url;
+    input.focus();
+    input.select();
+    status.textContent='Браузер запретил копирование. Скопируйте выделенную ссылку вручную.';
   }
 }
-
-function copyShareUrl(){
-  const url = document.getElementById('sl-url').value;
-  navigator.clipboard.writeText(url).then(()=>showToast('Ссылка скопирована!'));
-}
-
 async function deactivateLink(id){
-  if(!canEditCards())return;
-  if(!confirm('Деактивировать эту ссылку? Клиент больше не сможет открыть каталог по ней.')) return;
+  const access=catalogAccessGeneration;
+  if(!canEditCards()||!confirm('Деактивировать эту ссылку? Клиент больше не сможет открыть каталог по ней.'))return;
   try{
-    const {error}=await sb.from('share_links').update({ deleted_at: new Date().toISOString() }).eq('id', id);
+    const {data,error}=await sb.from('share_links').update({deleted_at:new Date().toISOString()})
+      .eq('id',id).is('deleted_at',null).select('id').maybeSingle();
+    if(access!==catalogAccessGeneration||!canEditCards())return;
     if(error)throw error;
-    showToast('Ссылка деактивирована');
+    if(shareResult?.link.id===id)invalidateShareLink();
+    showToast(data?'Ссылка деактивирована':'Ссылка недоступна или её уже отключили');
     await renderShareLinks();
-  } catch(e){ showToast('Ошибка'); }
+  }catch(error){showToast('Не удалось деактивировать ссылку');}
 }
 
 // ── Построить HTML карточки ──
@@ -641,11 +757,12 @@ function buildCardHTML(card){
 <link rel="stylesheet" href="mobile-viewport.css">
 <script src="mobile-viewport.js"><\/script>
 <link rel="stylesheet" href="catalog-floors.css">
+<script src="catalog-floors.js"><\/script>
 <title>Проект${number ? ' №'+escapeHtml(number) : ''} — ARHITTEK</title>
 <style>
-:root{--blue:#3D8FE0;--blue-dark:#2A72C0;--blue-light:#E8F3FC;--black:#0A0A0A;--border:#D0D0D0;--border-soft:#DCDCDC;--text-primary:#1A1A1A;--text-sub:#888;--text-label:#BBB;}
+:root{--blue:#2458a6;--blue-dark:#234975;--blue-light:#E8F3FC;--black:#0A0A0A;--border:#D0D0D0;--border-soft:#DCDCDC;--text-primary:#1A1A1A;--text-sub:#47596e;--text-label:#47596e;}
 *{margin:0;padding:0;box-sizing:border-box;}
-body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#C8C8C8;min-height:100vh;display:flex;justify-content:center;align-items:flex-start;padding:24px 16px;}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f5f6f8;min-height:100vh;display:flex;justify-content:center;align-items:flex-start;padding:24px 16px;}
 .card{background:#F2F2F2;border-radius:20px;width:390px;max-width:100%;box-shadow:0 12px 60px rgba(0,0,0,.18);overflow:hidden;}
 .card-header{background:var(--black);padding:13px 16px 11px;display:flex;align-items:center;justify-content:space-between;}
 .header-badge{font-size:10px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:rgba(255,255,255,.4);}
@@ -703,6 +820,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .btn-secondary{flex:1;background:#F2F2F2;color:var(--text-primary);border:1.5px solid var(--border);border-radius:12px;padding:13px 8px;font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap;}
 .card-footer{background:var(--black);padding:12px 16px;display:flex;align-items:center;justify-content:space-between;margin-top:16px;}
 .footer-text{font-size:10px;color:rgba(255,255,255,.35);letter-spacing:.06em;}
+.stat-sub,.plan-label,.plan-label span,.section-label-sm{font-size:12px}
+.stats{grid-template-columns:repeat(auto-fit,minmax(min(100%,3.6rem),1fr))}
+.stat-val,.project-title,.tag{overflow-wrap:anywhere}
+.card-header,.card-footer,.expl-header,.plan-label{gap:6px;flex-wrap:wrap}
+.header-badge,.footer-text{color:#d2dfef;font-size:.75rem}
 </style></head><body>
 <div class="card">
 <div class="card-header">
@@ -710,18 +832,18 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
   <span class="header-badge">Проектный отдел</span>
 </div>
 <div class="tabs">
-  <div class="tab active" onclick="showTab('facade',this)">Фасад</div>
+  <button type="button" class="tab active" aria-pressed="true" aria-controls="facade" onclick="showTab('facade',this)">Фасад</button>
   ${CatalogFloors.tabs(card)}
 </div>
 <div class="panel active" id="facade">
   <div class="swiper-wrap" id="swiperWrap">
     <div class="swiper-track" id="swiperTrack">
-      <div class="swiper-slide">${facade1?`<img src="${escapeHtml(facade1)}"/>`:'<div style="width:100%;height:100%;background:#222;"></div>'}<div class="swiper-overlay"></div></div>
-      ${facade2?`<div class="swiper-slide"><img src="${escapeHtml(facade2)}" loading="lazy"/><div class="swiper-overlay"></div></div>`:''}
+      <div class="swiper-slide">${facade1?`<img alt="Фасад, первый ракурс" src="${escapeHtml(facade1)}"/>`:'<div style="width:100%;height:100%;background:#222;"></div>'}<div class="swiper-overlay"></div></div>
+      ${facade2?`<div class="swiper-slide"><img alt="Фасад, второй ракурс" src="${escapeHtml(facade2)}" loading="lazy"/><div class="swiper-overlay"></div></div>`:''}
     </div>
     <div class="swiper-caption">${escapeHtml(card.title||'')}</div>
     ${number ? `<div class="swiper-num">№ ${escapeHtml(number)}</div>` : ''}
-    ${facade2?`<button class="swiper-arrow left" onclick="swGo(si-1)">‹</button><button class="swiper-arrow right" onclick="swGo(si+1)">›</button><div class="swiper-dots"><div class="swiper-dot active" id="dot-0"></div><div class="swiper-dot" id="dot-1"></div></div>`:''}
+    ${facade2?`<button class="swiper-arrow left" aria-label="Предыдущее фото" onclick="swGo(1-si)">‹</button><button class="swiper-arrow right" aria-label="Следующее фото" onclick="swGo(1-si)">›</button><div class="swiper-dots"><div class="swiper-dot active" id="dot-0"></div><div class="swiper-dot" id="dot-1"></div></div>`:''}
   </div>
 </div>
 ${CatalogFloors.panels(card)}
@@ -755,7 +877,7 @@ ${CatalogFloors.panels(card)}
 </div>
 </div>
 <script>
-function showTab(id,el){document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));document.getElementById(id).classList.add('active');el.classList.add('active');}
+function showTab(id,el){document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));document.querySelectorAll('.tab').forEach(t=>{t.classList.remove('active');t.setAttribute('aria-pressed',String(t===el));});document.getElementById(id).classList.add('active');el.classList.add('active');}
 let si=0;
 let swGo=function(){};
 (function(){

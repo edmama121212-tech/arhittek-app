@@ -58,6 +58,7 @@ const csv = rows => rows.map(row => row.map(value => '"' + String(value).replace
         });
         const page = await context.newPage();
         page.setDefaultTimeout(4000);
+        page.setDefaultNavigationTimeout(15000);
         await page.goto('https://app.test');
         await page.waitForFunction(() => typeof state !== 'undefined' && state.financialDataReady && !loadAllInFlight);
         await page.locator('.nav-btn[data-view="view-cards"]').click();
@@ -90,10 +91,11 @@ const csv = rows => rows.map(row => row.map(value => '"' + String(value).replace
               };
             });
             assert.ok(layout.width>=100 && layout.whole && layout.priceOnLeft && layout.fits,JSON.stringify({width,...layout}));
-            assert.equal(layout.price,'11 306 ₽');
+            assert.equal(layout.price,'11 000 ₽');
           }
           await page.setViewportSize({width:390,height:844});
         }
+        if (filter && !filter.includes('data-floors')) await page.locator('#catalog-extra summary').click();
         if (filter) await page.locator('#view-cards '+filter).click();
         const verify = async expected => {
           if (!expected.length) assert.ok(await page.getByText('Проекты не найдены',{exact:true}).isVisible());

@@ -19,7 +19,8 @@
     "test:family-tree": "node tests/family-tree-access.cjs",
     "test:instagram": "node --test tests/instagram-webhook.mjs tests/instagram-live-smoke.mjs tests/instagram-recipient-export.mjs && node tests/instagram-recipient-sheets.cjs",
     "check:instagram:live": "node scripts/instagram-live-smoke.mjs",
-    "test:facebook": "node --test tests/facebook-catalog-webhook.mjs tests/facebook-messenger-webhook.mjs tests/facebook-instagram-followup.mjs"
+    "test:facebook": "node --test tests/facebook-catalog-webhook.mjs tests/facebook-messenger-webhook.mjs tests/facebook-instagram-followup.mjs",
+    "test:reliability": "node tests/brief-version.cjs && node tests/brief-version-ui.cjs && node tests/document-workflow-ui.cjs && node tests/catalog-workflows.cjs && node tests/atomic-project-payments.cjs && node tests/owner-money-review.cjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.10",

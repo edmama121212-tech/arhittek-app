@@ -31,7 +31,7 @@
       typeof row.created_at === 'string' && Number.isFinite(Date.parse(row.created_at));
   }
 
-  function mount({container,snapshot,call,onDenied}) {
+  function mount({container,snapshot,call,onDenied,drafts = new Map(),initialSubject = null,onSubjectChange}) {
     const root = node('div', 'customer-discussion');
     const bar = node('div', 'discussion-bar');
     const subject = node('h3', 'discussion-subject');
@@ -44,13 +44,14 @@
     const input = node('textarea');
     const send = node('button', 'button', 'Отправить');
     const status = node('p', 'discussion-status');
-    const drafts = new Map(), messages = new Map();
-    let invoices = new Map(), invoiceId = null, active = true, loading = false, sending = false;
+    const messages = new Map();
+    let invoices = new Map(), invoiceId = initialSubject, active = true, loading = false, sending = false;
 
     input.id = 'client-question-body';
     input.required = true;
     input.rows = 3;
     input.maxLength = 4000;
+    input.autocomplete = 'off';
     label.htmlFor = input.id;
     send.type = 'submit';
     status.setAttribute('role','status');
@@ -61,8 +62,22 @@
     container.replaceChildren(root);
 
     function draft() {
-      if (!drafts.has(invoiceId)) drafts.set(invoiceId, {text:'',attempt:null});
+      if (!drafts.has(invoiceId)) drafts.set(invoiceId, {text:'',attempt:null,recovered:null});
       return drafts.get(invoiceId);
+    }
+
+    // Both the send response and a later read can confirm the same attempt.
+    // Never use text alone to match a message to another invoice or author.
+    function acknowledge(row, fromHistory) {
+      const owner = drafts.get(row.invoice_id);
+      if (row.role !== 'customer' || owner?.attempt?.id !== row.id || owner.attempt.body !== row.body) return;
+      owner.attempt = null;
+      const unchanged = owner.text.trim() === row.body;
+      if (unchanged) owner.text = '';
+      owner.recovered = fromHistory && unchanged ? {body:row.body,until:Date.now()+120000} : null;
+      if (row.invoice_id !== invoiceId) return;
+      if (unchanged) input.value = '';
+      status.textContent = unchanged ? 'Сообщение отправлено.' : 'Предыдущий вопрос доставлен. Новый текст не отправлен.';
     }
 
     function invoiceLabel(id) {
@@ -93,12 +108,13 @@
     }
 
     function showContext() {
+      onSubjectChange?.(invoiceId);
       subject.textContent = invoiceId === null ? '' : invoiceLabel(invoiceId);
       subject.hidden = invoiceId === null;
       back.hidden = invoiceId === null;
       label.textContent = invoiceId === null ? 'Вопрос по объекту' : 'Вопрос по накладной';
       input.value = draft().text;
-      status.textContent = '';
+      status.textContent = draft().attempt ? 'Доставка пока не подтверждена. Обновите переписку или повторите отправку.' : '';
       renderMessages();
     }
 
@@ -114,23 +130,19 @@
       }
     }
 
-    async function access(endpoint, body) {
-      const response = await call(endpoint,body);
-      if ([401,403,404].includes(response?.status)) throw Object.assign(new Error(),{denied:true});
-      if (!response?.ok) throw new Error();
-      return response.json();
-    }
-
     async function load() {
       if (!active || loading) return;
       loading = true;
       refresh.disabled = true;
       renderMessages();
       try {
-        const rows = await access('discussion',{});
+        const rows = await call('discussion',{});
         if (!active) return;
         if (!Array.isArray(rows) || rows.length > 1000 || !rows.every(validRow)) throw new Error();
-        for (const row of rows) messages.set(row.id,row);
+        for (const row of rows) {
+          messages.set(row.id,row);
+          acknowledge(row,true);
+        }
       } catch (error) {
         if (!active) return;
         if (error?.denied) onDenied();
@@ -144,7 +156,10 @@
       }
     }
 
-    input.addEventListener('input', () => { draft().text = input.value; });
+    input.addEventListener('input', () => {
+      draft().text = input.value;
+      if (!sending) status.textContent = '';
+    });
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (!active || sending) return;
@@ -153,27 +168,32 @@
       const body = owner.text.trim(), selected = invoiceId;
       if (!validBody(body)) { status.textContent = 'Укажите сообщение длиной до 2 000 символов.'; return; }
       if (selected !== null && !invoices.has(selected)) return;
+      // Protect a manual retry immediately after history resolved a lost reply.
+      if (owner.recovered?.body === body && owner.recovered.until > Date.now()) {
+        owner.recovered = null;
+        input.value = owner.text = '';
+        status.textContent = 'Этот вопрос уже доставлен.';
+        return;
+      }
+      owner.recovered = null;
       if (owner.attempt?.body !== body) owner.attempt = {id:crypto.randomUUID(),body};
       const messageId = owner.attempt.id;
       sending = true;
       send.disabled = true;
       status.textContent = 'Отправляем…';
       try {
-        const row = await access('message',{message_id:messageId,body,invoice_id:selected});
+        const row = await call('message',{message_id:messageId,body,invoice_id:selected});
         if (!active) return;
         if (!validRow(row) || row.id !== messageId || row.invoice_id !== selected || row.role !== 'customer' || row.body !== body) throw new Error();
         messages.set(row.id,row);
-        owner.attempt = null;
-        if (owner.text.trim() === body) owner.text = '';
-        if (selected === invoiceId) {
-          input.value = owner.text;
-          status.textContent = 'Сообщение отправлено.';
-        }
+        acknowledge(row,false);
         renderMessages();
       } catch (error) {
         if (!active) return;
         if (error?.denied) onDenied();
-        else if (selected === invoiceId) status.textContent = 'Не удалось отправить. Черновик сохранён в форме.';
+        else if (selected === invoiceId && owner.attempt?.id === messageId) {
+          status.textContent = 'Доставка пока не подтверждена. Черновик сохранён. Обновите переписку или повторите отправку.';
+        }
       } finally {
         sending = false;
         if (active) send.disabled = false;
@@ -197,7 +217,6 @@
       update(current) { update(current); load(); },
       dispose() {
         active = false;
-        drafts.clear();
         messages.clear();
         invoices.clear();
         root.remove();

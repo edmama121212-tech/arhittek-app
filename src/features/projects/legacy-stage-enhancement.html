@@ -41,7 +41,8 @@
     var start=document.getElementById("pf-start"), end=document.getElementById("pf-end"), days=document.getElementById("pf-duration-days"), prev=document.getElementById("pf-end-preview");
     if(!start||!end||!days||!prev) return;
     function recompute(){
-      if(start.value && days.value!=="" && !isNaN(days.value)){ var ev=addDays(start.value,days.value); end.value=ev; prev.textContent="Дата окончания: "+ruDate(ev); prev.style.color="#4ade80"; }
+      if(!days.validity.valid){ end.value=""; prev.textContent="Введите целое число дней от нуля"; prev.style.color=""; }
+      else if(start.value && days.value!==""){ var ev=addDays(start.value,days.value); end.value=ev; prev.textContent=end.value?"Дата окончания: "+ruDate(ev):"Проверьте срок проекта"; prev.style.color=end.value?"#4ade80":""; }
       else { end.value=""; prev.textContent=start.value?"Введите количество дней":"Сначала укажите дату начала"; prev.style.color="#9fb3c8"; }
     }
     if(!days.__wired){ days.addEventListener("input",recompute); start.addEventListener("input",recompute); start.addEventListener("change",recompute); days.__wired=true; }
@@ -50,7 +51,7 @@
   }
   if(window.openProjectSheet && !window.openProjectSheet.__enh){
     var origOpen=window.openProjectSheet;
-    window.openProjectSheet=function(){ var r=origOpen.apply(this,arguments); setTimeout(wireDuration,60); setTimeout(wireDuration,250); return r; };
+    window.openProjectSheet=function(){ var r=origOpen.apply(this,arguments); wireDuration(); return r; };
     window.openProjectSheet.__enh=true;
   }
   async function addDefaultStages(projectId, stages){

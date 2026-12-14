@@ -118,7 +118,7 @@ document.getElementById('ct-project').addEventListener('change', (e)=>{
 });
 
 // Keep the legacy project defaults in sync with the saved snapshot.
-async function saveContractFields(s){
+async function saveContractFields(s,expectedProject){
   const projectId = s.project_id;
   if(!projectId) return;
   const fields = {
@@ -135,8 +135,30 @@ async function saveContractFields(s){
   if(s.customer_type==='legal'){
     for(const key of ['contract_client_name','contract_passport','contract_birthdate','contract_passport_issuer','contract_passport_date','contract_address']) delete fields[key];
   }
-  const {error}=await sb.from('projects').update(fields).eq('id', projectId);
-  if(error) throw error;
+  const token=session?.token;
+  const {data:project,error:readError}=await sb.from('projects').select('*').eq('id',projectId).is('deleted_at',null).maybeSingle();
+  if(readError)throw readError;
+  if(!project || !expectedProject || token!==session?.token)throw new Error('Проект недоступен');
+  const same=(a,b)=>String(a??'')===String(b??'');
+  const changed=Object.keys(fields).filter(key=>!same(project[key],fields[key]));
+  if(changed.some(key=>!same(project[key],expectedProject[key]))){
+    const conflict=new Error('Реквизиты проекта уже изменены. Обновите карточку.');
+    conflict.code='CONTRACT_DEFAULTS_CHANGED';
+    throw conflict;
+  }
+  let saved=project;
+  if(changed.length){
+    const patch=Object.fromEntries(changed.map(key=>[key,fields[key]]));
+    patch.updated_at=new Date(Math.max(Date.now(),(Date.parse(project.updated_at)||0)+1)).toISOString();
+    const query=sb.from('projects').update(patch).eq('id',projectId).is('deleted_at',null);
+    const {data,error}=await (project.updated_at?query.eq('updated_at',project.updated_at):query.is('updated_at',null)).select('*').maybeSingle();
+    if(error)throw error;
+    if(!data)throw new Error('Проект изменён или недоступен');
+    saved=data;
+  }
+  if(token!==session?.token)return;
+  const local=state.projects.find(p=>p.id===projectId);
+  if(local && local.updated_at===expectedProject.updated_at)Object.assign(local,saved);
 }
 function scheduleContractSave(){
   // Намеренно отключено: договор сохраняется только по явной кнопке «Сохранить договор».

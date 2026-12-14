@@ -48,6 +48,14 @@
    if(!Number.isSafeInteger(minor)||minor<0)throw new Denied(503);
    amounts[key+'_kopeks']=negative?-minor:minor;
   }
+  // The SQL projection includes opening allocations, reversals, adjustments,
+  // company fees from the budget and refunds in the same period. Do not mix it
+  // with the independent customer-facing list of invoices/receipts. If an old
+  // project cannot reconcile, withhold all three figures, not the entire portal.
+  const {received_kopeks:received,spent_kopeks:spent,remaining_kopeks:remaining}=amounts;
+  if(received===null||spent===null||remaining===null||received-spent!==remaining){
+   amounts.received_kopeks=amounts.spent_kopeks=amounts.remaining_kopeks=null;
+  }
   // Preserve fixed agreements, including zero. The legacy field carries the
   // current billable total to both current and already-installed clients.
   amounts.fee_agreed_kopeks??=documentFee;
@@ -120,7 +128,14 @@
   });
   const receipts=ledger.filter(incoming).map(r=>({id:r.id,scope_ref:scope,title:'Пополнение на объект',date:r.entry_date,amount_kopeks:finance.toMinor(r.amount)}));
   const refunds=ledger.filter(r=>r.type==='client_refund'||r.purpose==='client_refund').map(r=>({id:r.id,scope_ref:scope,title:'Возврат средств',date:r.entry_date,amount_kopeks:finance.toMinor(r.amount)}));
-  const stages=source.stages.map(r=>({id:r.id,scope_ref:scope,name:r.name,status:r.done?'completed':'planned',due_date:r.due_date,completed_at:r.done&&r.done_at?iso(r.done_at):null}));
+  const stages=source.stages.map(r=>{
+   // Older clients stamped a stage using the phone's clock. A missing or
+   // future stamp is unverified and must not hide the rest of the portal.
+   const stamp=r.done?expiryTime(r.done_at):null;
+   const verified=Number.isFinite(stamp)&&stamp<=Date.parse(generated);
+   return {id:r.id,scope_ref:scope,name:r.name,status:verified?'completed':r.done?'reported':'planned',
+    due_date:r.due_date,completed_at:verified?new Date(stamp).toISOString():null};
+  });
   const work=source.work_items.map(r=>({id:r.id,scope_ref:scope,stage_id:r.stage_id,name:r.name,zone:r.zone||'',quantity:r.quantity,unit:r.unit,unit_price_kopeks:finance.toMinor(r.unit_price),amount_kopeks:quantityAmount(r.quantity,finance.toMinor(r.unit_price)),status:r.status,planned_date:r.planned_date,completed_at:r.completed_at?iso(r.completed_at):null,inspected_at:r.inspected_at?iso(r.inspected_at):null,accepted_at:r.accepted_at?iso(r.accepted_at):null}));
   const s={schema_version:2,scope:'construction_client_readonly',complete:true,generated_at:generated,access_expires_at:expiry===null?null:new Date(expiry).toISOString(),project:{reference:scope,name:source.project.name,address:source.project.address||'',status:source.project.status},pricing:{terms_confirmed:!!terms,fee_basis:'actual_cost_markup',fee_rate_bps:finance.toMinor(source.project.company_markup_percent),fee_mode:'on_top',cost_facts_complete:costs,confirmed_cost_base_kopeks:costs?m.confirmed_project_costs:null,fee_total_kopeks:terms&&costs?m.company_fee_total:null,chargeable_cost_total_kopeks:terms&&costs?m.chargeable_cost_total:null},cash:{classification_ok:!!classOk,received_kopeks:m.received_by_company,direct_paid_kopeks:m.direct_client_paid,company_spent_kopeks:classOk?m.confirmed_client_cash_costs:null,fee_allocated_kopeks:m.company_fee_allocated,refunded_kopeks:m.client_refunds,held_kopeks:classOk?m.client_resources_with_advances:null,accountable_outstanding_kopeks:classOk?0:null},stages,work_items:work,invoices,other_costs:other,receipts,refunds,row_counts:{stages:stages.length,work_items:work.length,invoices:invoices.length,documents:invoices.reduce((n,r)=>n+r.documents.length,0),other_costs:other.length,receipts:receipts.length,refunds:refunds.length}};
   try{

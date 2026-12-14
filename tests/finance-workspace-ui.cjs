@@ -61,7 +61,7 @@ const browser=await(process.env.CATALOG_BROWSER==='webkit'?webkit:chromium).laun
 try{
  const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});await context.addInitScript({path:path.join(__dirname,'mock.js')});
  await context.route('**/*',route=>{const u=new URL(route.request().url());if(u.protocol==='blob:')return route.continue();let file;
- if(u.hostname==='app.test')file=path.join(root,u.pathname==='/'?'index.html':u.pathname.slice(1));
+ if(u.origin==='http://127.0.0.1:41731')file=path.join(root,u.pathname==='/'?'index.html':u.pathname.slice(1));
  for(const [key,p]of[['xlsx@','xlsx/dist/xlsx.full.min.js'],['jspdf@','jspdf/dist/jspdf.umd.min.js'],['jspdf-autotable@','jspdf-autotable/dist/jspdf.plugin.autotable.min.js']])if(u.href.includes(key))file=path.join(root,'node_modules',p);
  if(file&&fs.existsSync(file))return route.fulfill({path:file,contentType:/\.js$/.test(file)?'text/javascript':file.endsWith('.html')?'text/html':file.endsWith('.css')?'text/css':undefined});return route.fulfill({body:'',contentType:'text/javascript'});});
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -77,7 +77,7 @@ try{
  else if(name==='save_paid_construction_invoice')data=(await db.query('select public.save_paid_construction_invoice($1,$2) j',[args.p_id,args.p_invoice])).rows[0].j;
  else throw new Error('Unexpected isolated RPC '+name);
  return {data,error:null};}catch(e){return {data:null,error:{message:e.message,code:e.code}}}});
- await page.goto('https://app.test/');await page.waitForFunction(()=>state.financialDataReady);
+ await page.goto('http://127.0.0.1:41731/');await page.waitForFunction(()=>state.financialDataReady);
  await page.evaluate(async()=>{
    const old=sb.rpc.bind(sb);
    sb.rpc=async(n,a)=>{
@@ -120,10 +120,10 @@ try{
    return calls;
   }finally{ARHITTEKBudget.calculate=calculate;}
  }),0);
- const homeLabels=['Выручка','Расход','Доход'];
+ const homeLabels=['Поступления','Выплаты','Разница'];
  const homeCash=page.locator('#financeWorkspace .fw-overview-title .fw-company-balance strong');
  eq(await page.locator('.studio-money-grid article span').allTextContents(),homeLabels);
- eq(await page.locator('#financeWorkspace button').count(),1);
+ eq(await page.locator('#financeWorkspace button').count(),2);
  await page.locator('#settingsBtn').click();
  await page.locator('#studio-finance summary').click();
  const balanceOpener=page.locator('[data-finance-tool="balance"]');
@@ -187,7 +187,7 @@ try{
   },{journal:priorJournal,cash,reserve});
   const view=page.locator('#financeWorkspace');
   eq(await view.locator('.fw-overview-grid article > span').allTextContents(),homeLabels);
-  eq((await homeCash.innerText()).replace(/[\s₽]/g,''),cash<0?'—':String(cash));
+  eq((await homeCash.innerText()).replace(/[\s₽]/g,''),String(cash));
   eq(/сейф|резерв|ожидаем/i.test(await view.innerText()),false);
  }
  await page.evaluate(journal=>{window.__fixtureJournalActive=false;state.financialJournal=journal;ARHITTEKFinanceWorkspace.openTools('more');},priorJournal);
@@ -251,7 +251,7 @@ try{
   eq(emptyResult[1],0);
   await workspace.locator('[data-fw-tab="more"]').click();
  }
- eq(await page.locator('#financeWorkspace .fw-grid small').allTextContents(),['Выручка','Расход','Чистый доход']);
+ eq(await page.locator('#financeWorkspace .fw-grid small').allTextContents(),['Поступления','Выплаты','Разница']);
  const cashCases=await page.evaluate(()=>{
   const original={...state},day=financeToday();
   const project={id:'design',name:'Договор',price:50000,advance:0,fee_percent:20,fee_base:'price',employee_id:'worker'};

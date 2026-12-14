@@ -2,23 +2,21 @@
 
     <!-- Закреплённые кнопки сверху (только canEditCards) -->
     <div id="cards-admin-bar" style="display:none;position:sticky;top:0;z-index:10;background:var(--bg);padding:10px 0 8px;border-bottom:1px solid var(--line);margin-bottom:4px;">
-      <div style="display:flex;gap:8px;">
-        <button class="btn btn-primary" style="flex:1;" onclick="openCardEditor(null)">+ Добавить проект</button>
-        <button class="btn btn-secondary" style="flex:1;" onclick="createShareLink()">+ Ссылка клиенту</button>
+      <div class="catalog-actions">
+        <button class="btn btn-primary" aria-label="Добавить проект" onclick="openCardEditor(null)">+ Проект</button>
+        <button class="btn btn-secondary" aria-label="Ссылка клиенту" onclick="createShareLink()">Ссылка</button>
+        <button class="btn btn-secondary" id="cards-pdf-button" aria-label="Заполнить карточку из PDF" onclick="document.getElementById('catalog-pdf-file').click()">Из PDF</button>
       </div>
-      <button class="btn btn-primary" id="cards-pdf-button" style="width:100%;margin-top:8px;min-height:44px" onclick="document.getElementById('catalog-pdf-file').click()">📄 Заполнить карточку из PDF</button>
       <input id="catalog-pdf-file" type="file" accept="application/pdf,.pdf" hidden onchange="CatalogPdfImport.start(this)">
       <div id="cards-pdf-result" role="status" hidden></div>
     </div>
 
-    <div class="section-label" style="margin-top:8px;">
-      <span class="lbl-text">КАТАЛОГ ПРОЕКТОВ</span>
-      <span class="section-label-line"></span>
-    </div>
-
     <input id="cards-search" type="search" aria-controls="cards-list" aria-label="Поиск по номеру или названию" placeholder="Поиск по номеру или названию" oninput="renderCardsList()">
 
-    <div id="cards-search-count" role="status" class="note"></div>
+    <div class="catalog-search-tools">
+      <div id="cards-search-count" role="status" class="note"></div>
+      <button type="button" class="catalog-reset" onclick="resetCatalogFilters()">Сбросить</button>
+    </div>
 
     <!-- Фильтр по этажности -->
     <div class="filters" id="cards-filters" style="flex-wrap:wrap;gap:6px;">
@@ -27,8 +25,10 @@
       <button type="button" class="filter-chip" aria-pressed="false" data-floors="2" onclick="filterCards('2',this)">2 этажа</button>
       <button type="button" class="filter-chip" aria-pressed="false" data-floors="3" onclick="filterCards('3',this)">3+ этажей</button>
     </div>
+    <details id="catalog-extra">
+      <summary>Стиль и особенности<span id="catalog-conditions"></span></summary>
     <div class="filters" id="feature-filters" style="flex-wrap:wrap;gap:6px;margin-top:6px;">
-      <button type="button" class="filter-chip active" aria-pressed="true" data-feature="all" onclick="filterFeature('all',this)">Без доп.</button>
+      <button type="button" class="filter-chip active" aria-pressed="true" data-feature="all" onclick="filterFeature('all',this)">Любые</button>
       <button type="button" class="filter-chip" aria-pressed="false" data-feature="basement" onclick="filterFeature('basement',this)">Цокольный этаж</button>
       <button type="button" class="filter-chip" aria-pressed="false" data-feature="mansard" onclick="filterFeature('mansard',this)">Мансарда</button>
       <button type="button" class="filter-chip" aria-pressed="false" data-feature="flat" onclick="filterFeature('flat',this)">Плоская кровля</button>
@@ -41,6 +41,7 @@
 
     <!-- Счётчик: всего проектов + разбивка по этажам/стилю -->
     <div id="cards-stats"></div>
+    </details>
 
     <!-- Список карточек -->
     <div id="cards-list">
@@ -54,7 +55,7 @@
         <span class="section-label-line"></span>
       </div>
       <div class="card" id="cards-links-list">
-        <div class="note" style="opacity:0.5;">Нет активных ссылок</div>
+        <div class="note">Загрузка ссылок…</div>
       </div>
     </div>
   </div>

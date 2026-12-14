@@ -1,5 +1,5 @@
 // ARHITTEK: complete reads, consistent budgets and safe app updates.
-const CACHE = 'arhittek-v3.118-construction-markup-contract';
+const CACHE = 'arhittek-v3.119-verified-workflows';
 const ASSETS = ['./index.html','./mobile-viewport.js','./mobile-viewport.css','./brief-media.js','./premium.css','./premium.js','./contract-pricing.js','./contract-customer.js','./employee-access.js','./data-access.js','./catalog-floors.js','./catalog-floors.css','./catalog-pdf-core.js','./catalog-quality.js','./catalog-pdf.js','./catalog-plan.js','./catalog-pdf-io.js','./catalog-ocr.js','./catalog-pdf-optimize-worker.js','./catalog-pdf.css','./financial-journal.js','./project-budget.js','./cash-finance.js','./finance-workspace.js','./finance-chat.js','./app-refresh.js','./construction-finance.js','./construction-workflow.js','./construction-operations.js','./client.css','./catalog.html','./tz.html','./landscape-brief.js','./manifest.json','./icon-192.png','./icon-512.png'];
 const APP_BASE = new URL('./', self.location.href);
 const APP_ENTRY = new URL('index.html', APP_BASE);
@@ -47,7 +47,7 @@ self.addEventListener('fetch', e=>{
   const requestURL = new URL(e.request.url);
   // A shared catalogue URL may contain the client's access token.
   // Leave these navigations to the browser without writing their URLs to Cache Storage.
-  if(requestURL.origin === APP_BASE.origin && requestURL.pathname === new URL('catalog.html', APP_BASE).pathname && requestURL.search) return;
+  if(requestURL.origin === APP_BASE.origin && ['catalog.html','tz.html'].some(path=>requestURL.pathname===new URL(path,APP_BASE).pathname) && requestURL.search) return;
   const isOwnGet = requestURL.origin === APP_BASE.origin &&
     (requestURL.pathname === APP_BASE.pathname || ASSETS.some(path=>new URL(path, APP_BASE).pathname === requestURL.pathname));
   if(!isOwnGet && !CDN_ASSETS.includes(e.request.url)) return;

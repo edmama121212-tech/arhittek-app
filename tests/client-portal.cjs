@@ -6,6 +6,7 @@ const TOKEN = 'a'.repeat(64), SCOPE = '10000000-0000-4000-8000-000000000001', FI
 const FOREIGN_SCOPE = '10000000-0000-4000-8000-000000000002';
 const SESSION_KEY = 'arhittek.customer.session.v2:/arhittek-app/client-portal.html';
 const results = [], errors = [];
+const fixtureOrigin = 'https://127.0.0.1:8809';
 const clone = value => JSON.parse(JSON.stringify(value));
 function fixture() {
  return {
@@ -43,11 +44,148 @@ function submitFixtureLogin(window){
 async function check(name,fn) { try { await fn(); results.push({name,pass:true}); } catch (error) { results.push({name,pass:false,error:error.message}); } }
 function rejected(mutate) { const s = fixture(); mutate(s); assert.throws(()=>validateSnapshot(s)); }
 async function units() {
+ await check('Drafts stay in memory across background, tabs and outage; confirmed retries do not duplicate or erase edits',async()=>{
+  const {JSDOM}=require('jsdom');
+  const read=name=>fs.readFileSync(path.join(root,name),'utf8');
+  const dom=new JSDOM(read('client-portal.html'),{url:'https://localhost/client-portal.html',runScripts:'outside-only',pretendToBeVisual:true});
+  const w=dom.window,d=w.document,$=selector=>d.querySelector(selector);
+  const rows=new Map(),posts=[];
+  let mode='ok', unavailable=false, denied=false, lateFailure, object=SCOPE;
+  const invoiceId='20000000-0000-4000-8000-000000000003';
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  async function click(selector){$(selector).click();await tick();}
+  function input(text){const field=$('#client-question-body');field.value=text;field.dispatchEvent(new w.Event('input',{bubbles:true}));}
+  const value=()=>$('#client-question-body').value;
+  const submit=()=>click('.discussion-form button');
+  const questions=()=>click('[data-portal-view=questions]');
+  async function background(){
+   for(const hidden of [true,false]){
+    Object.defineProperty(d,'hidden',{value:hidden,configurable:true});
+    d.dispatchEvent(new w.Event('visibilitychange'));await tick();
+    if(hidden)assert.equal($('#portal-content').hidden,true);
+   }
+  }
+  try{
+   w.HTMLElement.prototype.scrollIntoView=()=>{};
+   w.scrollTo=()=>{};
+   w.TextDecoder=TextDecoder;w.TextEncoder=TextEncoder;
+   w.fetch=async (url,options)=>{
+    const endpoint=path.basename(url.pathname);
+    if(endpoint==='login')return Response.json({access:TOKEN,expires_at:null,scope_ref:object});
+    if(endpoint==='logout')return Response.json({ok:true});
+    if(denied)return new Response(null,{status:403});
+    if(endpoint==='discussion')return Response.json([...rows.values()]);
+    if(endpoint==='message'){
+     const {message_id:id,body,invoice_id}=JSON.parse(options.body);posts.push(id);
+     const row={id,body,invoice_id,role:'customer',created_at:new Date().toISOString()};
+     if(mode!=='offline')rows.set(id,row);
+     if(mode==='delayed')return new Promise(resolve=>{lateFailure=()=>resolve(new Response(null,{status:503}));});
+     return mode==='ok'?Response.json(row):new Response(null,{status:503});
+    }
+    assert.equal(endpoint,'snapshot');
+    if(unavailable)return new Response(null,{status:503});
+    const s=fixture();
+    s.invoices[0].id=s.invoices[0].documents[0].invoice_id=invoiceId;
+    s.project.reference=object;
+    for(const row of [...s.stages,...s.work_items,...s.invoices,...s.invoices[0].documents,...s.receipts])row.scope_ref=object;
+    s.accounting={received_kopeks:40000000,spent_kopeks:18000000,remaining_kopeks:22000000,fee_from_budget_kopeks:3000000,fee_agreed_kopeks:27000000,fee_paid_kopeks:27004000,fee_remaining_kopeks:0};
+    return Response.json(s);
+   };
+   w.eval(read('client-portal-discussion.js'));w.eval(read('client-portal.js'));
+   submitFixtureLogin(w);await tick();
+   assert.match($('#money-content').textContent,/Выплачено сверх начисленного40\s*₽/);
+   await questions();input('Общий черновик');
+   await click('[data-portal-view=documents]');await click('[data-invoice-open]');await click('#invoice-question');
+   assert.equal(value(),'');input('Черновик накладной');await background();
+   await click('#invoice-question');assert.equal(value(),'Черновик накладной');
+   await click('#invoice-question-close');await click('#invoice-back');await questions();
+   assert.equal(value(),'Общий черновик');
+   unavailable=true;await click('#refresh-portal');assert.equal($('#state-retry').hidden,false);
+   unavailable=false;await click('#state-retry');assert.equal(value(),'Общий черновик');
+   assert(!JSON.stringify(w.localStorage).includes('черновик'));
+   assert(!JSON.stringify(w.sessionStorage).includes('черновик'));
+   mode='offline';await submit();assert.match($('.discussion-status').textContent,/не подтверждена/);
+   await background();assert.equal(value(),'Общий черновик');
+   mode='ok';await submit();assert.equal(posts[0],posts[1]);assert.equal(rows.size,1);
+   mode='lost';input('Полученный вопрос');await submit();await background();
+   assert.equal(value(),'');assert.match($('.discussion-status').textContent,/Сообщение отправлено/);
+   input('Полученный вопрос');await submit();assert.equal(posts.length,3);assert.equal(rows.size,2);
+   mode='delayed';input('Первый текст');await submit();input('Второй текст');
+   await click('#refresh-portal');assert.equal(value(),'Второй текст');
+   lateFailure();await tick();assert.equal(value(),'Второй текст');
+   assert.doesNotMatch($('.discussion-status').textContent,/Не удалось|не подтверждена/);
+   mode='lost';await submit();await click('.discussion-bar button:last-child');
+   assert.equal(value(),'');assert.match($('.discussion-status').textContent,/Сообщение отправлено/);
+   input('До выхода');await click('#close-portal');rows.clear();object=FOREIGN_SCOPE;
+   submitFixtureLogin(w);await tick();await questions();assert.equal(value(),'');
+   input('До отзыва');denied=true;await background();assert.equal($('#login-panel').hidden,false);
+   denied=false;submitFixtureLogin(w);await tick();await questions();assert.equal(value(),'');
+  }finally{w.close();}
+ });
+ await check('A stalled sign-in, document or question times out and releases the action without losing the draft',async()=>{
+  const {JSDOM}=require('jsdom');
+  const read=name=>fs.readFileSync(path.join(root,name),'utf8');
+  const dom=new JSDOM(read('client-portal.html'),{url:'https://localhost/client-portal.html',runScripts:'outside-only',pretendToBeVisual:true});
+  const w=dom.window,$=selector=>w.document.querySelector(selector);
+  const timers=new Map(),posts=[];
+  let serial=0,stalled='login';
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  const expire=async ms=>{
+   const timer=[...timers.values()].findLast(entry=>entry.ms===ms);
+   assert(timer);timers.delete(timer.id);timer.fn();await tick();
+  };
+  try{
+   w.setTimeout=(fn,ms)=>{const id=++serial;timers.set(id,{fn,ms,id});return id;};
+   w.clearTimeout=id=>timers.delete(id);
+   w.HTMLElement.prototype.scrollIntoView=()=>{};
+   w.scrollTo=()=>{};
+   driveFixtureLogin(w,fixture());
+   const base=w.fetch;
+   w.fetch=async (url,options)=>{
+    const endpoint=path.basename(url.pathname);
+    if(endpoint==='message')posts.push(JSON.parse(options.body));
+    if(endpoint===stalled)return new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>reject(new Error('timeout')),{once:true}));
+    if(endpoint==='discussion')return Response.json([]);
+    if(endpoint==='message'){
+     const {message_id:id,body,invoice_id}=posts.at(-1);
+     return Response.json({id,body,invoice_id,role:'customer',created_at:new Date().toISOString()});
+    }
+    return base(url,options);
+   };
+   w.eval(read('client-portal-discussion.js'));w.eval(read('client-portal.js'));
+   submitFixtureLogin(w);await expire(12000);
+   assert.match($('#client-login-status').textContent,/Вход сейчас недоступен/);
+   assert.equal($('#client-password-input').disabled,false);
+   stalled='document';submitFixtureLogin(w);await tick();
+   $('[data-portal-view=documents]').click();$('[data-invoice-open]').click();
+   const file=$('#invoice-detail-content [data-document]');
+   file.click();assert.equal(file.disabled,true);await expire(60000);
+   assert.equal(file.disabled,false);assert.match($('#document-status').textContent,/не загружен/);
+   $('#invoice-back').click();$('[data-portal-view=questions]').click();await tick();
+   stalled='message';
+   const field=$('#client-question-body'),send=$('.discussion-form button');
+   field.value='Сроки';send.click();assert.equal(send.disabled,true);await expire(12000);
+   assert.equal(send.disabled,false);assert.equal(field.value,'Сроки');
+   stalled=null;send.click();await tick();
+   assert.equal(posts.length,2);assert.deepEqual(posts[0],posts[1]);assert.equal(field.value,'');
+  }finally{w.close();}
+ });
+ await check('Incomplete or inconsistent budget totals are rejected independently of document detail',()=>{
+  const s=fixture();
+  s.accounting={received_kopeks:11500000,spent_kopeks:10000000,remaining_kopeks:99999900,fee_from_budget_kopeks:0,fee_paid_kopeks:0,fee_agreed_kopeks:null,fee_remaining_kopeks:null};
+  assert.throws(()=>validateSnapshot(s));
+  s.accounting.remaining_kopeks=null;assert.throws(()=>validateSnapshot(s));
+  s.accounting.spent_kopeks=s.accounting.received_kopeks=null;validateSnapshot(s);
+  Object.assign(s.accounting,{received_kopeks:11500000,spent_kopeks:10000000,remaining_kopeks:1500000});
+  validateSnapshot(s);
+  assert.throws(()=>validateSnapshot(s,Date.parse(s.generated_at)-121000),error=>error.clockMismatch===true);
+  assert.throws(()=>validateSnapshot(s,Date.parse(s.generated_at)+301000),error=>error.clockMismatch===true);
+ });
  await check('Payment badge and overpayment warning agree for mixed direct and company payments', async () => {
   const { JSDOM } = require('jsdom');
   const html = fs.readFileSync(path.join(root, 'client-portal.html'), 'utf8')
     .replace(/name="arhittek-client-portal-enabled" content="(?:true|false)"/, 'name="arhittek-client-portal-enabled" content="true"');
-  const dom = new JSDOM(html, { url: 'https://portal.test/client-portal.html?app=1', runScripts: 'outside-only', pretendToBeVisual: true });
+  const dom = new JSDOM(html, { url: 'https://localhost/client-portal.html?app=1', runScripts: 'outside-only', pretendToBeVisual: true });
   try {
    const s = fixture();
    const invoice = s.invoices[0];
@@ -87,7 +225,7 @@ async function units() {
   assert.throws(()=>validateSnapshot({...s,accounting:{...s.accounting,fee_remaining_kopeks:0}}));
   assert.throws(()=>validateSnapshot({...s,accounting:{...s.accounting,other_balance_kopeks:100}}));
   const html=fs.readFileSync(path.join(root,'client-portal.html'),'utf8');
-  const dom=new JSDOM(html,{url:'https://portal.test/client-portal.html?app=1',runScripts:'outside-only',pretendToBeVisual:true});
+  const dom=new JSDOM(html,{url:'https://localhost/client-portal.html?app=1',runScripts:'outside-only',pretendToBeVisual:true});
   try{
    const w=dom.window;
    driveFixtureLogin(w,s);
@@ -175,9 +313,68 @@ async function units() {
  await check('Document extension, path separators and misleading direction overrides are rejected',()=>{for(const name of ['file.html','../file.pdf','file\\private.pdf','file\n.pdf','file\u202e.pdf'])rejected(s=>s.invoices[0].documents[0].name=name);});
  await check('An empty valid object does not imply hidden financial zeroes',()=>{const s=fixture();for(const key of ['stages','work_items','invoices','other_costs','receipts','refunds'])s[key]=[];for(const key of Object.keys(s.row_counts))s.row_counts[key]=0;for(const key of Object.keys(s.cash))if(key!=='classification_ok')s.cash[key]=0;s.pricing.confirmed_cost_base_kopeks=s.pricing.fee_total_kopeks=s.pricing.chargeable_cost_total_kopeks=0;validateSnapshot(s);});
 }
+// Service worker isolation is tested against an ephemeral local server, with
+// no login, API traffic or shared storage. All other browser cases run offline.
+async function checkLocalPortalWorker(browser) {
+ const http=require('node:http');
+ const manifest=JSON.parse(fs.readFileSync(path.join(root,'client-portal-manifest.json'),'utf8'));
+ const files=new Map([
+  ['client-portal.html','text/html'],['client-portal-sw.js','text/javascript'],['client-portal-install.js','text/javascript'],
+  ['client-portal-manifest.json','application/manifest+json'],['client-portal.css','text/css'],
+  ['mobile-viewport.css','text/css'],['mobile-viewport.js','text/javascript'],['client-portal.js','text/javascript'],
+  ['client-portal-discussion.js','text/javascript'],['client-report.js','text/javascript'],
+  ['icon-180.png','image/png'],['icon-192.png','image/png'],['icon-512.png','image/png']
+ ]);
+ const server=http.createServer((request,response)=>{
+  const filename=request.url.split('?')[0].replace(/^\/arhittek-app\//,'');
+  if(request.method!=='GET'||!files.has(filename)){response.writeHead(404);response.end();return;}
+  response.writeHead(200,{'Content-Type':files.get(filename),'Cache-Control':'no-store'});
+  response.end(fs.readFileSync(path.join(root,filename)));
+ });
+ const context=await browser.newContext({serviceWorkers:'allow'});
+ try {
+  await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port;
+  const url=origin+'/arhittek-app/client-portal.html';
+  const unexpected=[];
+  await context.route('**/*',route=>{
+   if(new URL(route.request().url()).origin===origin)return route.continue();
+   unexpected.push(route.request().resourceType());return route.abort();
+  });
+  const page=await context.newPage();
+  page.setDefaultTimeout(7500);
+  await page.goto(url+'?install=1');
+  await page.waitForFunction(()=>navigator.serviceWorker?.controller?.state==='activated');
+  const registration=await page.evaluate(async()=>{
+   const r=await navigator.serviceWorker.ready;
+   return {scope:r.scope,worker:r.active.scriptURL};
+  });
+  assert.equal(registration.scope,url);
+  assert.equal(registration.worker,origin+'/arhittek-app/client-portal-sw.js');
+  assert.equal(new URL(manifest.start_url,url).href,url+'?app=1');
+  assert.equal(new URL(manifest.scope,url).href,url);
+  assert.equal(manifest.display,'standalone');
+  const online=await page.goto(url+'?app=1');
+  assert.equal(online.fromServiceWorker(),true);
+  assert.equal(online.status(),200);
+  assert.deepEqual(await page.evaluate(()=>caches.keys()),[]);
+  await new Promise(resolve=>server.close(resolve));
+  const offline=await page.reload();
+  assert.equal(offline.fromServiceWorker(),true);
+  assert.equal(offline.status(),503);
+  assert.equal(offline.headers()['cache-control'],'no-store');
+  assert.equal(await page.locator('h1').innerText(),'Нет подключения');
+  assert.equal(await page.locator('#portal-content,form').count(),0);
+  assert.deepEqual(unexpected,[]);
+ }finally{
+  await context.close();
+  if(server.listening)await new Promise(resolve=>server.close(resolve));
+ }
+}
+
 async function browsers() {
  const browser=await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE||undefined,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu'],headless:true});
- const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,timezoneId:'Europe/Moscow',serviceWorkers:'block',acceptDownloads:true});
+ const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,timezoneId:'Europe/Moscow',offline:true,serviceWorkers:'block',acceptDownloads:true});
  context.setDefaultTimeout(7000);
  let page, calls=[], extraRequests=[], authenticated=false;
  async function open(options={}) {
@@ -194,13 +391,13 @@ async function browsers() {
   await page.route('**/*',async route=>{
    const request=route.request(),url=new URL(request.url());
    const api=url.origin==='https://chbkkoxwzpaghanofvqk.supabase.co'&&url.pathname.startsWith('/functions/v1/construction-client-portal/');
-   const cors={'Access-Control-Allow-Origin':'https://portal.test','Access-Control-Allow-Headers':'authorization,content-type','Access-Control-Allow-Methods':'POST,OPTIONS','Cache-Control':'no-store'};
+   const cors={'Access-Control-Allow-Origin':fixtureOrigin,'Access-Control-Allow-Headers':'authorization,content-type','Access-Control-Allow-Methods':'POST,OPTIONS','Cache-Control':'no-store'};
    const apiRoute={
     fulfill:options=>route.fulfill({...options,headers:{...options.headers,...cors}}),
     abort:()=>route.abort('internetdisconnected')
    };
    if(api&&request.method()==='OPTIONS')return apiRoute.fulfill({status:204,body:''});
-   if(url.origin!=='https://portal.test'&&!api){extraRequests.push(url.href);return route.abort();}
+   if(url.origin!==fixtureOrigin&&!api){extraRequests.push(url.href);return route.abort();}
    if(api&&!url.pathname.endsWith('/login')&&(!authenticated||request.headers().authorization!=='Bearer '+TOKEN)){
     calls.push({endpoint:path.basename(url.pathname),headers:request.headers()});
     return apiRoute.fulfill({status:403,body:''});
@@ -238,7 +435,7 @@ async function browsers() {
    extraRequests.push(url.href);return route.fulfill({status:404,body:''});
   });
   const fragment=options.access?'#access='+options.access:'';
-  await page.goto('https://portal.test/arhittek-app/client-portal.html'+(options.query||'')+fragment,{waitUntil:'domcontentloaded'});
+  await page.goto(fixtureOrigin+'/arhittek-app/client-portal.html'+(options.query||'')+fragment,{waitUntil:'domcontentloaded'});
   if(enabled&&options.signIn!==false){
    await enterCredentials();
    if(options.wait!==false)await page.waitForFunction(()=>!document.getElementById('portal-content').hidden||
@@ -715,6 +912,7 @@ async function browsers() {
    await page.locator('#portal-content').waitFor();
    assert.deepEqual(calls.map(call=>call.endpoint),['login','snapshot','snapshot']);
   });
+  await check('Local PWA activates on its own scope and shows only a connection message offline',()=>checkLocalPortalWorker(browser));
   await check('All browser scenarios complete without uncaught script errors',()=>assert.deepEqual(errors,[]));
  } finally {await browser.close();}
 }

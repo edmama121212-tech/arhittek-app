@@ -3,9 +3,19 @@
 // ============================================================
 let session = null; // {employeeId, name, isAdmin}
 let loginSelectedEmployee = null;
+let loginGeneration=0;
+function cancelLoginAttempt(){
+  loginGeneration++;
+  loginSelectedEmployee=null;
+  const pin=document.getElementById('loginPin'),submit=document.getElementById('loginSubmitBtn');
+  if(pin)pin.value='';
+  if(submit)submit.disabled=false;
+}
 
 // Permissions come only from the current server session, never saved admin flags.
 let verifiedAccess=null;
+// A response started before logout or a downgrade cannot re-authorize the old interface.
+let accessGeneration=0;
 function hasVerifiedAccess(){
   return !!(session?.token&&verifiedAccess&&verifiedAccess.employeeId===session.employeeId&&verifiedAccess.token===session.token);
 }
@@ -19,6 +29,30 @@ function canAccessView(id){
   if(['view-construction','view-object'].includes(id))return canSeeConstruction();
   return false;
 }
+function clearPrivateWindows(){
+  document.querySelector('[data-notif-toast]')?.remove();
+  // Hide every surface immediately, including ones whose module is still starting.
+  for(const layer of document.querySelectorAll('.sheet-overlay,#invoiceSheetOverlay,#cardEditorOverlay,#cardViewerOverlay')){
+    if(layer.id==='projectSheetOverlay'&&layer.classList.contains('active')&&typeof closeProjectSheet==='function')closeProjectSheet();
+    layer.classList.remove('active');
+    if(!layer.classList.contains('sheet-overlay'))layer.style.display='none';
+    else layer.style.removeProperty('display');
+    layer.dataset.dirty='0';
+  }
+  window.ARHITTEKConstructionOperations?.clear?.();
+  if(typeof closeInvoiceSheet==='function'&&document.getElementById('invoiceSheetOverlay'))closeInvoiceSheet();
+  for(const dialog of document.querySelectorAll('dialog[open]')){
+    if(typeof dialog.close==='function')dialog.close();
+    else dialog.removeAttribute('open');
+  }
+  for(const id of ['kp-project-results','ct-project-results','tzAnswersContent']){
+    document.getElementById(id)?.replaceChildren();
+  }
+  for(const id of ['kp-project-search','ct-project-search']){
+    const field=document.getElementById(id);if(field)field.value='';
+  }
+  if(session&&typeof clearPrivateCatalog==='function')clearPrivateCatalog();
+}
 function clearPrivateState(){
   resetStudioPreferences();
   resetProjectNumberDraft();
@@ -29,14 +63,12 @@ function clearPrivateState(){
   for(const key of ['projects','financialProjects','financialStatusHistory','ledger','photos','history','cashCounts','invoices','tzForms','tzReferences','kpForms','kpCatalog','timesheetPayments','companyExpenses','companyIncome','projectStages','projectMembers'])state[key]=[];
   state.employees=(state.employees||[]).map(e=>({id:e.id,name:e.name,active:e.active}));
   if(typeof resetContractCustomer==='function')resetContractCustomer();
-  document.getElementById('ct-project-dialog')?.close?.();
-  document.getElementById('ct-project-results')?.replaceChildren();
+  clearPrivateWindows();
   window.ARHITTEKJournal?.clear();state.companyInfo=null;state.financialJournal=null;state.salaryHistory=null;state.financialDataReady=false;state.financialLoadedAt=null;
   state.trash={projects:[],employees:[],categories:[],ledger:[],companyExpenses:[],companyIncome:[],tariffs:[]};
   for(const id of ['analyticsContent','timesheetContent','timesheetCard','finSalariesCard','employeesCard','historyCard','trashCard','financeContent']){
     const el=document.getElementById(id);if(el)el.replaceChildren();
   }
-  document.querySelectorAll('.sheet-overlay.active').forEach(el=>el.classList.remove('active'));
   for(const id of ['view-finance','view-timesheet'])document.getElementById(id)?.querySelectorAll('input,textarea').forEach(el=>el.value='');
 }
 function purgePrivateStorage(){
@@ -48,13 +80,16 @@ function purgePrivateStorage(){
   try{companyMoneyPending.clear();companyMoneyForms.expense=null;companyMoneyForms.income=null;}catch(e){}
 }
 function revokeVerifiedAccess(){
+  accessGeneration++;
+  cancelLoginAttempt();
   verifiedAccess=null;if(session)session.isAdmin=false;
   document.documentElement.dataset.access='locked';clearPrivateState();
 }
 async function verifyCurrentEmployeeAccess(){
+  const generation=accessGeneration;
   const actor={employeeId:session?.employeeId,token:session?.token};
   const result=await sb.rpc('get_employee_access',{});
-  if(actor.employeeId!==session?.employeeId||actor.token!==session?.token)throw new Error('Учётная запись изменилась');
+  if(generation!==accessGeneration||actor.employeeId!==session?.employeeId||actor.token!==session?.token)throw new Error('Учётная запись изменилась');
   if(result.error)throw result.error;
   const access=Array.isArray(result.data)?result.data[0]:result.data;
   if(!access||access.employee_id!==actor.employeeId||access.access_policy!=='owner-only-v1'||
@@ -62,8 +97,12 @@ async function verifyCurrentEmployeeAccess(){
     throw new Error('Не удалось подтвердить права доступа');
   }
   const role=String(access.role||'').trim().toLowerCase();
-  verifiedAccess={...actor,owner:access.is_owner===true,
+  const next={...actor,owner:access.is_owner===true,
     documents:access.is_owner===true||(access.can_documents===true&&['ведущий архитектор','ведущий дизайнер'].includes(role))};
+  if((verifiedAccess?.owner&&!next.owner)||(verifiedAccess?.documents&&!next.documents)){
+    revokeVerifiedAccess();
+  }
+  verifiedAccess=next;
   session.isAdmin=verifiedAccess.owner;session.name=access.name;
   window.session=session;
   if(!verifiedAccess.owner){
@@ -72,7 +111,7 @@ async function verifyCurrentEmployeeAccess(){
     state.trash={projects:[],employees:[],categories:[],ledger:[],companyExpenses:[],companyIncome:[],tariffs:[]};
   }
   applyAccessVisibility();
-  return actor;
+  return {...actor,generation:accessGeneration};
 }
 function applyAccessVisibility(){
   const mode=isOwner()?'owner':canUseDocuments()?'lead':hasVerifiedAccess()?'staff':'locked';
@@ -99,7 +138,7 @@ let familyTreeOpening=false;
 async function openFamilyTree(){
   if(!isOwner()){showToast('Древо доступно только Мансуру');return false;}
   if(familyTreeOpening)return false;
-  const actor={employeeId:session.employeeId,token:session.token};
+  const actor={employeeId:session.employeeId,token:session.token,generation:accessGeneration};
   const button=document.getElementById('openFamilyTreeBtn');
   familyTreeOpening=true;
   if(button){button.disabled=true;button.setAttribute('aria-busy','true');}
@@ -113,7 +152,7 @@ async function openFamilyTree(){
     window.location.assign(FAMILY_TREE_URL);
     return true;
   }catch(error){
-    if(actor.employeeId===session?.employeeId&&actor.token===session?.token){
+    if(actor.generation===accessGeneration&&actor.employeeId===session?.employeeId&&actor.token===session?.token){
       revokeVerifiedAccess();applyAccessVisibility();
     }
     showToast('Не удалось подтвердить доступ. Войдите заново или повторите позже.');
@@ -170,12 +209,12 @@ function showLoginScreen(){
   overlay.style.display = 'flex';
   document.getElementById('loginStep1').style.display = '';
   document.getElementById('loginStep2').style.display = 'none';
-  loginSelectedEmployee = null;
+  cancelLoginAttempt();
 
   const list = document.getElementById('loginEmployeeList');
   const employees = state.employees.filter(e=>e.active!==false);
   list.innerHTML = employees.map(e=>`
-    <div class="list-item" style="cursor:pointer; padding:13px 0;" onclick="selectLoginEmployee('${e.id}')">
+    <div class="list-item" role="button" tabindex="0" data-key-activate style="cursor:pointer; padding:13px 0;" onclick="selectLoginEmployee('${e.id}')">
       <div class="li-name">${escapeHtml(e.name)}</div>
       <div class="icon-btn" style="font-size:16px;">›</div>
     </div>
@@ -185,6 +224,7 @@ function showLoginScreen(){
 function selectLoginEmployee(employeeId){
   const emp = state.employees.find(e=>e.id===employeeId);
   if(!emp) return;
+  cancelLoginAttempt();
   loginSelectedEmployee = emp;
   document.getElementById('loginSelectedName').textContent = emp.name;
   document.getElementById('loginStep1').style.display = 'none';
@@ -199,13 +239,16 @@ async function attemptLogin(){
   if(!pin){ showToast('Введите PIN-код'); return; }
 
   const submitBtn = document.getElementById('loginSubmitBtn');
+  if(submitBtn?.disabled)return;
+  const attempt=loginGeneration,employeeId=loginSelectedEmployee.id;
   if(submitBtn) submitBtn.disabled = true;
 
   try{
     const { data, error } = await sb.rpc('verify_employee_pin', {
-      p_employee_id: loginSelectedEmployee.id,
+      p_employee_id: employeeId,
       p_pin: pin,
     });
+    if(attempt!==loginGeneration)return;
 
     if(error){
       console.error(error);
@@ -220,7 +263,7 @@ async function attemptLogin(){
       document.getElementById('loginPin').value = '';
       return;
     }
-    if(!result.employee_id){
+    if(result.employee_id!==employeeId||!result.session_token){
       showToast('Неверный PIN-код');
       document.getElementById('loginPin').value = '';
       return;
@@ -238,13 +281,15 @@ async function attemptLogin(){
     // Данные (проекты, финансы и т.д.) были недоступны до входа (требуют сессии) —
     // перезагружаем их теперь, когда клиент несёт токен.
     await loadAll();
+    if(session?.token!==result.session_token||!hasVerifiedAccess())return;
     setupRealtime();
     if('Notification' in window && Notification.permission === 'granted') subscribeToPush();
   }catch(e){
+    if(attempt!==loginGeneration)return;
     console.error(e);
     showToast('Ошибка входа. Попробуйте ещё раз.');
   }finally{
-    if(submitBtn) submitBtn.disabled = false;
+    if(attempt===loginGeneration&&submitBtn) submitBtn.disabled = false;
   }
 }
 

@@ -7,8 +7,7 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE||undefined,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage'],headless:true});
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
- await context.addInitScript({path:path.join(__dirname,'mock.js')});
- await context.addInitScript(()=>{
+ const holdProjectWrites=()=>{
   const create=supabase.createClient;
   supabase.createClient=function(){
    const client=create.apply(this,arguments),from=client.from;
@@ -24,7 +23,9 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
    };
    return client;
   };
- });
+ };
+ // The catalogue's empty iframe must not reset the active test employee through shared storage.
+ await context.addInitScript({content:'if(window===window.top){\n'+fs.readFileSync(path.join(__dirname,'mock.js'),'utf8')+'\n;('+holdProjectWrites.toString()+')();\n}'});
  await context.route('**/*',route=>{
   const u=new URL(route.request().url());
   if(u.hostname==='app.test'){

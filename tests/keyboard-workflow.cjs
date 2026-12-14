@@ -43,7 +43,7 @@ const root=path.resolve(__dirname,'..');
     assert.equal(await page.locator('#cards-filters [aria-pressed="true"]').count(),1);
     await nav('construction');await key(page.locator('.obj-card').first(),'Enter');
     const add=page.locator('#objTabs button').filter({hasText:'Добавить'});await key(add,'Space');
-    assert.equal(await add.getAttribute('aria-pressed'),'true');await page.getByLabel('Дата',{exact:true}).filter({visible:true}).first().waitFor();
+    assert.equal(await add.getAttribute('aria-pressed'),'true');await page.getByLabel('Дата накладной',{exact:true}).filter({visible:true}).first().waitFor();
     const upload=page.getByRole('button',{name:'Выбрать файл'});
     const chooser=page.waitForEvent('filechooser');await key(upload,'Enter');
     assert.equal(await (await chooser).element().getAttribute('id'),'inv-photo-obj');

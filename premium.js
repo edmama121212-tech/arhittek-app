@@ -1,3 +1,129 @@
+// One keyboard boundary for custom sheets. Native <dialog> windows retain their own lifecycle.
+(()=>{
+'use strict';
+const selector='.sheet-overlay,#invoiceSheetOverlay,#cardEditorOverlay,#cardViewerOverlay';
+const controls='button,input:not([type="hidden"]),textarea,select,summary,a[href],iframe,[tabindex],[contenteditable="true"]';
+const dismiss='.sheet-close,#cashInvoiceClose,#cashBalanceCancel,#journalCancel,[data-close],button[onclick="closeCardEditor()"],button[onclick="closeCardViewer()"]';
+const stack=[];
+const masked=new Set();
+let trigger=null;
+const visible=el=>el?.isConnected && !el.hidden && el.getClientRects().length && getComputedStyle(el).visibility!=='hidden';
+const eligible=el=>visible(el)&&!el.matches(':disabled')&&!el.closest('[inert]');
+const tabStops=el=>Array.from(el.querySelectorAll(controls)).filter(node=>node.tabIndex>=0&&eligible(node));
+const focus=el=>el?.focus({preventScroll:true});
+function setBackground(layer){
+  const next=new Set();
+  if(layer){
+    for(let n=layer;n&&n!==document.body;n=n.parentElement){
+      for(const sibling of n.parentElement.children){
+        if(sibling!==n&&!sibling.matches('script,style,link,#toast,dialog')&&(!sibling.inert||masked.has(sibling)))next.add(sibling);
+      }
+    }
+  }
+  for(const node of masked)if(!next.has(node)){node.inert=false;masked.delete(node);}
+  for(const node of next)if(!masked.has(node)){node.inert=true;masked.add(node);}
+}
+function prepare(layer){
+  const dialog=layer.querySelector('[role="dialog"]')||layer;
+  dialog.setAttribute('role','dialog');
+  dialog.setAttribute('aria-modal','true');
+  const labelledBy=dialog.getAttribute('aria-labelledby')?.split(/\s+/).some(id=>document.getElementById(id));
+  if(!dialog.hasAttribute('aria-label')&&!labelledBy){
+    const name=dialog.querySelector('.sheet-title span,h2,h3,#cardEditorTitle');
+    if(name){
+      if(!name.id)name.id=layer.id+'-heading';
+      dialog.setAttribute('aria-labelledby',name.id);
+    }else dialog.setAttribute('aria-label',layer.id==='cardViewerOverlay'?'Просмотр проекта':'Окно приложения');
+  }
+  if(!dialog.hasAttribute('tabindex'))dialog.tabIndex=-1;
+  for(const btn of layer.querySelectorAll('.sheet-close'))if(!btn.hasAttribute('aria-label'))btn.setAttribute('aria-label','Закрыть');
+  // Returning from a nested panel keeps the original position, opening a new sheet starts at its title.
+  for(const sheet of layer.querySelectorAll('.sheet'))sheet.scrollTop=0;
+}
+function sync(){
+  const old=stack.at(-1), active=document.activeElement;
+  const open=Array.from(document.querySelectorAll(selector)).filter(visible);
+  for(let i=stack.length-1;i>=0;i--){
+    if(!open.includes(stack[i].layer))stack.splice(i,1);
+  }
+  for(const layer of open)if(!stack.some(entry=>entry.layer===layer)){
+    let opener=trigger?.isConnected&&!layer.contains(trigger)?trigger:layer.contains(active)?null:active;
+    if(old&&!open.includes(old.layer)&&old.layer.contains(opener))opener=old.opener;
+    stack.push({layer,opener:opener===document.body?null:opener});
+    prepare(layer);
+  }
+  const current=stack.at(-1),layer=current?.layer;
+  if(old!==current){
+    old?.layer.removeAttribute('data-front-sheet');
+    layer?.setAttribute('data-front-sheet','');
+  }
+  setBackground(layer);
+  if(old===current||document.documentElement.dataset.access==='locked'||document.querySelector('dialog[open]'))return;
+  const returning=old&&!open.includes(old.layer)&&old.opener;
+  if(returning&&eligible(returning)&&(!layer||layer.contains(returning))){
+    focus(returning);
+    if(document.activeElement===returning)return;
+  }
+  if(layer&&!layer.contains(document.activeElement))focus(layer.querySelector('[role="dialog"]')||layer);
+}
+document.addEventListener('click',event=>{
+  const origin=event.target.closest?.(controls+', [onclick]');
+  if(!origin)return;
+  trigger=origin;
+  // Also remember buttons which Safari does not focus on click.
+  setTimeout(()=>{if(trigger===origin)trigger=null;},0);
+},true);
+function dismissTop(event,layer){
+  if(event.repeat)return;
+  const close=Array.from(layer.querySelectorAll(dismiss)).find(eligible);
+  if(!close)return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  // Use the ordinary close path so the draft check and busy guards still run.
+  close.click();
+}
+// The same-origin catalog preview has its own document. Key events cannot bubble
+// out of it, so bridge the edges of its tab order to the surrounding controls.
+document.getElementById('cardViewerFrame')?.addEventListener('load',event=>{
+  const frame=event.currentTarget,doc=frame.contentDocument;
+  doc?.addEventListener('keydown',key=>{
+    if(key.defaultPrevented||key.isComposing||!['Escape','Tab'].includes(key.key)||doc.querySelector('dialog[open]'))return;
+    const layer=stack.at(-1)?.layer;
+    if(!layer?.contains(frame)||!visible(layer)||document.querySelector('dialog[open]'))return;
+    if(key.key==='Escape')return dismissTop(key,layer);
+    const inner=tabStops(doc);
+    if(inner.length&&doc.activeElement!==(key.shiftKey?inner[0]:inner.at(-1)))return;
+    const outer=tabStops(layer),index=outer.indexOf(frame);
+    if(index===-1||outer.length<2)return;
+    key.preventDefault();
+    outer[(index+(key.shiftKey?-1:1)+outer.length)%outer.length].focus();
+  });
+});
+document.addEventListener('keydown',event=>{
+  if(event.defaultPrevented||event.isComposing||!['Tab','Escape'].includes(event.key))return;
+  const layer=stack.at(-1)?.layer;
+  if(!layer||!visible(layer)||document.querySelector('dialog[open]'))return;
+  if(event.key==='Escape')return dismissTop(event,layer);
+  const stops=tabStops(layer), first=stops[0],last=stops.at(-1),active=document.activeElement;
+  if(!first||!stops.includes(active)||active===(event.shiftKey?first:last)){
+    event.preventDefault();
+    event.stopPropagation();
+    const target=(event.shiftKey?last:first)||layer;
+    target.focus();
+  }
+},true);
+const watch=new MutationObserver(records=>{
+  for(const r of records){
+    if(r.type==='attributes'&&r.target.matches(selector)||r.type==='childList'&&
+      (r.target===document.body&&stack.length||[...r.addedNodes,...r.removedNodes].some(n=>n.matches?.(selector)))){
+      sync();
+      break;
+    }
+  }
+});
+watch.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style','hidden']});
+sync();
+})();
 (()=>{
 'use strict';
 const icons={overview:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',projects:'<path d="M3 8h7l2-3h9v15H3zM7 13h10M7 17h6"/>',construction:'<path d="m3 11 9-8 9 8M5 9v12h14V9M9 21v-7h6v7"/>',finance:'<path d="M4 20h16M6 16v-5M12 16V4M18 16V8"/>',cards:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/>',more:'<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>'};
@@ -8,13 +134,36 @@ if(nav){const brand=document.createElement('div');brand.className='studio-sideba
   if(icon)icon.outerHTML=svg(b.dataset.view?.replace('view-',''));
   b.setAttribute('role','button');b.tabIndex=0;b.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();b.click();}});
 });}
-const meta={overview:['Рабочий стол','Проекты, команда и финансы — в одном пространстве.'],projects:['Проекты','От первого эскиза до готового альбома.'],construction:['Строительство','Бюджеты, материалы и ход работ по объектам.'],cards:['Коллекция проектов','Архитектура, которую можно выбрать.'],more:['Инструменты студии','Документы и процессы ежедневной работы.'],finance:['Финансы','Понятная экономика каждого направления.'],timesheet:['Команда и выплаты','Начисления, оклады и обязательства студии.'],settings:['Настройки','Команда, услуги и параметры рабочего пространства.'],kp:['Коммерческое предложение','Точный расчёт. Достойная подача.'],contracts:['Договоры','Условия сотрудничества и документы по проекту.'],company:['Реквизиты студии','Всё необходимое для работы с клиентами.'],object:['Карточка объекта','Финансовая картина и документы строительства.']};
-Object.entries(meta).forEach(([id,[title,description]])=>{const v=document.getElementById('view-'+id);if(!v||id==='settings')return;const h=document.createElement('div');h.className='workspace-head';h.innerHTML=`<div><div class="workspace-eyebrow">ARHITTEK / ${id==='overview'?'Обзор студии':'Рабочее пространство'}</div><h1>${title}</h1><p class="workspace-description">${description}</p></div><div class="workspace-date">${new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'})}</div>`;if(id==="projects"){h.querySelector(".workspace-eyebrow").textContent="ARHITTEK";h.querySelector(".workspace-description").remove();h.querySelector(".workspace-date").remove();}v.prepend(h);});
-const overview=document.getElementById('overviewContent');if(overview){const h=document.createElement('section');h.className='studio-hero';h.innerHTML='<div><div class="hero-kicker">STUDIO / AT A GLANCE</div><h2>Большие идеи. Чёткий план.</h2><p>Всё, что важно для студии сегодня.</p></div><div class="hero-actions"><button type="button" class="btn btn-primary" id="premiumNewProject">+ Новый проект</button><button type="button" class="btn btn-secondary" id="premiumOpenPayroll">Выплаты команде ↗</button></div>';overview.prepend(h);document.getElementById('premiumNewProject').onclick=()=>openProjectSheet(null);document.getElementById('premiumOpenPayroll').onclick=()=>document.getElementById('openTimesheetBtn').click();}
+const titles={overview:'Обзор',projects:'Проекты',construction:'Строительство',cards:'Каталог проектов',more:'Инструменты',finance:'Финансы',timesheet:'Команда и выплаты',kp:'Коммерческое предложение',contracts:'Договоры',company:'Реквизиты',object:'Карточка объекта'};
+for(const [id,title] of Object.entries(titles)){
+  const view=document.getElementById('view-'+id);
+  if(!view)continue;
+  const head=document.createElement('div');
+  head.className='workspace-head';
+  const heading=document.createElement('h1');
+  heading.textContent=title;
+  head.append(heading);
+  if(id==='overview'){
+    const date=document.createElement('span');
+    date.className='workspace-date';
+    date.textContent=new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Moscow'});
+    head.append(date);
+  }
+  view.prepend(head);
+}
+const overview=document.getElementById('overviewContent');
+if(overview){
+  const actions=document.createElement('div');
+  actions.className='overview-actions';
+  actions.innerHTML='<button type="button" class="btn btn-primary" id="premiumNewProject">+ Новый проект</button><button type="button" class="btn btn-secondary" id="premiumOpenPayroll">Выплаты команде</button>';
+  document.getElementById('kpiGrid').after(actions);
+  document.getElementById('premiumNewProject').onclick=()=>openProjectSheet(null);
+  document.getElementById('premiumOpenPayroll').onclick=()=>document.getElementById('openTimesheetBtn').click();
+}
 const grid=document.querySelector('#view-more > div[style*="display:grid"]');if(grid){grid.classList.add('premium-tool-grid');Object.entries({openKpBtn:'Коммерческие предложения',openContractsBtn:'Договоры',openCompanyBtn:'Реквизиты',openPriceListBtn:'Прайс для клиента',exportXlsxBtn:'Экспорт в Excel',openTimesheetBtn:'Табель и выплаты'}).forEach(([id,text])=>{document.getElementById(id).innerHTML=svg('cards')+text;});}
-const toast=document.getElementById('toast');if(toast){toast.setAttribute('role','status');toast.setAttribute('aria-live','polite');}document.querySelectorAll('.sheet-close').forEach(b=>b.setAttribute('aria-label','Закрыть'));document.querySelectorAll('.field').forEach(f=>{const l=f.querySelector('label'),i=f.querySelector('input,select,textarea');if(l&&i?.id&&!l.htmlFor)l.htmlFor=i.id;});
+const toast=document.getElementById('toast');if(toast){toast.setAttribute('role','status');toast.setAttribute('aria-live','polite');}document.querySelectorAll('.sheet-close:not([aria-label])').forEach(b=>b.setAttribute('aria-label','Закрыть'));document.querySelectorAll('.field').forEach(f=>{const l=f.querySelector('label'),i=f.querySelector('input,select,textarea');if(l&&i?.id&&!l.htmlFor)l.htmlFor=i.id;});
 const sync=()=>{const active=document.querySelector('.view.active')?.id,fab=document.getElementById('addProjectFab');const create=typeof window.canCreateProjectCard==='function'?window.canCreateProjectCard():!!session?.isAdmin;if(fab)fab.style.display=create&&['view-projects','view-construction'].includes(active)?'':'none';nav?.querySelectorAll('.nav-btn').forEach(b=>{if(b.dataset.view===active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});};const observer=new MutationObserver(sync);document.querySelectorAll('.view').forEach(v=>observer.observe(v,{attributes:true,attributeFilter:['class']}));sync();
-const user=document.getElementById('userPill');if(user){user.setAttribute('role','button');if(!user.hasAttribute('aria-label'))user.setAttribute('aria-label','Выйти из аккаунта');user.tabIndex=0;user.addEventListener('keydown',e=>{if(e.key==='Enter')user.click();});}const f=document.createElement('div');f.className='page-footnote';f.textContent='ARHITTEK · Сделано для точной работы';document.querySelector('main')?.append(f);document.addEventListener('keydown',e=>{if(e.key==='Escape')[...document.querySelectorAll('.sheet-overlay.active')].at(-1)?.querySelector('.sheet-close')?.click();});
+const user=document.getElementById('userPill');if(user){user.setAttribute('role','button');if(!user.hasAttribute('aria-label'))user.setAttribute('aria-label','Выйти из аккаунта');user.tabIndex=0;user.setAttribute('data-key-activate','');}
 })();
 
 // Project workspace: one team, explicit calculation, progressive disclosure.
@@ -252,7 +401,8 @@ let basicProjectSaveInFlight=false;
 async function saveBasicProjectCard(){
  if(basicProjectSaveInFlight||!$('projectSheetOverlay').classList.contains('active'))return;
  if(!canCreateProjectCard()||editingProjectId){showToast('Условия проекта изменяет администратор');return;}
- if(!await prepareProjectNumberSave()||basicProjectSaveInFlight)return;
+ const draftVersion=projectNumberDraftVersion,token=session?.token;
+ if(!await prepareProjectNumberSave()||basicProjectSaveInFlight||token!==session?.token||draftVersion!==projectNumberDraftVersion||!validateProjectDates())return;
  const name=projectNameForSave(),category=findCategory($('pf-category').value);
  const rawArea=$('pf-area').value,area=rawArea===''?null:Number(rawArea);
  if(!name){showToast('Введите название проекта');return;}
@@ -266,7 +416,6 @@ async function saveBasicProjectCard(){
  const duplicate=address&&(state.projects||[]).find(p=>!p.deleted_at&&normalize(p.address)===normalize(address));
  if(duplicate&&!confirm(`Объект с адресом «${address}» уже есть в системе («${duplicate.name}»). Всё равно создать ещё один?`))return;
  const startDate=$('pf-start').value||null,endDate=$('pf-end').value||null;
- if(startDate&&endDate&&startDate>endDate){showToast('Дата сдачи не может быть раньше начала проекта');return;}
  const payload={name,category_id:category.id,status_id:status.id,employee_id:session.employeeId,
    co_employee_id:null,phone:$('pf-phone').value.trim(),address,area,
    start_date:startDate,end_date:endDate,
@@ -274,14 +423,14 @@ async function saveBasicProjectCard(){
    price:0,advance:0,balance:0,expenses:0,fee_paid:0,co_fee_paid:0,fee_percent:0,co_fee_percent:0,
    fee_base:isInterior(category.id)?'m2':isArchitecture(category.id)?'profit':(category.fee_base||'price'),
    payment_status:'Ждём оплату',updated_at:new Date().toISOString()};
- const draftVersion=projectNumberDraftVersion;let accepted=false;
+ let accepted=false;
  basicProjectSaveInFlight=true;$('pf-save').disabled=true;
  try{
    const data=await createProjectDraft(payload);
    accepted=true;
    // Record success before secondary work: a failed refresh must not allow a
    // second insert of a project the server has already accepted.
-   const sameDraft=()=>projectNumberDraftVersion===draftVersion&&!editingProjectId&&$('projectSheetOverlay').classList.contains('active');
+   const sameDraft=()=>token===session?.token&&projectNumberDraftVersion===draftVersion&&!editingProjectId&&$('projectSheetOverlay').classList.contains('active');
    state.projects=[...(state.projects||[]).filter(p=>p.id!==data.id),{...payload,...data}];
    await logAudit('project',data.id,data.name,'create',{});
    if(sameDraft()){editingProjectId=data.id;editingProjectLoadedAt=data.updated_at;closeProjectSheet();}
@@ -1375,6 +1524,18 @@ let editingContractId=null;
 let editingContractRevision=null;
 let contractSaveInProgress=false;
 let contractHistoryRows=[];
+let contractHistoryRequest=0,projectContractRequest=0,objectDocumentRequest=0,historyListRequest=0;
+let contractDraftVersion=0,contractDefaultsRetry=null;
+
+function setContractDefaultsRetry(retry){
+  contractDefaultsRetry=retry;
+  const message=$('ct-project-sync-status');
+  if(message){
+    message.hidden=!retry;
+    message.textContent=retry?.conflict?'Договор сохранён. Другой сотрудник изменил реквизиты проекта. Обновите карточку и сверьте их с договором.':
+      retry?'Договор сохранён. Реквизиты проекта не обновлены. Повторите сохранение без правок, чтобы обновить только проект.':'';
+  }
+}
 let contractSearchQuery='';
 let documentReturnContext=null;
 let linkedDocumentProjectId=null;
@@ -1446,19 +1607,22 @@ function applyContractSnapshot(s){
 function contractRowSnapshot(row){ return row?.changes?.snapshot?.new || row?.changes?.snapshot || null; }
 
 async function queryContractHistory(strict=false){
+  const request=++contractHistoryRequest,token=session?.token;
   try{
     const {data,error}=await fetchAllRows(()=>sb.from('audit_log').select('*',{count:'exact'}).eq('entity_type','contract').order('created_at',{ascending:false}));
     if(error) throw error;
-    contractHistoryRows=data||[];
+    if(token!==session?.token)return [];
+    if(request===contractHistoryRequest)contractHistoryRows=data||[];
+    return data||[];
   }catch(e){
     if(strict) throw e;
     console.error('contract history load error',e);
-    contractHistoryRows=[];
+    if(request===contractHistoryRequest && token===session?.token)contractHistoryRows=[];
+    return null;
   }
-  return contractHistoryRows;
 }
-function latestContractRowsForProject(projectId){
-  return latestUniqueContracts(contractHistoryRows).filter(r=>{
+function latestContractRowsForProject(projectId,rows){
+  return latestUniqueContracts(rows).filter(r=>{
     const s=contractRowSnapshot(r);
     return s && s.project_id===projectId;
   });
@@ -1482,11 +1646,14 @@ function latestUniqueContracts(rows){
 }
 async function renderContractHistory(){
   const list=$('ct-history-list'); if(!list) return;
-  await queryContractHistory();
-  if(!contractHistoryRows.length){
+  const request=++historyListRequest,token=session?.token;
+  const history=await queryContractHistory();
+  if(request!==historyListRequest||token!==session?.token)return;
+  if(!history){list.textContent='Не удалось загрузить договоры. Повторите поиск.';return;}
+  if(!history.length){
     list.innerHTML='<div class="empty-state">Сохранённых договоров пока нет</div>'; return;
   }
-  let rows=latestUniqueContracts(contractHistoryRows);
+  let rows=latestUniqueContracts(history);
   if(contractSearchQuery.trim()){
     const q=contractSearchQuery.trim().toLowerCase();
     rows=rows.filter(r=>{
@@ -1515,12 +1682,15 @@ async function renderContractHistory(){
 }
 async function loadContractVersion(rowId){
   if(contractSaveInProgress) return;
+  const draft=++contractDraftVersion,token=session?.token;
   let row=contractHistoryRows.find(r=>String(r.id)===String(rowId));
   if(!row){
     const {data}=await sb.from('audit_log').select('*').eq('id',rowId).maybeSingle();
     row=data;
   }
+  if(draft!==contractDraftVersion||token!==session?.token)return;
   const s=contractRowSnapshot(row); if(!s) return;
+  setContractDefaultsRetry(null);
   editingContractId=row.entity_id;
   editingContractRevision=row.created_at;
   contractEditingSaved=true;
@@ -1552,8 +1722,7 @@ async function deleteSavedContract(rowId){
       if(error) throw error;
     }
 
-    editingContractId=null;
-    await queryContractHistory();
+    if(editingContractId===entityId)newContractDraft(false);
     await renderContractHistory();
 
     if(s.project_id){
@@ -1564,7 +1733,6 @@ async function deleteSavedContract(rowId){
     }
 
     showToast('Договор удалён');
-    newContractDraft();
   }catch(e){
     console.error(e);
     showToast('Не удалось удалить договор');
@@ -1576,7 +1744,11 @@ async function saveContractVersion(){
   if(!s.client_name && !s.object && !s.number){showToast('Заполните хотя бы заказчика, объект или номер договора');return;}
   if(!editingContractId) editingContractId=(crypto?.randomUUID?.() || ('contract-'+Date.now()+'-'+Math.random().toString(16).slice(2)));
   const contractId=editingContractId;
-  const revision=editingContractRevision;
+  const revision=editingContractRevision,token=session?.token,draft=contractDraftVersion;
+  const sameDraft=()=>draft===contractDraftVersion && token===session?.token && editingContractId===contractId;
+  const retry=contractDefaultsRetry;
+  const retryOnly=retry?.id===contractId && revision===retry.revision && JSON.stringify(retry.snapshot)===JSON.stringify(s);
+  const expectedProject=retryOnly?retry.project:state.projects.find(p=>p.id===s.project_id);
   const saveButton=$('ct-save-history');
   contractSaveInProgress=true;
   saveButton.disabled=true;
@@ -1591,6 +1763,7 @@ async function saveContractVersion(){
 
   try{
     const rows=await queryContractHistory(true);
+    if(!sameDraft())return;
     const identity=contractIdentity(s);
     const existing=rows.find(r=>r.entity_id===contractId);
     const changedIdentity=identity!==contractIdentity(contractRowSnapshot(existing));
@@ -1603,9 +1776,9 @@ async function saveContractVersion(){
       await renderContractHistory();
       return;
     }
-    let updatedRevision=null;
-    if(existing){
-      updatedRevision=new Date().toISOString();
+    let updatedRevision=revision;
+    if(!retryOnly && existing){
+      updatedRevision=new Date(Math.max(Date.now(),(Date.parse(existing.created_at)||0)+1)).toISOString();
       const {data,error}=await sb.from('audit_log').update({
         entity_name:`Договор № ${s.number||'без номера'}${projectName?' · '+projectName:''}`,
         action:'update',
@@ -1619,19 +1792,29 @@ async function saveContractVersion(){
         return;
       }
       updatedRevision=data.created_at;
-    }else{
+    }else if(!retryOnly){
       const {data,error}=await sb.from('audit_log').insert({
         entity_type:'contract', entity_id:contractId,
         entity_name:`Договор № ${s.number||'без номера'}${projectName?' · '+projectName:''}`,
         action:'create', changes:payloadChanges
       }).select('created_at').maybeSingle();
       if(error) throw error;
-      updatedRevision=data?.created_at||null;
+      if(!data?.created_at)throw new Error('Нет подтверждения записи договора');
+      updatedRevision=data.created_at;
     }
-
-    await saveContractFields(s).catch(e=>console.warn('contract project fields',e));
-    showToast('Договор сохранён');
-    if(editingContractId===contractId){
+    if(token!==session?.token)return;
+    let defaultsSaved=false,conflict=false;
+    try{
+      await saveContractFields(s,expectedProject);
+      defaultsSaved=true;
+    }catch(error){
+      conflict=error.code==='CONTRACT_DEFAULTS_CHANGED';
+      console.warn('contract project fields',error);
+    }
+    if(token!==session?.token)return;
+    showToast(defaultsSaved?(retryOnly?'Реквизиты проекта обновлены':'Договор сохранён'):'Договор сохранён. Реквизиты проекта не обновлены.');
+    if(sameDraft()){
+      setContractDefaultsRetry(defaultsSaved?null:{id:contractId,revision:updatedRevision,snapshot:s,project:expectedProject,conflict});
       contractEditingSaved=true;
       editingContractRevision=updatedRevision;
       if(JSON.stringify(contractSnapshotFromForm())===JSON.stringify(s)) contractView.dataset.dirty='0';
@@ -1639,13 +1822,15 @@ async function saveContractVersion(){
     await renderContractHistory();
     if(s.project_id) await renderProjectContractList(s.project_id);
     if(typeof currentObjectId!=='undefined' && currentObjectId===s.project_id) await renderObjectDocuments(s.project_id);
-  }catch(e){ console.error(e); showToast('Не удалось сохранить договор'); }
+  }catch(e){ console.error(e); if(sameDraft())showToast(retryOnly?'Договор сохранён. Не удалось повторить обновление проекта.':'Не удалось сохранить договор'); }
   finally{
     contractSaveInProgress=false;
     saveButton.disabled=false;
   }
 }
 function newContractDraft(notify=true){
+  contractDraftVersion++;
+  setContractDefaultsRetry(null);
   editingContractId=null;
   editingContractRevision=null;
   contractEditingSaved=false;
@@ -1706,20 +1891,21 @@ async function detachContractFromProject(rowId,projectId){
   if(!row){await queryContractHistory();row=contractHistoryRows.find(r=>String(r.id)===String(rowId));}
   if(!row)return;
   const s=contractRowSnapshot(row)||{};
+  if(!projectId||s.project_id!==projectId){showToast('Связь договора с проектом изменилась. Обновите список.');return;}
   if(!confirm('Открепить договор № '+(s.number||'без номера')+' от проекта? Сам договор останется сохранённым.'))return;
   try{
     const next={...s,project_id:null};
     const changesObj={...(row.changes||{}),snapshot:{old:s,new:next},project_id:{old:projectId||s.project_id||null,new:null}};
     const actor=(typeof session!=='undefined'&&session?.name)?session.name:'';
     if(actor)changesObj._actor=actor;
-    const {error}=await sb.from('audit_log').update({
+    const {data,error}=await sb.from('audit_log').update({
       entity_name:'Договор № '+(s.number||'без номера'),
       action:'update',
       changes:changesObj,
-      created_at:new Date().toISOString()
-    }).eq('id',row.id);
+      created_at:new Date(Math.max(Date.now(),(Date.parse(row.created_at)||0)+1)).toISOString()
+    }).eq('id',row.id).eq('entity_type','contract').eq('created_at',row.created_at).select('id').maybeSingle();
     if(error)throw error;
-    showToast('Договор откреплён. Он остался в сохранённых договорах.');
+    showToast(data?'Договор откреплён. Он остался в сохранённых договорах.':'Договор уже изменён или удалён. Проверьте обновлённый список.');
     await queryContractHistory();
     if(projectId)await renderProjectContractList(projectId);
     if(typeof currentObjectId!=='undefined'&&currentObjectId===projectId)await renderObjectDocuments(projectId);
@@ -1727,27 +1913,32 @@ async function detachContractFromProject(rowId,projectId){
 }
 async function detachKpFromProject(kpId,projectId){
   const kp=(state?.kpForms||[]).find(k=>k.id===kpId);
-  if(!kp)return;
+  if(!kp||!projectId||kp.project_id!==projectId)return;
   if(!confirm('Открепить это КП от проекта? Само КП останется в сохранённых.'))return;
   try{
-    const {error}=await sb.from('kp_forms').update({project_id:null,updated_at:new Date().toISOString()}).eq('id',kpId);
+    const query=sb.from('kp_forms').update({project_id:null,updated_at:new Date().toISOString()}).eq('project_id',projectId);
+    const {data,error}=await kpVersionQuery(query,kp).select('id').maybeSingle();
     if(error)throw error;
-    showToast('КП откреплено. Оно осталось в сохранённых КП.');
+    showToast(data?'КП откреплено. Оно осталось в сохранённых КП.':'КП изменено или удалено. Проверьте обновлённый список.');
     await loadAll();
-    if(projectId){
+    if(editingProjectId===projectId){
       renderKpListForProject(projectId);
       refreshProjectKpAttachSelect(projectId);
-      if(typeof currentObjectId!=='undefined'&&currentObjectId===projectId)await renderObjectDocuments(projectId);
     }
+    if(typeof currentObjectId!=='undefined'&&currentObjectId===projectId)await renderObjectDocuments(projectId);
   }catch(e){console.error(e);showToast('Не удалось открепить КП');}
 }
 window.detachKpFromProject=detachKpFromProject;
 window.detachContractFromProject=detachContractFromProject;
 
 async function renderProjectContractList(projectId){
-  const list=$('pf-contract-list'); if(!list) return;
-  await queryContractHistory();
-  const rows=latestContractRowsForProject(projectId);
+  const list=$('pf-contract-list'); if(!list||editingProjectId!==projectId)return;
+  const request=++projectContractRequest,token=session?.token,draft=projectNumberDraftVersion;
+  list.textContent='Загрузка договоров…';
+  const history=await queryContractHistory();
+  if(request!==projectContractRequest||token!==session?.token||draft!==projectNumberDraftVersion||editingProjectId!==projectId)return;
+  if(!history){list.textContent='Не удалось загрузить договоры. Откройте карточку повторно.';return;}
+  const rows=latestContractRowsForProject(projectId,history);
   if(!rows.length){list.innerHTML='<div class="empty-state">Договор пока не прикреплён</div>';return;}
   list.innerHTML=rows.map(r=>{const s=contractRowSnapshot(r)||{};return `<div class="list-item"><div style="flex:1"><div class="li-name">Договор № ${escDoc(s.number||'без номера')}</div><div class="li-meta">${escDoc(contractLabel(s.contract_type))} · ${escDoc(s.client_name||'Без заказчика')}</div></div><div class="li-actions"><button type="button" class="icon-btn" data-open-contract-id="${escDoc(r.id)}" title="Открыть">✏️</button><button type="button" class="icon-btn" data-detach-project-contract-id="${escDoc(r.id)}" title="Открепить от проекта">🔗</button></div></div>`;}).join('');
 }
@@ -1768,7 +1959,7 @@ function openContractHistoryFromAnywhere(rowId){
   }
   if($('projectSheetOverlay')?.classList.contains('active') && typeof closeProjectSheet==='function') closeProjectSheet();
   openContractsView();
-  setTimeout(()=>loadContractVersion(rowId),0);
+  loadContractVersion(rowId);
 }
 
 function refreshKpProjectPicker(){
@@ -1793,12 +1984,16 @@ function renderKpProjectResults(){
 async function attachKpToCurrentProject(){
   const select=$('pf-kp-attach-select'); if(!select||!editingProjectId||!select.value) return;
   try{
-    const {error}=await sb.from('kp_forms').update({project_id:editingProjectId,updated_at:new Date().toISOString()}).eq('id',select.value);
+    const projectId=editingProjectId,kp=state.kpForms.find(k=>k.id===select.value);
+    if(!kp||kp.project_id){showToast('КП уже прикреплено или недоступно');refreshProjectKpAttachSelect(projectId);return;}
+    const query=sb.from('kp_forms').update({project_id:projectId,updated_at:new Date().toISOString()}).is('project_id',null);
+    const {data,error}=await kpVersionQuery(query,kp).select('id').maybeSingle();
     if(error)throw error;
-    showToast('КП прикреплено к проекту');
+    showToast(data?'КП прикреплено к проекту':'КП изменено или удалено. Проверьте обновлённый список.');
     await loadAll();
-    renderKpListForProject(editingProjectId);
-    refreshProjectKpAttachSelect(editingProjectId);
+    if(editingProjectId!==projectId)return;
+    renderKpListForProject(projectId);
+    refreshProjectKpAttachSelect(projectId);
   }catch(e){console.error(e);showToast('Не удалось прикрепить КП');}
 }
 function refreshProjectKpAttachSelect(projectId){
@@ -1807,9 +2002,13 @@ function refreshProjectKpAttachSelect(projectId){
   sel.innerHTML='<option value="">— выбрать сохранённое КП —</option>'+free.map(k=>`<option value="${escDoc(k.id)}">${escDoc(k.client_name||k.object||'КП')} · ${escDoc(typeof fmtDate==='function'?fmtDate(k.kp_date):k.kp_date||'')}</option>`).join('');
 }
 async function renderObjectDocuments(projectId){
-  const box=$('objDocumentsContent'); if(!box) return;
-  await queryContractHistory();
-  const contracts=latestContractRowsForProject(projectId);
+  const box=$('objDocumentsContent'); if(!box||currentObjectId!==projectId)return;
+  const request=++objectDocumentRequest,token=session?.token;
+  box.textContent='Загрузка документов…';
+  const history=await queryContractHistory();
+  if(request!==objectDocumentRequest||token!==session?.token||currentObjectId!==projectId)return;
+  if(!history){box.textContent='Не удалось загрузить договоры. Откройте объект повторно.';return;}
+  const contracts=latestContractRowsForProject(projectId,history);
   const kps=(state?.kpForms||[]).filter(k=>k.project_id===projectId);
   const cHtml=contracts.length?contracts.map(r=>{const s=contractRowSnapshot(r)||{};return `<div class="list-item"><div style="flex:1"><div class="li-name">Договор № ${escDoc(s.number||'без номера')}</div><div class="li-meta">${escDoc(s.client_name||'Без заказчика')}</div></div><div class="li-actions"><button class="icon-btn" type="button" data-object-contract-id="${escDoc(r.id)}" title="Открыть">✏️</button><button class="icon-btn" type="button" data-object-detach-contract-id="${escDoc(r.id)}" title="Открепить">🔗</button></div></div>`;}).join(''):'<div class="empty-state">Договоров нет</div>';
   const kHtml=kps.length?kps.map(k=>`<div class="list-item"><div style="flex:1"><div class="li-name">КП · ${escDoc(k.client_name||'Без имени')}</div><div class="li-meta">${escDoc(typeof fmtDate==='function'?fmtDate(k.kp_date):k.kp_date||'')} · ${escDoc(kpMoney(kpRowSummary(k)))}</div></div><div class="li-actions"><button class="icon-btn" type="button" data-object-kp-id="${escDoc(k.id)}" title="Открыть">✏️</button><button class="icon-btn" type="button" data-object-detach-kp-id="${escDoc(k.id)}" title="Открепить">🔗</button></div></div>`).join(''):'<div class="empty-state">КП нет</div>';
@@ -1841,6 +2040,8 @@ if(contractView){
     const word=document.createElement('button');word.type='button';word.id='ct-export-word';word.className='btn btn-secondary';word.style.marginBottom='8px';word.textContent='Скачать Word';
     const del=document.createElement('button');del.type='button';del.id='ct-delete-contract';del.className='btn btn-danger';del.style.marginTop='8px';del.textContent='Удалить договор';
     pdf.parentNode.insertBefore(save,pdf);pdf.parentNode.insertBefore(word,pdf);pdf.parentNode.insertBefore(del,pdf.nextSibling);
+    const status=document.createElement('p');status.id='ct-project-sync-status';status.setAttribute('role','status');status.hidden=true;
+    save.before(status);
     del.addEventListener('click',async()=>{
       if(!editingContractId){showToast('Сначала откройте сохранённый договор');return;}
       await queryContractHistory();
@@ -1940,7 +2141,10 @@ if(typeof openContractsView==='function'){
   const old=openContractsView;
   openContractsView=function(){
     const r=old.apply(this,arguments);
+    contractDraftVersion++;
     editingContractId=null;
+    editingContractRevision=null;
+    setContractDefaultsRetry(null);
     if(!linkedDocumentProjectId) newContractDraft(false);
     renderContractHistory();
     if(contractView) contractView.dataset.dirty='0';
@@ -1957,7 +2161,7 @@ if(typeof openObjectView==='function'){
 }
 if(typeof openKpView==='function'){
   const old=openKpView;
-  openKpView=function(){const r=old.apply(this,arguments);refreshKpProjectPicker();if($('view-kp'))$('view-kp').dataset.dirty='0';return r;};
+  openKpView=function(){const r=old.apply(this,arguments);refreshKpProjectPicker();return r;};
 }
 if(typeof loadKpForm==='function'){
   const old=loadKpForm;
@@ -1985,9 +2189,9 @@ if(typeof resetKpForm==='function'){
 if(typeof saveKpForm==='function'){
   const old=saveKpForm;
   saveKpForm=async function(){
+    const projectId=editingKpProjectId;
     const r=await old.apply(this,arguments);
-    if(r===true && $('view-kp'))$('view-kp').dataset.dirty='0';
-    if(r===true && editingKpProjectId){renderKpListForProject(editingKpProjectId);if(typeof currentObjectId!=='undefined'&&currentObjectId===editingKpProjectId)renderObjectDocuments(editingKpProjectId);}
+    if(r===true && projectId && currentObjectId===projectId)renderObjectDocuments(projectId);
     return r;
   };
 }
@@ -1995,8 +2199,7 @@ if(typeof saveKpForm==='function'){
 // Existing addEventListener bindings in index.html keep the original function reference,
  // so refresh the enhanced UI explicitly after those legacy handlers run.
  $('openContractsBtn')?.addEventListener('click',()=>{documentReturnContext=null;linkedDocumentProjectId=null;setTimeout(()=>{newContractDraft(false);renderContractHistory();},0);});
- $('kpNewBtn')?.addEventListener('click',()=>setTimeout(()=>{const keep=linkedDocumentProjectId||null;if(keep)editingKpProjectId=keep;refreshKpProjectPicker();},0));
- $('openKpBtn')?.addEventListener('click',()=>{documentReturnContext=null;linkedDocumentProjectId=null;setTimeout(()=>{resetKpForm();refreshKpProjectPicker();},0);});
+ $('openKpBtn')?.addEventListener('click',()=>{documentReturnContext=null;linkedDocumentProjectId=null;resetKpForm();});
 
  // Existing index.html back handlers always go to «Ещё». Capture the click first
  // so documents opened from a project/object return to the same place.
@@ -2021,9 +2224,15 @@ if(typeof saveKpForm==='function'){
  if(typeof loadKpFormById==='function'){
    const originalLoadKpById=loadKpFormById;
    loadKpFormById=function(id){
-     const kp=(state?.kpForms||[]).find(k=>k.id===id);
-     const sourceProject=(typeof editingProjectId!=='undefined'&&editingProjectId) || (typeof currentObjectId!=='undefined'&&currentObjectId) || kp?.project_id || null;
-     if(sourceProject){documentReturnContext=currentDocumentOrigin(sourceProject);linkedDocumentProjectId=sourceProject;}
+     const sourceProject=$('projectSheetOverlay')?.classList.contains('active')?editingProjectId:
+       $('view-object')?.classList.contains('active')?currentObjectId:null;
+     if(sourceProject){
+       documentReturnContext=currentDocumentOrigin(sourceProject);
+       linkedDocumentProjectId=sourceProject;
+     }else if(!$('view-kp')?.classList.contains('active')){
+       documentReturnContext=null;
+       linkedDocumentProjectId=null;
+     }
      return originalLoadKpById.apply(this,arguments);
    };
  }
@@ -2105,7 +2314,7 @@ function ensurePriceSheet(){
       <div id="priceGroupBox" class="card" style="display:none;margin-bottom:10px"></div>
       <div id="priceCustomBox" class="card" style="display:none;margin-bottom:10px;max-height:340px;overflow:auto"></div>
       <div class="field">
-        <label>Заголовок для клиента</label>
+        <label for="priceListTitle">Заголовок для клиента</label>
         <input id="priceListTitle" type="text" value="Прайс-лист услуг ARHITTEK">
       </div>
       <label style="display:flex;align-items:flex-start;gap:9px;margin:4px 0 14px;font-size:12px;color:var(--text-dim)">
@@ -2520,6 +2729,7 @@ window.__arhittekClearSavedRoute=()=>{try{sessionStorage.removeItem(ROUTE_KEY);}
   }
   function resetDirty(el){ if(el) el.dataset.dirty='0'; }
   function markDirtyFromEvent(e){
+    if(e.target.matches('#kp-saved-search,#kp-project-search,#ct-history-search,#ct-project-search,#pf-kp-attach-select,#kp-show-company,#kp-show-card,#kp-show-account'))return;
     const el=overlayIds.map(id=>document.getElementById(id)).find(o=>o&&o.contains(e.target)&&visibleOverlay(o));
     if(el && !e.target.matches('button')) el.dataset.dirty='1';
     const view=e.target.closest?.('#view-kp,#view-contracts');
@@ -2550,7 +2760,16 @@ window.__arhittekClearSavedRoute=()=>{try{sessionStorage.removeItem(ROUTE_KEY);}
       }
     }
 
-    const leavesProject=e.target.closest?.('#pf-create-kp,#pf-create-contract,#pf-open-as-object');
+    const kpView=document.getElementById('view-kp');
+    if(kpView?.classList.contains('active')){
+      if(e.target.closest?.('#kpNewBtn,[data-open-kp]') && kpView.dataset.dirty==='1' &&
+         !confirm('В КП есть несохранённые изменения. Продолжить без сохранения?')){
+        e.preventDefault();e.stopImmediatePropagation();
+        return;
+      }
+      if(e.target.closest?.('#kpAddService,#kpServicesList button,#kp-payment-method button'))kpView.dataset.dirty='1';
+    }
+    const leavesProject=e.target.closest?.('#pf-create-kp,#pf-create-contract,#pf-open-as-object,#pf-kp-list [onclick^="loadKpFormById"],#pf-contract-list [data-open-contract-id]');
     const projectOverlay=document.getElementById('projectSheetOverlay');
     if(leavesProject && projectOverlay?.classList.contains('active') && projectOverlay.dataset.dirty==='1'){
       if(!confirm('В карточке проекта есть несохранённые изменения. Продолжить и потерять их?')){

@@ -34,10 +34,9 @@ document.getElementById('pf-stage-add').addEventListener('click', ()=>{
 });
 
 document.getElementById('pf-open-as-object').addEventListener('click', ()=>{
-  if(editingProjectId){
-    closeProjectSheet();
-    openObjectView(editingProjectId);
-  }
+  const projectId=editingProjectId;
+  if(!projectId || closeProjectSheet()===false || document.getElementById('projectSheetOverlay').classList.contains('active'))return;
+  openObjectView(projectId);
 });
 
 // UX rule: рабочие окна не закрываются кликом по затемнённому фону.
@@ -115,7 +114,7 @@ setupSearchBox('projectSearch', v=>projectSearchQuery=v, renderProjects);
 // ledgerSearch listener removed
 setupSearchBox('employeeSearch', v=>employeeSearchQuery=v, renderEmployees);
 setupSearchBox('historySearch', v=>historySearchQuery=v, renderHistory);
-setupSearchBox('constrSearch', v=>{ constrSearchQuery=v; renderConstruction(); });
+setupSearchBox('constrSearch', v=>constrSearchQuery=v, ()=>renderConstruction());
 
 document.getElementById('exportXlsxBtn').addEventListener('click', exportToXlsx);
 

@@ -344,6 +344,7 @@ function pdfMoney(n){
 }
 
 function exportKpToPdf(){
+  if(!validateKpForm())return;
   const data = getKpData();
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({unit:'mm', format:'a4'});
@@ -550,6 +551,7 @@ function exportKpToPdf(){
 }
 
 function exportKpToXlsx(){
+  if(!validateKpForm())return;
   const data = getKpData();
   const wb = XLSX.utils.book_new();
 
@@ -638,8 +640,32 @@ function openKpView(){
 let editingKpId = null;
 let editingKpProjectId = null;
 let kpSaveInFlight = false;
+let kpDraft = {};
+
+function showKpExportDetails(){
+  const parts=[];
+  if(document.getElementById('kp-show-company').checked)parts.push('компания');
+  if(document.getElementById('kp-show-account').checked)parts.push('расчётный счёт');
+  if(document.getElementById('kp-show-card').checked)parts.push('банковская карта');
+  document.getElementById('kp-export-details').textContent=parts.length?'В PDF и Excel войдут реквизиты — '+parts.join(', '):'PDF и Excel без реквизитов';
+}
+for(const id of ['kp-show-company','kp-show-account','kp-show-card']){
+  document.getElementById(id).addEventListener('change',showKpExportDetails);
+}
+showKpExportDetails();
+
+function beginKpDraft(){
+  kpDraft={};
+  document.getElementById('view-kp').dataset.dirty='0';
+  document.getElementById('kp-save-conflict').hidden=true;
+  document.getElementById('kp-show-company').checked=true;
+  document.getElementById('kp-show-account').checked=false;
+  document.getElementById('kp-show-card').checked=false;
+  showKpExportDetails();
+}
 
 function resetKpForm(){
+  beginKpDraft();
   editingKpId = null;
   editingKpProjectId = null;
   kpServices = [];
@@ -658,7 +684,8 @@ function resetKpForm(){
   addKpService();
 }
 
-function loadKpForm(kp){
+function loadKpForm(kp,keepDetails=false){
+  if(!keepDetails)beginKpDraft();
   editingKpId = kp.id;
   editingKpProjectId = kp.project_id || null;
   document.getElementById('kp-client-name').value = kp.client_name || '';
@@ -685,64 +712,189 @@ function loadKpForm(kp){
   }));
   if(!kpServices.length) addKpService();
   renderKpServices();
+  kpDraft.base=kpFormValues();
+  kpDraft.version=kp.updated_at;
+}
+
+function kpServiceFields(s){
+  return {catalogIndex:s.catalogIndex||0,snapshot:kpServiceSnapshot(kpServiceItem(s)),qty:s.qty??1,
+    customRate:s.customRate??null,preliminaryArea:s.preliminaryArea===true};
+}
+function kpFormValues(){
+  const value=id=>document.getElementById('kp-'+id).value.trim();
+  return {
+    project_id:editingKpProjectId||null,client_name:value('client-name'),client_phone:value('client-phone'),
+    object:value('object'),kp_date:value('date')||financeToday(),deadline:value('deadline'),start_date:value('start'),
+    client_comment:value('comment'),advance_percent:Number(value('advance-percent')),payment_method:kpPaymentMethod,
+    discount_type:value('discount-type'),discount_value:Number(value('discount-value')),services:kpServices.map(kpServiceFields)
+  };
+}
+function kpStoredValues(row){
+  return {
+    project_id:row.project_id||null,client_name:row.client_name||'',client_phone:row.client_phone||'',
+    object:row.object||'',kp_date:row.kp_date||financeToday(),deadline:row.deadline||'',start_date:row.start_date||'',
+    client_comment:row.client_comment||'',advance_percent:Number(row.advance_percent)===100?100:50,payment_method:row.payment_method||'account',
+    discount_type:row.discount_type||'percent',discount_value:Number(row.discount_value)||0,services:(row.services||[]).map(kpServiceFields)
+  };
+}
+function validateKpForm(values=kpFormValues()){
+  const {services,discount_type:type,discount_value:discount}=values;
+  const validNumber=n=>Number.isFinite(n)&&n>=0&&kpRound(n)===n&&Number.isSafeInteger(Math.round(n*100));
+  if(services.some(s=>!validNumber(Number(s.qty))||!validNumber(Number(s.customRate??kpServiceItem(s).rate))||!validNumber(kpLineTotal(s))) ||
+     document.querySelector('#kpServicesList input[type=number]:invalid')){
+    showToast('Проверьте количество и цену услуг. Допустимы неотрицательные числа с точностью до сотых.');return false;
+  }
+  const {subtotal}=kpAmounts(services,type,discount,values.advance_percent);
+  if(!validNumber(subtotal)){showToast('Проверьте общую сумму КП');return false;}
+  if(document.getElementById('kp-discount-value').validity.badInput || !validNumber(discount) || discount>(type==='percent'?100:subtotal)){
+    showToast(type==='percent'?'Укажите скидку от 0 до 100% с точностью до сотых':'Скидка должна быть от нуля до стоимости услуг с точностью до копейки');
+    return false;
+  }
+  return true;
+}
+function kpVersionQuery(query,row){
+  const q=query.eq('id',row.id);
+  return row.updated_at?q.eq('updated_at',row.updated_at):q.is('updated_at',null);
+}
+async function readKp(id){
+  const {data,error}=await sb.from('kp_forms').select('*').eq('id',id).maybeSingle();
+  if(error)throw error;
+  return data;
+}
+const sameKpValue=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+
+// Only persist the operation ID and a fingerprint. Never put customer details in storage.
+async function pendingKpInsert(values,draft,actor){
+  if(draft.pending)return draft.pending;
+  const bytes=new TextEncoder().encode(JSON.stringify(values));
+  const digest=await crypto.subtle.digest('SHA-256',bytes);
+  const key='arhittek_kp_create_v1:'+actor+':'+Array.from(new Uint8Array(digest)).join('.');
+  let previous;
+  try{previous=sessionStorage.getItem(key);}catch(_){}
+  const id=previous||crypto.randomUUID();
+  try{sessionStorage.setItem(key,id);}catch(_){}
+  draft.pending={id,key,values,retry:!!previous};
+  return draft.pending;
+}
+async function createKpOnce(values,draft,actor,validSession){
+  const request=await pendingKpInsert(values,draft,actor);
+  if(!validSession())return null;
+  let row=request.retry?await readKp(request.id):null;
+  if(!row && validSession()){
+    request.retry=true;
+    try{
+      const {data,error}=await sb.from('kp_forms').insert({...values,id:request.id,updated_at:new Date().toISOString()}).select('*').single();
+      if(error||data?.id!==request.id)throw error||new Error('Нет подтверждения записи КП');
+      row=data;
+    }catch(error){
+      if(!validSession())return null;
+      row=await readKp(request.id);
+      if(!row)throw error;
+    }
+  }
+  if(!row||!validSession())return null;
+  try{sessionStorage.removeItem(request.key);}catch(_){}
+  // If the user edited the draft while disconnected, apply only their later edits.
+  if(!sameKpValue(kpStoredValues(row),values)){
+    return updateKpVersion(row,request.values,values);
+  }
+  return row;
+}
+
+async function updateKpVersion(row,base,values){
+  if(!row||!base)return null;
+  const remote=kpStoredValues(row),patch={};
+  for(const key of Object.keys(values)){
+    if(sameKpValue(values[key],base[key]))continue;
+    if(!sameKpValue(remote[key],base[key])&&!sameKpValue(remote[key],values[key]))return null;
+    patch[key]=values[key];
+  }
+  // An amount and its unit belong together. Never reinterpret a rouble discount as a percentage.
+  if(('discount_type' in patch||'discount_value' in patch) &&
+    ['discount_type','discount_value'].some(k=>remote[k]!==base[k]&&remote[k]!==values[k]))return null;
+  if(!Object.keys(patch).length)return row;
+  if(!validateKpForm({...remote,...patch}))return null;
+  patch.updated_at=new Date(Math.max(Date.now(),(Date.parse(row.updated_at)||0)+1)).toISOString();
+  const {data,error}=await kpVersionQuery(sb.from('kp_forms').update(patch),row).select('*').maybeSingle();
+  if(error)throw error;
+  return data;
 }
 
 async function saveKpForm(){
-  if(kpSaveInFlight) return false;
-  if(kpServices.some(s=>!Number.isFinite(Number(s.qty)) || Number(s.qty)<0 || !Number.isFinite(Number(s.customRate ?? kpServiceItem(s).rate)) || Number(s.customRate ?? kpServiceItem(s).rate)<0)){
-    showToast('Количество и цена услуги должны быть неотрицательными');return false;
-  }
-  const data = getKpData();
-  const payload = {
-    project_id: editingKpProjectId || null,
-    client_name: document.getElementById('kp-client-name').value.trim(),
-    client_phone: document.getElementById('kp-client-phone').value.trim(),
-    object: document.getElementById('kp-object').value.trim(),
-    kp_date: document.getElementById('kp-date').value || financeToday(),
-    deadline: document.getElementById('kp-deadline').value.trim(),
-    start_date: document.getElementById('kp-start').value.trim(),
-    client_comment: data.comment,
-    advance_percent: data.advancePercent,
-    payment_method: kpPaymentMethod,
-    discount_type: document.getElementById('kp-discount-type').value,
-    discount_value: parseFloat(document.getElementById('kp-discount-value').value) || 0,
-    services: kpServices.map(s=>({catalogIndex: s.catalogIndex, snapshot:kpServiceSnapshot(kpServiceItem(s)), qty: s.qty, customRate: s.customRate, preliminaryArea: s.preliminaryArea === true})),
-    updated_at: new Date().toISOString(),
-  };
-
-  kpSaveInFlight=true;
-  const saveButton=document.getElementById('kpSaveBtn');if(saveButton)saveButton.disabled=true;
+  if(kpSaveInFlight||!canUseDocuments())return false;
+  const values=kpFormValues(),draft=kpDraft,id=editingKpId,token=session?.token,actor=session?.employeeId;
+  if(!validateKpForm(values))return false;
+  const validSession=()=>session?.token===token && session?.employeeId===actor;
+  const sameDraft=()=>validSession() && kpDraft===draft;
+  const saveButton=document.getElementById('kpSaveBtn'),view=document.getElementById('view-kp');
+  kpSaveInFlight=true;saveButton.disabled=true;
   showToast('Сохранение…');
   try{
-    if(editingKpId){
-      const {error} = await sb.from('kp_forms').update(payload).eq('id', editingKpId);
-      if(error) throw error;
+    let saved;
+    if(id){
+      const remote=await readKp(id);
+      if(!validSession())return false;
+      saved=await updateKpVersion(remote,draft.base,values);
     }else{
-      const {data: inserted, error} = await sb.from('kp_forms').insert(payload).select().single();
-      if(error) throw error;
-      editingKpId = inserted.id;
+      saved=await createKpOnce(values,draft,actor,validSession);
     }
-    showToast('КП сохранено');
+    if(!validSession())return false;
+    if(!saved){
+      if(sameDraft()){
+        view.dataset.dirty='1';
+        document.getElementById('kp-save-conflict').hidden=false;
+        showToast('КП изменено или удалено. Ваши правки остались в форме.');
+      }
+      await loadAll();
+      if(validSession())renderKpSavedList();
+      return false;
+    }
+    if(sameDraft()){
+      editingKpId=saved.id;
+      draft.version=saved.updated_at;
+      draft.base=values;
+      document.getElementById('kp-save-conflict').hidden=true;
+      const newer=!sameKpValue(values,kpFormValues());
+      const merged=!sameKpValue(values,kpStoredValues(saved));
+      if(!newer&&merged)loadKpForm(saved,true);
+      view.dataset.dirty=newer?'1':'0';
+      showToast(newer?'КП сохранено. Новые правки ещё не записаны.':merged?'КП сохранено с изменениями другого сотрудника':'КП сохранено');
+    }
     await loadAll();
-    renderKpSavedList();
-    if(editingProjectId) renderKpListForProject(editingProjectId);
-    document.getElementById('view-kp').dataset.dirty='0';
+    if(validSession()){
+      renderKpSavedList();
+      if(editingProjectId)renderKpListForProject(editingProjectId);
+    }
     return true;
   }catch(e){
     console.error(e);
-    showToast('Ошибка сохранения КП');
+    if(sameDraft()){
+      view.dataset.dirty='1';
+      showToast('Не удалось подтвердить сохранение КП. Повторите сохранение.');
+    }
     return false;
-  }finally{kpSaveInFlight=false;if(saveButton)saveButton.disabled=false;}
+  }finally{kpSaveInFlight=false;saveButton.disabled=false;}
 }
 
+document.getElementById('kpSaveCopy').addEventListener('click',()=>{
+  if(kpSaveInFlight)return;
+  editingKpId=null;
+  kpDraft={};
+  document.getElementById('kp-save-conflict').hidden=true;
+  saveKpForm();
+});
+
 async function deleteKpForm(id){
-  if(!confirm('Удалить это КП? Действие необратимо.')) return;
+  const kp=state.kpForms.find(k=>k.id===id),token=session?.token,draft=kpDraft;
+  if(!kp||kpSaveInFlight||!confirm('Удалить это КП? Действие необратимо.')) return;
   showToast('Удаление…');
   try{
-    const {error} = await sb.from('kp_forms').delete().eq('id', id);
-    if(error) throw error;
-    if(editingKpId === id) resetKpForm();
-    showToast('КП удалено');
+    const expected=editingKpId===id?{id,updated_at:draft.version}:kp;
+    const {data,error}=await kpVersionQuery(sb.from('kp_forms').delete(),expected).select('id').maybeSingle();
+    if(token!==session?.token)return;
+    if(error)throw error;
+    if(data && draft===kpDraft && editingKpId===id)resetKpForm();
+    showToast(data?'КП удалено':'КП уже удалено или изменилось. Проверьте обновлённый список.');
     await loadAll();
     renderKpSavedList();
     if(editingProjectId) renderKpListForProject(editingProjectId);
@@ -813,8 +965,8 @@ function openKpViewForProject(projectId){
   document.getElementById('kp-object').value = p.address || p.name || '';
 }
 
-document.getElementById('kpNewBtn').addEventListener('click', resetKpForm);
-document.getElementById('kpSaveBtn').addEventListener('click', saveKpForm);
+document.getElementById('kpNewBtn').addEventListener('click', ()=>resetKpForm());
+document.getElementById('kpSaveBtn').addEventListener('click', ()=>saveKpForm());
 
 document.getElementById('pf-create-kp').addEventListener('click', ()=>{
   if(editingProjectId) openKpViewForProject(editingProjectId);
@@ -840,7 +992,7 @@ document.querySelectorAll('.nav-btn').forEach(btn=>{
     document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
     btn.classList.add('active');
     document.getElementById(btn.dataset.view).classList.add('active');
-    window.scrollTo({top:0, behavior:'smooth'});
+    window.scrollTo({top:0, behavior:'instant'});
     // Показываем FAB только в Проектный и Стройка
     const fab = document.getElementById('addProjectFab');
     const showFab = ['view-projects','view-construction'].includes(btn.dataset.view);

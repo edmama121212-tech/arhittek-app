@@ -233,7 +233,8 @@ let basicProjectSaveInFlight=false;
 async function saveBasicProjectCard(){
  if(basicProjectSaveInFlight||!$('projectSheetOverlay').classList.contains('active'))return;
  if(!canCreateProjectCard()||editingProjectId){showToast('Условия проекта изменяет администратор');return;}
- if(!await prepareProjectNumberSave()||basicProjectSaveInFlight)return;
+ const draftVersion=projectNumberDraftVersion,token=session?.token;
+ if(!await prepareProjectNumberSave()||basicProjectSaveInFlight||token!==session?.token||draftVersion!==projectNumberDraftVersion||!validateProjectDates())return;
  const name=projectNameForSave(),category=findCategory($('pf-category').value);
  const rawArea=$('pf-area').value,area=rawArea===''?null:Number(rawArea);
  if(!name){showToast('Введите название проекта');return;}
@@ -247,7 +248,6 @@ async function saveBasicProjectCard(){
  const duplicate=address&&(state.projects||[]).find(p=>!p.deleted_at&&normalize(p.address)===normalize(address));
  if(duplicate&&!confirm(`Объект с адресом «${address}» уже есть в системе («${duplicate.name}»). Всё равно создать ещё один?`))return;
  const startDate=$('pf-start').value||null,endDate=$('pf-end').value||null;
- if(startDate&&endDate&&startDate>endDate){showToast('Дата сдачи не может быть раньше начала проекта');return;}
  const payload={name,category_id:category.id,status_id:status.id,employee_id:session.employeeId,
    co_employee_id:null,phone:$('pf-phone').value.trim(),address,area,
    start_date:startDate,end_date:endDate,
@@ -255,14 +255,14 @@ async function saveBasicProjectCard(){
    price:0,advance:0,balance:0,expenses:0,fee_paid:0,co_fee_paid:0,fee_percent:0,co_fee_percent:0,
    fee_base:isInterior(category.id)?'m2':isArchitecture(category.id)?'profit':(category.fee_base||'price'),
    payment_status:'Ждём оплату',updated_at:new Date().toISOString()};
- const draftVersion=projectNumberDraftVersion;let accepted=false;
+ let accepted=false;
  basicProjectSaveInFlight=true;$('pf-save').disabled=true;
  try{
    const data=await createProjectDraft(payload);
    accepted=true;
    // Record success before secondary work: a failed refresh must not allow a
    // second insert of a project the server has already accepted.
-   const sameDraft=()=>projectNumberDraftVersion===draftVersion&&!editingProjectId&&$('projectSheetOverlay').classList.contains('active');
+   const sameDraft=()=>token===session?.token&&projectNumberDraftVersion===draftVersion&&!editingProjectId&&$('projectSheetOverlay').classList.contains('active');
    state.projects=[...(state.projects||[]).filter(p=>p.id!==data.id),{...payload,...data}];
    await logAudit('project',data.id,data.name,'create',{});
    if(sameDraft()){editingProjectId=data.id;editingProjectLoadedAt=data.updated_at;closeProjectSheet();}

@@ -18,7 +18,8 @@ function fixture(stageCount = 1) {
     project: { reference: scope, name: '../Ремонт квартиры', address: 'Грозный, ул. Гимаева, 14', status: 'В работе' },
     pricing: { terms_confirmed: false, fee_basis: 'actual_cost_markup', fee_rate_bps: 1500, fee_mode: 'on_top', cost_facts_complete: false, confirmed_cost_base_kopeks: null, fee_total_kopeks: null, chargeable_cost_total_kopeks: null },
     cash: { classification_ok: true, received_kopeks: 40000000, direct_paid_kopeks: 1000000, company_spent_kopeks: 8500000, fee_allocated_kopeks: 3000000, refunded_kopeks: 1000000, held_kopeks: 27500000, accountable_outstanding_kopeks: 0 },
-    accounting: { received_kopeks: 40000000, spent_kopeks: 8500000, remaining_kopeks: 27500000, fee_from_budget_kopeks: 3000000, fee_paid_kopeks: 3500000, fee_agreed_kopeks: 5000000, fee_remaining_kopeks: 1500000 },
+    // The full journal outflow includes the fee paid from budget and the refund.
+    accounting: { received_kopeks: 40000000, spent_kopeks: 12500000, remaining_kopeks: 27500000, fee_from_budget_kopeks: 3000000, fee_paid_kopeks: 3500000, fee_agreed_kopeks: 5000000, fee_remaining_kopeks: 1500000 },
     receipts: [{ id: 'receipt', scope_ref: scope, title: 'Аванс на ремонт', date: '2026-01-19', amount_kopeks: 40000000 }],
     refunds: [{ id: 'refund', scope_ref: scope, title: 'Возврат остатка', date: '2026-01-19', amount_kopeks: 1000000 }],
     invoices: [
@@ -110,6 +111,34 @@ test('export rejects foreign rows and cancels without downloading after authoriz
   assert.equal(await download(fixture(250), () => ++checks === 1), false);
   assert(checks > 1);
   assert.deepEqual(downloads, []);
+});
+
+test('a stale journal balance cannot be exported and a fee excess is explicit to the kopek', async () => {
+  const snapshot = fixture();
+  const {download, downloads} = browser();
+  snapshot.accounting.remaining_kopeks++;
+  await assert.rejects(download(snapshot), /Invalid client portal response/);
+  assert.equal(downloads.length, 0);
+  snapshot.accounting.remaining_kopeks--;
+  Object.assign(snapshot.accounting, {fee_paid_kopeks: 5004001, fee_remaining_kopeks: 0});
+  Object.assign(snapshot.stages[0], {status: 'reported', completed_at: null});
+  assert.equal(await download(snapshot), true);
+  const text = (await extract(downloads[0].blob)).join(' ').replace(/\s+/g,' ');
+  assert.match(text, /40,01 руб\. Выплачено сверх начисленного/);
+  assert.match(text, /0 руб\. Осталось выплатить/);
+  assert.match(text, /Завершение уточняется/);
+  assert.match(text, /Потрачено из бюджета 125 000 руб\./);
+});
+
+test('withheld budget figures stay unknown in the PDF, regardless of available cash and document rows', async () => {
+  const snapshot = fixture();
+  Object.assign(snapshot.accounting, {received_kopeks: null, spent_kopeks: null, remaining_kopeks: null});
+  const {download, downloads} = browser();
+  assert.equal(await download(snapshot), true);
+  const text = (await extract(downloads[0].blob)).join(' ').replace(/\s+/g,' ');
+  assert.match(text, /Поступило в бюджет Уточняется Потрачено из бюджета Уточняется Остаток бюджета Уточняется/);
+  assert.match(text, /35 000 руб\. Выплачено/);
+  assert.match(text, /Возврат остатка/);
 });
 
 test('customer PDF preserves a signed object deficit and the actual paid invoice', async () => {

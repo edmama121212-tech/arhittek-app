@@ -26,6 +26,11 @@ function openInvoiceSheet(invId){
   const inv = state.invoices.find(i=>i.id===invId);
   if(!inv){ showToast('Накладная не найдена'); return; }
   if(!canAccessConstructionProject(inv.project_id)){showToast('Нет доступа к этому объекту');return;}
+  const overlay = document.getElementById('invoiceSheetOverlay');
+  if(invSheetCurrentId && overlay.dataset.dirty==='1'){
+    if(invSheetCurrentId===invId)return;
+    if(!confirm('В накладной есть несохранённые изменения. Открыть другую накладную и потерять правки?'))return;
+  }
   invoiceFormGeneration++;
   invSheetCurrentId = invId;
   invSheetNewPhotoBlob = null;
@@ -45,7 +50,6 @@ function openInvoiceSheet(invId){
   document.getElementById('invSheet-camera-input').value='';
   restoreInvoiceAttachment();
 
-  const overlay = document.getElementById('invoiceSheetOverlay');
   overlay.dataset.dirty='0';
   setInvoiceDeleteStatus('');
   const paymentButton=document.getElementById('invSheet-payment');
@@ -66,10 +70,21 @@ function openInvoiceSheet(invId){
 }
 
 function closeInvoiceSheet(){
-  document.getElementById('invoiceSheetOverlay').style.display = 'none';
+  const overlay=document.getElementById('invoiceSheetOverlay');
+  overlay.style.display='none';
+  overlay.dataset.dirty='0';
+  invoiceFormGeneration++;
   invSheetCurrentId = null;
   invSheetNewPhotoBlob = null;
   invSheetRemoveAttachment = false;
+  for(const field of overlay.querySelectorAll('input,textarea')){
+    if(field.type==='checkbox')field.checked=false;
+    else field.value='';
+  }
+  const photo=document.getElementById('invSheet-photo-img');
+  photo.removeAttribute('src');
+  delete photo.dataset.privateSigning;
+  document.getElementById('invSheet-photo-name').textContent='';
 }
 
 function restoreInvoiceAttachment(){
@@ -86,12 +101,13 @@ function restoreInvoiceAttachment(){
 async function openInvoicePdf(){
   const invoice=state.invoices.find(i=>i.id===invSheetCurrentId);
   if(!invoice?.photo_url || !canAccessConstructionProject(invoice.project_id))return;
+  const generation=invoiceFormGeneration;
   const tab=window.open('','_blank');
   if(!tab){showToast('Разрешите открыть документ в новой вкладке');return;}
   tab.opener=null;
   try{
     const url=await ARHITTEKConstructionOperations.imageUrl(invoice.photo_url);
-    if(!canAccessConstructionProject(invoice.project_id))throw new Error();
+    if(generation!==invoiceFormGeneration||!canAccessConstructionProject(invoice.project_id))throw new Error();
     tab.location.replace(url);
   }catch(_){
     tab.close();

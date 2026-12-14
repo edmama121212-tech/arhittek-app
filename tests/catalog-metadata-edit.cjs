@@ -43,7 +43,7 @@ const original={
    assert.deepEqual(after[field],original[field],field+' must not be overwritten');
   }
   const update=await page.evaluate(()=>__writes.filter(w=>w.table==='project_cards'&&w.op==='update').at(-1)?.val);
-  assert.deepEqual(Object.keys(update).sort(),['price','tags','title','updated_at'],'Metadata-only writes must be narrow');
+  assert.deepEqual(Object.keys(update).sort(),['tags','updated_at'],'Metadata-only writes must be narrow');
   await page.evaluate(()=>openCardEditor('legacy-15726'));
   await page.evaluate(()=>{ceImages[2]='https://images.test/modified-plan.jpg'});
   assert.deepEqual(await page.evaluate(()=>{const q=CatalogQuality.checkEditor();return [q.scope,q.passed]}),['pdf-card',false],'Replacing an approved plan still requires PDF review');

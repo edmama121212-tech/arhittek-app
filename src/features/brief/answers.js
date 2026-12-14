@@ -72,6 +72,8 @@ const TZ_FIELD_LABELS = {
   di_lifestyle: 'Образ жизни',
   di_notes: 'Другие пожелания по интерьеру',
   di_refs: 'Референсы по интерьеру',
+  furniture_scope:'Мебель и помещения', furniture_sizes:'Габариты и замер', furniture_material:'Материалы и фурнитура', furniture_budget:'Бюджет на мебель',
+  repair_kind:'Тип и площадь объекта', repair_stage:'Состояние объекта', repair_scope:'Состав ремонтных работ', repair_budget:'Бюджет на ремонт',
   deadline_pref: 'Желаемые сроки начала/завершения проекта (если есть)',
   other_notes: 'Любая другая важная информация',
 };
@@ -145,8 +147,12 @@ function renderTzList(projectId){
 async function deleteTzForm(tzFormId){
   if(!confirm('Удалить это ТЗ? Действие необратимо, включая загруженные референсы.')) return;
   try{
-    await sb.from('tz_references').delete().eq('tz_form_id', tzFormId);
-    const {error} = await sb.from('tz_forms').delete().eq('id', tzFormId);
+    // The parent delete and cascading foreign key form one transaction.
+    const form=state.tzForms.find(x=>x.id===tzFormId);
+    if(!form)return;
+    const {data,error}=await sb.from('tz_forms').delete().eq('id',tzFormId)
+      .eq('revision',form.revision??0).select('id').maybeSingle();
+    if(!error&&data?.id!==tzFormId)return showToast('ТЗ изменено или недоступно. Обновите список.');
     if(error) throw error;
     showToast('ТЗ удалено');
     await loadAll();
@@ -163,32 +169,45 @@ function landscapeTzSeed(p){
  const items=LandscapeBrief.catalog(state.kpCatalog);
  return {service_type:[LandscapeBrief.service],_ld_tariffs:items};
 }
+const tzPendingCreates=new Map();
 async function createTzForm(){
-  if(!editingProjectId) return;
-  const p = state.projects.find(x=>x.id===editingProjectId);
-  if(!p) return;
-
-  const token = Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
-
+  const projectId=editingProjectId,p=state.projects.find(x=>x.id===projectId);
+  if(!p||tzPendingCreates.get(projectId)?.busy)return;
+  const key='brief-create:'+session.employeeId+':'+projectId;
+  let pending=tzPendingCreates.get(projectId)?.id;
+  try{pending ||= sessionStorage.getItem(key);}catch{}
+  const id=pending||crypto.randomUUID();
+  tzPendingCreates.set(projectId,{id,busy:true});
+  try{sessionStorage.setItem(key,id);}catch{}
   try{
-    const {data, error} = await sb.from('tz_forms').insert({
-      project_id: editingProjectId,
-      token,
-      status: 'Отправлено',
-      answers: landscapeTzSeed(p),
-    }).select().single();
-    if(error) throw error;
-
-    await logAudit('project', editingProjectId, p.name, 'update', {tz_created: {old:null, new: token}});
-
-    const url = tzFormUrl(token);
+    const lookup=async()=>{
+      const {data,error}=await sb.from('tz_forms').select('id,token').eq('id',id).eq('project_id',projectId).maybeSingle();
+      if(error)throw error;
+      return data;
+    };
+    let row=pending?await lookup():null;
+    if(!row){
+      const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
+      try{
+        const {data,error}=await sb.from('tz_forms').insert({
+          id,project_id:projectId,token,status:'Отправлено',answers:landscapeTzSeed(p)
+        }).select('id,token').single();
+        if(error||!data?.token)throw new Error('brief insert not confirmed');
+        row=data;
+      }catch{row=await lookup();}
+    }
+    if(!row?.token||row.id!==id)throw new Error('brief not confirmed');
+    await logAudit('project',projectId,p.name,'update',{tz_created:{old:null,new:id}});
     await loadAll();
-    renderTzList(editingProjectId);
-
-    copyTzLink(url);
-  }catch(e){
-    console.error(e);
-    showToast('Ошибка создания ТЗ');
+    try{sessionStorage.removeItem(key);}catch{}
+    tzPendingCreates.delete(projectId);
+    if(editingProjectId===projectId){
+      renderTzList(projectId);
+      copyTzLink(tzFormUrl(row.token));
+    }
+  }catch{
+    tzPendingCreates.set(projectId,{id,busy:false});
+    if(editingProjectId===projectId)showToast('Не удалось подтвердить создание ТЗ. Нажмите ещё раз для проверки.');
   }
 }
 
@@ -204,11 +223,14 @@ function copyTzLink(url){
   }
 }
 
-function viewTzAnswers(tzFormId){
-  const f = state.tzForms.find(x=>x.id===tzFormId);
-  if(!f) return;
-
-  const answers = f.answers || {};
+let tzEditor=null;
+function viewTzAnswers(tzFormId,continued=false){
+  const f=state.tzForms.find(x=>x.id===tzFormId);
+  if(!f)return;
+  if(!continued||tzEditor?.id!==tzFormId){
+    tzEditor={id:tzFormId,revision:f.revision??0,answers:structuredClone(f.answers||{}),draft:structuredClone(f.answers||{})};
+  }
+  const answers=tzEditor.draft;
   if((answers.service_type||[]).includes(LandscapeBrief.service)) LandscapeBrief.sync(answers,LandscapeBrief.catalog(state.kpCatalog));
   const refs = state.tzReferences ? state.tzReferences.filter(r=>r.tz_form_id===tzFormId) : [];
 
@@ -226,12 +248,13 @@ function viewTzAnswers(tzFormId){
     if(key.endsWith('_files')) return; // handled separately as refs
     if(key!=='ld_tariff' && !key.startsWith('ld_') && (val === '' || val == null || (Array.isArray(val) && !val.length))) return;
     const label = TZ_FIELD_LABELS[key] || key;
-    const displayVal = Array.isArray(val) ? val.join(', ') : val;
-    if(key==='ld_tariff'){ html += `<div class="field"><label>${escapeHtml(label)}</label><select class="tz-edit-field" data-key="ld_tariff" onchange="changeLandscapeTariff('${f.id}',this.value)"><option value="">Выберите тариф</option>${LandscapeBrief.tariffs(answers).map(t=>`<option ${t.name===val?'selected':''} value="${escapeHtml(t.name)}">${escapeHtml(t.name)}</option>`).join('')}</select></div>`; return; }
+    const displayVal = Array.isArray(val) ? val.join('\n') : val;
+    if(key==='ld_tariff'){ html += `<div class="field"><label>${escapeHtml(label)}</label><select aria-label="Тариф ландшафтного дизайна" class="tz-edit-field" data-key="ld_tariff" onchange="changeLandscapeTariff('${f.id}',this.value)"><option value="">Выберите тариф</option>${LandscapeBrief.tariffs(answers).map(t=>`<option ${t.name===val?'selected':''} value="${escapeHtml(t.name)}">${escapeHtml(t.name)}</option>`).join('')}</select></div>`; return; }
     html += `<div class="fee-row" style="display:block; padding:8px 0;">
       <div class="fl" style="margin-bottom:3px;">${escapeHtml(label)}</div>
-      <textarea class="tz-edit-field" data-key="${escapeHtml(key)}" data-is-array="${Array.isArray(val)?'1':'0'}"
-        style="width:100%; background:#FFFFFF; border:1px solid var(--line-strong); border-radius:var(--radius-sm); color:var(--text); font-size:13px; padding:8px 10px; font-family:'Inter',sans-serif; min-height:38px;">${escapeHtml(displayVal)}</textarea>
+      ${Array.isArray(val)?'<div class="li-meta">Каждый вариант с новой строки</div>':''}
+      <textarea aria-label="${escapeHtml(label)}" class="tz-edit-field" data-key="${escapeHtml(key)}" data-is-array="${Array.isArray(val)?'1':'0'}"
+        style="width:100%; background:var(--surface, transparent); border:1px solid var(--line-strong); border-radius:var(--radius-sm); color:var(--text); font-size:13px; padding:8px 10px; font-family:'Inter',sans-serif; min-height:38px;">${escapeHtml(displayVal)}</textarea>
     </div>`;
   });
 
@@ -258,39 +281,63 @@ function viewTzAnswers(tzFormId){
   document.getElementById('tzSheetOverlay').classList.add('active');
 }
 
+function collectTzDraft(editor){
+  const draft={...editor.draft};
+  document.querySelectorAll('#tzAnswersContent .tz-edit-field').forEach(el=>{
+    const key=el.dataset.key;
+    if(el.tagName==='TEXTAREA'&&el.value===el.defaultValue)return;
+    draft[key]=el.dataset.isArray==='1'?el.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean):el.value.trim();
+  });
+  if((draft.service_type||[]).includes(LandscapeBrief.service))LandscapeBrief.setTariff(draft,draft.ld_tariff||'');
+  return BriefRevision.active(draft);
+}
 function changeLandscapeTariff(id,value){
- const f=state.tzForms.find(x=>x.id===id); if(!f) return;
- document.querySelectorAll('.tz-edit-field').forEach(el=>{f.answers[el.dataset.key]=el.dataset.isArray==='1'?el.value.split(',').map(v=>v.trim()).filter(Boolean):el.value;});
- LandscapeBrief.setTariff(f.answers,value); viewTzAnswers(id);
+  if(tzEditor?.id!==id||tzEditor.busy)return;
+  tzEditor.draft=collectTzDraft(tzEditor);
+  LandscapeBrief.setTariff(tzEditor.draft,value);
+  viewTzAnswers(id,true);
+}
+function tzSaveNotice(editor,message){
+  if(editor!==tzEditor)return;
+  const container=document.getElementById('tzAnswersContent');
+  let notice=container.querySelector('[data-save-notice]');
+  if(!notice){
+    notice=document.createElement('div');
+    notice.dataset.saveNotice='';notice.className='card';notice.setAttribute('role','alert');
+    container.append(notice);
+  }
+  notice.textContent=message;
+  const copy=document.createElement('button');
+  copy.className='btn btn-secondary';copy.textContent='Скопировать мои ответы';
+  copy.onclick=async()=>{
+    const text=Object.entries(collectTzDraft(editor)).filter(([k])=>!k.startsWith('_')&&!k.endsWith('_files'))
+      .map(([k,v])=>(TZ_FIELD_LABELS[k]||k)+' — '+(Array.isArray(v)?v.join(', '):v)).join('\n');
+    try{await navigator.clipboard.writeText(text);showToast('Ответы скопированы');}
+    catch{window.prompt('Скопируйте ответы вручную',text);}
+  };
+  notice.append(copy);notice.scrollIntoView({block:'nearest'});
 }
 async function saveTzAnswers(tzFormId){
-  const f = state.tzForms.find(x=>x.id===tzFormId);
-  if(!f) return;
-
-  const updatedAnswers = {...(f.answers || {})};
-  document.querySelectorAll('.tz-edit-field').forEach(el=>{
-    const key = el.dataset.key;
-    const isArray = el.dataset.isArray === '1';
-    const raw = el.value.trim();
-    if(isArray){
-      updatedAnswers[key] = raw ? raw.split(',').map(s=>s.trim()).filter(Boolean) : [];
-    }else{
-      updatedAnswers[key] = raw;
-    }
-  });
-
-  if((updatedAnswers.service_type||[]).includes(LandscapeBrief.service)) LandscapeBrief.setTariff(updatedAnswers,updatedAnswers.ld_tariff||'');
-  showToast('Сохранение…');
+  const editor=tzEditor;
+  if(!editor||editor.id!==tzFormId||editor.busy)return;
+  editor.busy=true;
+  const draft=collectTzDraft(editor),controls=document.querySelectorAll('#tzAnswersContent :is(button,.tz-edit-field)');
+  controls.forEach(el=>el.disabled=true);
   try{
-    const {error} = await sb.from('tz_forms').update({answers: updatedAnswers}).eq('id', tzFormId);
-    if(error) throw error;
-    showToast('ТЗ обновлено');
-    document.getElementById('tzSheetOverlay').classList.remove('active');
+    await BriefRevision.save(editor,draft,
+      (answers,revision)=>sb.from('tz_forms').update({answers}).eq('id',tzFormId).eq('revision',revision).select('id,revision,answers').maybeSingle(),
+      ()=>sb.from('tz_forms').select('id,revision,answers').eq('id',tzFormId).maybeSingle());
+    if(tzEditor===editor){
+      showToast('ТЗ обновлено');
+      document.getElementById('tzSheetOverlay').classList.remove('active');
+      tzEditor=null;
+    }
     await loadAll();
   }catch(e){
-    console.error(e);
-    showToast('Ошибка сохранения');
-  }
+    tzSaveNotice(editor,e.removed?'ТЗ удалено или доступ закрыт. Сохраните копию ответов.':
+      e.field?'Другой редактор изменил поле «'+(TZ_FIELD_LABELS[e.field]||e.field)+'». Скопируйте правки и заново откройте ТЗ.':
+      'Сохранение не подтверждено. Проверьте соединение и повторите.');
+  }finally{editor.busy=false;controls.forEach(el=>el.disabled=false);}
 }
 
 async function exportTzAnswersToPdf(tzFormId){
@@ -490,8 +537,8 @@ function renderKpServices(){
         ${kpServices.length>1 ? `<button class="icon-btn danger" onclick="removeKpService('${s.id}')">✕ Удалить</button>` : ''}
       </div>
       <div class="field">
-        <label>Тариф</label>
-        <select onchange="updateKpService('${s.id}','catalogIndex', this.value)">${optionsHtml}</select>
+        <label for="kp-tariff-${escapeHtml(s.id)}">Тариф</label>
+        <select id="kp-tariff-${escapeHtml(s.id)}" onchange="updateKpService('${s.id}','catalogIndex', this.value)">${optionsHtml}</select>
       </div>
       ${item.desc ? `<div class="note" style="background:var(--bg-soft); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:10px;">${escapeHtml(item.desc)}</div>` : ''}
       <div class="field-row">

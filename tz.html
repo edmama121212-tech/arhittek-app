@@ -405,6 +405,24 @@ const SCHEMA = [
     ]
   },
   {
+    id:'furniture',icon:'🪑',title:'Дизайн мебели',sub:'Помещения, размеры и материалы',requiresService:'Дизайн мебели',
+    fields:[
+      {id:'furniture_scope',type:'textarea',label:'Какая мебель нужна и для каких помещений?',placeholder:'Кухня, встроенные шкафы, рабочая зона…'},
+      {id:'furniture_sizes',type:'textarea',label:'Какие размеры известны? Нужен ли замер?',placeholder:'Ширина, высота и глубина в миллиметрах'},
+      {id:'furniture_material',type:'textarea',label:'Какие материалы и фурнитуру предпочитаете?'},
+      {id:'furniture_budget',type:'text',label:'Какой бюджет заложен на мебель с установкой?'}
+    ]
+  },
+  {
+    id:'repair',icon:'🛠',title:'Ремонт под ключ',sub:'Объект, объём работ и бюджет',requiresService:'Ремонт под ключ',
+    fields:[
+      {id:'repair_kind',type:'text',label:'Что ремонтируем и какая площадь?',placeholder:'Квартира, 85 м²'},
+      {id:'repair_stage',type:'chips',label:'В каком состоянии объект?',options:['Без отделки','Предчистовая отделка','Старая отделка','Ремонт начат','Другое']},
+      {id:'repair_scope',type:'textarea',label:'Какие работы нужны и что важно сохранить?',placeholder:'Демонтаж, электрика, сантехника, отделка…'},
+      {id:'repair_budget',type:'text',label:'Какой бюджет на ремонт? Входят ли в него материалы?'}
+    ]
+  },
+  {
     id: 'final',
     icon: '🏁',
     title: 'Завершение',
@@ -557,7 +575,7 @@ async function init(){
       return;
     }
     tzForm = row;
-    answers = tzForm.answers || {};
+    answers = structuredClone(tzForm.answers || {});
     // The same catalog as Settings and commercial offers, including older briefs.
     const {data:catalogRows,error:catalogError}=await ARHITTEKData.fetchAllRows(()=>sb.from('kp_catalog').select('id,name,group_name,description,rate,unit',{count:'exact'}).is('deleted_at',null).order('sort_order',{ascending:true}));
     if(!catalogError) LandscapeBrief.sync(answers,LandscapeBrief.catalog(catalogRows));
@@ -633,8 +651,8 @@ function renderForm(){
   });
 
   html += `<div class="submit-bar">
-    <div id="saveStatus" style="font-size:12px; color:var(--text-dim); text-align:center;">
-      Изменения сохраняются автоматически
+    <div id="saveStatus" role="status" aria-live="polite" style="font-size:12px; color:var(--text-dim); text-align:center;">
+      ${answersDirty?'Сохранение…':'Изменения сохраняются автоматически'}
     </div>
   </div>`;
 
@@ -692,7 +710,7 @@ function renderField(field){
       ${field.hint?`<div class="q-hint">${escapeHtml(field.hint)}</div>`:''}
       <div class="ref-grid" id="refgrid-${field.id}">
         ${existingRefs.map((url,i)=>`
-          <div class="ref-thumb"><img data-brief-ref="${escapeHtml(url)}" alt="Референс ТЗ"><button class="ref-remove" data-field="${field.id}" data-idx="${i}" data-existing="1">✕</button></div>
+          <div class="ref-thumb"><img data-brief-ref="${escapeHtml(url)}" alt="Референс ТЗ"><button aria-label="Удалить фотографию" class="ref-remove" data-field="${field.id}" data-idx="${i}" data-existing="1">✕</button></div>
         `).join('')}
       </div>
       <input class="ref-input" type="file" id="reffile-${field.id}" data-field="${field.id}" accept="image/*" multiple>
@@ -779,12 +797,14 @@ function bindFieldEvents(){
       const {field:fieldId, value} = chip.dataset;
       if(input.type === 'checkbox'){
         const values = Array.isArray(answers[fieldId]) ? answers[fieldId] : [];
-        answers[fieldId] = input.checked ? [...new Set([...values, value])] : values.filter(item=>item!==value);
+        answers[fieldId] = input.checked ? BriefRevision.choose(fieldId,values,value) : values.filter(item=>item!==value);
       }else{
         answers[fieldId] = value;
       }
       document.querySelectorAll(`.chip-option[data-field="${fieldId}"]`).forEach(option=>{
-        option.classList.toggle('checked', option.querySelector('input').checked);
+        const item=option.querySelector('input');
+        if(item.type==='checkbox')item.checked=answers[fieldId].includes(option.dataset.value);
+        option.classList.toggle('checked',item.checked);
       });
       scheduleAutoSave();
 
@@ -851,34 +871,48 @@ async function autoSave(){
   if(saveInFlight){saveQueued=true;return;}
   saveInFlight = true;
   const revision=answersRevision;
-  const payload=JSON.parse(JSON.stringify(answers));
+  const payload=BriefRevision.active(answers);
   const status = document.getElementById('saveStatus');
   if(status) status.textContent = 'Сохранение…';
   try{
-    const {error} = await sb.rpc('submit_tz_form', {
-      p_token: token,
-      p_answers: payload,
-      p_client_name: payload.full_name || tzForm?.client_name || '',
-    });
-    if(error) throw error;
+    const saved=await BriefRevision.save(tzForm,payload,
+      (next,version)=>sb.rpc('submit_tz_form',{
+        p_token:token,p_answers:{...next,_expected_revision:version},
+        p_client_name:next.full_name || tzForm?.client_name || ''
+      }),()=>sb.rpc('get_tz_form_by_token',{p_token:token}));
+    // Keep edits made while awaiting the server, including local drafts of hidden services.
+    let refresh=false;
+    for(const key of new Set([...Object.keys(payload),...Object.keys(saved.answers)])){
+      if(!BriefRevision.same(answers[key],payload[key])||BriefRevision.same(saved.answers[key],payload[key]))continue;
+      if(Object.hasOwn(saved.answers,key))answers[key]=saved.answers[key];else delete answers[key];
+      refresh=true;
+    }
+    tzForm=saved;
     answersDirty=answersRevision!==revision;
+    if(refresh){
+      const activeId=document.activeElement?.id;
+      renderForm();
+      if(activeId)document.getElementById(activeId)?.focus({preventScroll:true});
+    }
     const currentStatus=document.getElementById('saveStatus');
-    if(currentStatus)currentStatus.textContent='Сохранено · '+new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
+    if(currentStatus)currentStatus.textContent=answersDirty?'Есть несохранённые изменения':'Сохранено · '+new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
     updateProgressBar();
   }catch(e){
     console.error('autosave error', e);
     const currentStatus=document.getElementById('saveStatus');
-    if(currentStatus)currentStatus.textContent='Не сохранено. Проверьте подключение — повторим попытку.';
+    if(currentStatus)currentStatus.textContent=e.removed?'Форма недоступна. Скопируйте свои ответы.':e.field?'Поле «'+tzFieldLabel(e.field)+'» изменено в другом окне. Скопируйте свой ответ и обновите страницу.':'Не сохранено. Проверьте подключение — повторим попытку.';
   }finally{
     saveInFlight = false;
-    if(saveQueued){saveQueued=false;await autoSave();}
+    if(saveQueued){saveQueued=false;if(answersDirty&&revision!==answersRevision)await autoSave();}
   }
 }
 
 function scheduleAutoSave(){
   answersDirty=true;answersRevision++;
+  const status=document.getElementById('saveStatus');
+  if(status)status.textContent='Есть несохранённые изменения';
   if(saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(autoSave, 1500);
+  saveTimer = setTimeout(()=>{if(answersDirty)autoSave();}, 1500);
 }
 
 setInterval(()=>{if(answersDirty)autoSave();},30000);

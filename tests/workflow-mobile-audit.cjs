@@ -318,7 +318,9 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
  try{
   const r=await tz.evaluate(async()=>{
    const original=sb.rpc;let release;let first=true;const payloads=[];
-   sb.rpc=async(name,args)=>{payloads.push(JSON.parse(JSON.stringify(args)));if(first){first=false;await new Promise(r=>release=r);}return {data:null,error:null};};
+   sb.rpc=async(name,args)=>{payloads.push(JSON.parse(JSON.stringify(args)));if(first){first=false;await new Promise(r=>release=r);}
+     const {_expected_revision,...saved}=args.p_answers;
+     return {data:[{id:'workflow-brief',revision:_expected_revision+1,answers:saved}],error:null};};
    answers.full_name='First draft';scheduleAutoSave();clearTimeout(saveTimer);const one=autoSave();
    answers.full_name='Latest draft';scheduleAutoSave();clearTimeout(saveTimer);await autoSave();release();await one;sb.rpc=original;
    return [payloads.map(p=>p.p_answers.full_name),answersDirty,saveInFlight];

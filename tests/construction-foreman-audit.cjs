@@ -107,8 +107,8 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
  await page.goto('https://app.test/client-portal.html');
  await check('An employee session alone grants no object or editing tools in the customer portal',()=>{
   return [document.getElementById('portal-content').hidden,document.getElementById('state-title').textContent,
-    typeof window.addInvoice,document.querySelector('input,textarea,form')===null];
- },[true,'Нужна ссылка на ваш объект','undefined',true],{severity:'P0',requirement:true});
+    typeof window.addInvoice,document.getElementById('client-login-form')!==null && document.querySelector('#login-panel:not([hidden])')!==null];
+ },[true,'Вход в кабинет','undefined',true],{severity:'P0',requirement:true});
  await fresh();
  await page.evaluate(()=>{
   const tasks=[{id:'legacy',name:'Проверить скрытые работы',priority:'high',done:false,created_at:'2026-10-19T00:00:00Z'}];

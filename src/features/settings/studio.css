@@ -52,11 +52,11 @@ html[data-studio-theme=dark] :is(.sheet,.kpi,.studio-hero,.obj-card,.fw-card,.ca
 html[data-studio-theme=dark] :is(input,textarea,select):not([type=checkbox]):not([type=radio]):not([type=range]){background-color:var(--bg-soft)!important;color:var(--text)!important;border-color:var(--line-strong)!important}
 html[data-studio-theme=dark] :is(h1,h2,h3,.proj-name,.obj-title,.li-name,.sheet-title,.studio-sidebar-brand,.kpi .big,.workspace-head h1,.brand-title,.studio-hero h2,.fl,.fv,.project-metrics strong,.nav-btn,.project-panel strong){color:var(--text)}
 html[data-studio-theme=dark] :is(.workspace-description,.workspace-date,.sidebar-note,.li-meta,.hint,.note,.workspace-eyebrow,.section-label,.kpi .lbl,.project-note,.studio-sidebar-brand small){color:var(--text-dim)}
-html[data-studio-theme=dark] :is(.btn-primary,.fab){background:#346eb9!important;color:#fff!important}
+html[data-studio-theme=dark] :is(.btn-primary,.fab,#cardViewerEditBtn){background:#346eb9!important;color:#fff!important}
 html[data-studio-theme=dark] :is(.nav-btn.active,.filter-chip.active,.project-tabs [aria-selected=true]){background-color:var(--blue-soft)!important;color:var(--blue)!important}
 html[data-studio-theme=dark] :is(.project-metrics>div,.project-equation,.team-base,.project-next-numbers,.fee-row,.finance-filter,.project-person,.project-total,.cat-statbar,.cat-stat-tile,.project-panel .accent-block,.project-tabs button,.project-filter-grid>div,.studio-action,.btn-secondary){color:var(--text);border-color:var(--line)}
 html[data-studio-theme=dark] :is(.project-metrics>div,.project-equation,.team-base,.project-next-numbers,.cat-statbar,.cat-stat-tile,.project-panel .accent-block,.project-panel .project-total){background-color:var(--bg-soft)!important}
-html[data-studio-theme=dark] .logo img{filter:brightness(0) invert(.93)}
+html[data-studio-theme=dark] .logo{background:#fff;border-radius:10px}
 html[data-studio-theme=dark] .project-filter-grid label{background:var(--bg-soft);color:var(--text-dim);border-color:var(--line-strong)}
 html[data-studio-theme=dark] .project-filter-grid label.chosen{background:var(--blue-soft);color:var(--blue);border-color:var(--blue)}
 html[data-studio-theme=dark] #view-finance.finance-unified,html[data-studio-theme=light] #view-finance.finance-unified{background:transparent}

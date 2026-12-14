@@ -125,6 +125,25 @@
   .state-msg .big{font-size:40px;margin-bottom:12px;}
 </style>
 <link rel="stylesheet" href="client.css">
+<style>
+  .cat-header,.cat-filters{padding:14px 16px}
+  .cat-logo,.cat-sub,.filter-chip,.tabs button.tab,.stat-sub,.section-label-sm,.plan-label,.plan-label span,.expl-header-title,.tag,.include-text{font-size:.8125rem}
+  .cat-logo{font-size:1rem}
+  .project-title{font-size:1.125rem;overflow-wrap:anywhere}
+  .card-header,.card-footer{background:#10233c}
+  .header-badge,.footer-text{color:#d2dfef;font-size:.75rem}
+  .card-header,.card-footer,.expl-header,.plan-label,.btn-row{flex-wrap:wrap;gap:6px}
+  .stats{grid-template-columns:repeat(auto-fit,minmax(min(100%,3.6rem),1fr))}
+  .stat-val,.tag,.include-text,.expl-name{overflow-wrap:anywhere}
+  .stat-val{line-height:1.2;font-size:.94rem}
+  .includes-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,7.4rem),1fr))}
+  .btn-row a{font-size:.875rem;flex-basis:7rem}
+  .expl-header-title{color:white}
+  .expl-name,.expl-area,.catalog-price-label,.catalog-plan-empty{font-size:.8125rem}
+  .catalog-plan-empty{color:var(--text-sub)}
+  .swiper-caption{max-width:calc(100% - 60px);overflow-wrap:anywhere}
+  .cat-feed button,.cat-feed a{scroll-margin-top:6rem}
+</style>
 </head>
 <body>
 
@@ -215,24 +234,26 @@ async function init(){
     priceRefreshTimer = window.setInterval(refreshCatalogPrices, 60000);
     document.addEventListener('visibilitychange', refreshCatalogPrices);
 
-    // A page left open after the 48-hour expiry must cease displaying its loaded cards.
-    // Already cached pixels cannot be revoked, but refreshes and direct DB reads are gated.
-    if(linkMeta.expires_at){
-      const remaining = new Date(linkMeta.expires_at).getTime() - Date.now();
-      if(Number.isFinite(remaining) && remaining >= 0 && remaining <= 2147483647){
-        window.setTimeout(()=>{
-          window.clearInterval(priceRefreshTimer);
-          allCards = [];
-          linkMeta = null;
-          updateCatalogContacts();
-          document.getElementById('catFilters').hidden = true;
-          feed.innerHTML = '<div class="state-msg"><div class="big">⏰</div>Срок действия ссылки истёк.<br>Обратитесь к менеджеру ARHITTEK за новой ссылкой.</div>';
-        }, remaining);
-      }
-    }
+    watchCatalogExpiry();
   } catch(e) {
     feed.innerHTML = '<div class="state-msg"><div class="big">⚠️</div>Ошибка загрузки каталога.<br>Попробуйте позже.</div>';
   }
+}
+
+function closePublicCatalog(){
+  document.querySelector('.catalog-zoom[open]')?.close();
+  linkMeta=null;
+  allCards=[];
+  updateCatalogContacts();
+  window.clearInterval(priceRefreshTimer);
+  document.getElementById('catFilters').hidden=true;
+  document.getElementById('catFeed').innerHTML='<div class="state-msg">Ссылка недействительна или срок её действия истёк.</div>';
+}
+function watchCatalogExpiry(){
+  if(!linkMeta?.expires_at)return;
+  const remaining=Date.parse(linkMeta.expires_at)-Date.now();
+  if(!(remaining>0))return closePublicCatalog();
+  window.setTimeout(watchCatalogExpiry,Math.min(remaining,2147483647));
 }
 
 async function refreshCatalogPrices(){
@@ -241,15 +262,7 @@ async function refreshCatalogPrices(){
   try {
     const {data, error} = await sb.rpc('get_public_catalog', {p_token:token, p_prices_only:true});
     if(error || !linkMeta) return;
-    if(!data || !data.link){
-      linkMeta = null;
-      updateCatalogContacts();
-      allCards = [];
-      window.clearInterval(priceRefreshTimer);
-      document.getElementById('catFilters').hidden = true;
-      document.getElementById('catFeed').innerHTML = '<div class="state-msg">Ссылка недействительна или срок её действия истёк.</div>';
-      return;
-    }
+    if(!data || !data.link)return closePublicCatalog();
     individualDesignRate = data.individual_design_rate;
     const prices = new Map(data.cards.map(row=>[row.id, row]));
     const remaining = allCards.filter(card=>prices.has(card.id));
@@ -265,8 +278,8 @@ async function refreshCatalogPrices(){
     document.querySelectorAll('.card[data-id]').forEach(el=>{
       const card = prices.get(el.dataset.id);
       if(!card) return;
-      el.querySelector('.stat-area').textContent = linkMeta?.project_id ? (card.total_area || '—') : CatalogFloors.catalogAreaText(card.total_area);
-      if(catalogDisplay.catalogPrices) el.querySelector('.catalog-prices').innerHTML = CatalogFloors.pricesHTML(card, individualDesignRate, {rounded:!linkMeta?.project_id});
+      el.querySelector('.stat-area').textContent = CatalogFloors.catalogAreaText(card.total_area);
+      if(catalogDisplay.catalogPrices) el.querySelector('.catalog-prices').innerHTML = CatalogFloors.pricesHTML(card, individualDesignRate, {rounded:true});
     });
   } catch(error){
     // A temporarily unavailable refresh is retried on the next interval.
@@ -289,6 +302,7 @@ function matchesFloorFilter(card, filter){
 }
 
 function renderFeed(){
+  document.querySelector('.catalog-zoom[open]')?.close();
   const feed = document.getElementById('catFeed');
   let cards = allCards.slice().sort(CatalogFloors.compareCards(catalogDisplay.catalogOrder));
 
@@ -324,28 +338,28 @@ function buildCardHTML(card, idx){
     <span class="header-badge">${CatalogFloors.label(card)}</span>
   </div>
   <div class="tabs">
-    <div class="tab active" onclick="showTab_${idx}('facade_${idx}',this)">Фасад</div>
+    <button type="button" class="tab active" aria-pressed="true" aria-controls="facade_${idx}" onclick="showTab_${idx}('facade_${idx}',this)">Фасад</button>
     ${CatalogFloors.tabs(card,'_'+idx,'showTab_'+idx)}
   </div>
   <div class="panel active" id="facade_${idx}">
     <div class="swiper-wrap" id="swiper-${idx}">
       <div class="swiper-track" id="track-${idx}">
-        <div class="swiper-slide">${facade1?`<img src="${escapeHtml(facade1)}"/>`:'<div style="width:100%;height:100%;background:#333;display:flex;align-items:center;justify-content:center;font-size:40px;">🏠</div>'}<div class="swiper-overlay"></div></div>
-        ${facade2?`<div class="swiper-slide"><img src="${escapeHtml(facade2)}"/><div class="swiper-overlay"></div></div>`:''}
+        <div class="swiper-slide">${facade1?`<img alt="Фасад, первый ракурс" src="${escapeHtml(facade1)}"/>`:'<div style="width:100%;height:100%;background:#333;display:flex;align-items:center;justify-content:center;font-size:40px;">🏠</div>'}<div class="swiper-overlay"></div></div>
+        ${facade2?`<div class="swiper-slide"><img alt="Фасад, второй ракурс" src="${escapeHtml(facade2)}"/><div class="swiper-overlay"></div></div>`:''}
       </div>
       <div class="swiper-caption">${escapeHtml(card.title||'')}</div>
       <div class="swiper-num">№ ${escapeHtml(card.project_number||'')}</div>
-      ${facade2?`<div class="swiper-dots"><div class="swiper-dot active" id="dot-${idx}-0"></div><div class="swiper-dot" id="dot-${idx}-1"></div></div>`:''}
+      ${facade2?`<button type="button" class="swiper-arrow left" aria-label="Предыдущее фото">‹</button><button type="button" class="swiper-arrow right" aria-label="Следующее фото">›</button><div class="swiper-dots"><div class="swiper-dot active" id="dot-${idx}-0"></div><div class="swiper-dot" id="dot-${idx}-1"></div></div>`:''}
     </div>
   </div>
   ${CatalogFloors.panels(card,'_'+idx)}
   <div class="info-block">
     <div class="project-title">${escapeHtml(card.title||'')}</div>
     <div class="stats">
-      <div class="stat"><div class="stat-val stat-area">${escapeHtml(linkMeta?.project_id ? String(card.total_area||'—') : CatalogFloors.catalogAreaText(card.total_area))}</div><div class="stat-sub">м² общая</div></div>
+      <div class="stat"><div class="stat-val stat-area">${escapeHtml(CatalogFloors.catalogAreaText(card.total_area))}</div><div class="stat-sub">м² общая</div></div>
       <div class="stat"><div class="stat-val">${escapeHtml(String(card.beds||'—'))}</div><div class="stat-sub">спальни</div></div>
       <div class="stat"><div class="stat-val">${escapeHtml(String(card.floors||'—'))}</div><div class="stat-sub">этажа</div></div>
-      <div class="stat"><div class="stat-val" style="font-size:11px">${escapeHtml(linkMeta?.project_id ? (card.footprint||'—') : CatalogFloors.catalogFootprintText(card.footprint))}</div><div class="stat-sub">габарит</div></div>
+      <div class="stat"><div class="stat-val" style="font-size:.8125rem">${escapeHtml(CatalogFloors.catalogFootprintText(card.footprint))}</div><div class="stat-sub">габарит</div></div>
     </div>
     <div class="tags">${tags}</div>
     ${catalogDisplay.catalogIncludes ? `<div class="divider"></div>
@@ -357,7 +371,7 @@ function buildCardHTML(card, idx){
     </div>` : ''}
   </div>
   <div class="price-block">
-    ${catalogDisplay.catalogPrices ? `<div class="catalog-prices">${CatalogFloors.pricesHTML(card, individualDesignRate, {rounded:!linkMeta?.project_id})}</div>` : ''}
+    ${catalogDisplay.catalogPrices ? `<div class="catalog-prices">${CatalogFloors.pricesHTML(card, individualDesignRate, {rounded:true})}</div>` : ''}
     <div class="btn-row">
       <a class="btn-primary" href="${escapeHtml(contactUrl(card.project_number,card.title))}" target="_blank" rel="noopener">WhatsApp</a>
       <a class="btn-secondary" href="tel:+${escapeHtml(catalogDisplay.catalogPhone)}">Позвонить</a>
@@ -375,7 +389,7 @@ function makeShowTab(idx){
   return function(id, el){
     const card = el.closest('.card');
     card.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
-    card.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+    card.querySelectorAll('.tab').forEach(t=>{t.classList.remove('active');t.setAttribute('aria-pressed',String(t===el));});
     document.getElementById(id).classList.add('active');
     el.classList.add('active');
   };
@@ -414,8 +428,12 @@ function initSwiper(wrId){
       const d = document.getElementById('dot-'+idx+'-'+j);
       if(d) d.className = 'swiper-dot'+(j===si?' active':'');
     });
+    slides.forEach((slide,n)=>slide.setAttribute('aria-hidden',String(n!==si)));
     sizeToSlide(si);
   }
+  goTo(0);
+  wrap.querySelector('.swiper-arrow.left').onclick=()=>goTo((si+slides.length-1)%slides.length);
+  wrap.querySelector('.swiper-arrow.right').onclick=()=>goTo((si+1)%slides.length);
   let sx = 0;
   wrap.addEventListener('mousedown', e=>{ sx=e.clientX; });
   wrap.addEventListener('mouseup', e=>{ if(Math.abs(sx-e.clientX)>40) goTo(sx>e.clientX?si+1:si-1); });
@@ -470,19 +488,19 @@ init();
 <!-- Глобальный footer -->
 <div style="background:#0A0A0A; padding:20px 16px 32px; text-align:center; margin-top:8px;">
   <div style="font-weight:700; color:#fff; font-size:15px; letter-spacing:.05em; margin-bottom:4px;">ARHI<span style="color:#3D8FE0;">TTEK</span></div>
-  <div style="font-size:11px; color:rgba(255,255,255,.35); margin-bottom:14px;">Проектирование и строительство · Грозный</div>
+  <div style="font-size:11px; color:#c3d1e0; margin-bottom:14px;">Проектирование и строительство · Грозный</div>
   <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
     <a id="catalogContact" href="https://wa.me/79226593872" target="_blank"
-       style="display:flex; align-items:center; gap:6px; background:#25D366; color:#fff; font-size:12px; font-weight:600; padding:10px 18px; border-radius:20px; text-decoration:none;">
+       style="display:flex; align-items:center; min-height:44px; gap:6px; background:#116846; color:#fff; font-size:12px; font-weight:600; padding:10px 18px; border-radius:20px; text-decoration:none;">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
       WhatsApp
     </a>
     <a id="catalogCall" href="tel:+79226593872"
-       style="display:flex; align-items:center; gap:6px; background:rgba(255,255,255,.1); color:#fff; font-size:12px; font-weight:600; padding:10px 18px; border-radius:20px; text-decoration:none;">
+       style="display:flex; align-items:center; min-height:44px; gap:6px; background:rgba(255,255,255,.1); color:#fff; font-size:12px; font-weight:600; padding:10px 18px; border-radius:20px; text-decoration:none;">
       📞 Позвонить
     </a>
     <a href="https://arhittek.ru" target="_blank"
-       style="display:flex; align-items:center; gap:6px; background:rgba(61,143,224,.15); color:#3D8FE0; font-size:12px; font-weight:600; padding:10px 18px; border-radius:20px; text-decoration:none; border:1px solid rgba(61,143,224,.3);">
+       style="display:flex; align-items:center; min-height:44px; gap:6px; background:rgba(61,143,224,.15); color:#3D8FE0; font-size:12px; font-weight:600; padding:10px 18px; border-radius:20px; text-decoration:none; border:1px solid rgba(61,143,224,.3);">
       🌐 arhittek.ru
     </a>
   </div>

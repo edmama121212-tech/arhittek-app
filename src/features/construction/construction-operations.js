@@ -657,6 +657,20 @@
 
   // Canonical private paths stay in records; short-lived URLs only reach images.
   const signed=new Map(), signing=new Map();
+  let documentGeneration=0;
+  function clear(){
+    documentGeneration++;
+    signed.clear();
+    signing.clear();
+    portalGeneration++;
+    maskPortalSecrets();
+    closePortalPreview(false);
+    mountedPortal?.dispose();
+    mountedPortal?.panel.remove();
+    mountedPortal=null;
+    maskPortalAccount=null;
+  }
+
   function privatePath(value){
     try {
       const url=new URL(value),origin=new URL(SUPABASE_URL).origin;
@@ -670,15 +684,15 @@
   async function imageUrl(value){
     const path=privatePath(value);if(!path)return value;
     if(!session?.token)throw new Error('Для документа нужен вход');
-    const token=session.token,key=token+':'+path,cached=signed.get(key);
+    const token=session.token,generation=documentGeneration,key=token+':'+path,cached=signed.get(key);
     if(cached&&cached.until>Date.now())return cached.url;
     if(signing.has(key))return signing.get(key);
     const request=(async()=>{
       const result=await sb.storage.from('construction-documents').createSignedUrl(path,300);
       if(result.error||!result.data?.signedUrl)throw new Error('Нет доступа к документу');
-      if(session?.token!==token)throw new Error('Сеанс изменился');
+      if(generation!==documentGeneration||session?.token!==token)throw new Error('Сеанс изменился');
       signed.set(key,{url:result.data.signedUrl,until:Date.now()+240000});return result.data.signedUrl;
-    })().finally(()=>signing.delete(key));
+    })().finally(()=>{if(generation===documentGeneration)signing.delete(key);});
     signing.set(key,request);return request;
   }
   function secureImage(img){
@@ -695,5 +709,5 @@
     if(record.type==='attributes')secureImage(record.target);else record.addedNodes.forEach(scan);
   })).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});
   document.querySelectorAll('img[src]').forEach(secureImage);
-  window.ARHITTEKConstructionOperations={addInvoice,imageUrl,privatePath,restoreInvoiceDraft};
+  window.ARHITTEKConstructionOperations={addInvoice,imageUrl,privatePath,restoreInvoiceDraft,clear};
 })();
