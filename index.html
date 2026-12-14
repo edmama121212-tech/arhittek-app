@@ -5578,7 +5578,18 @@ function validateProjectDates(){
     showToast('Укажите дату начала и целое число дней от нуля');
     return false;
   }
-  if(start.validity.badInput || end.validity.badInput || (start.value && end.value && end.valueAsNumber<start.valueAsNumber)){
+  // Some WebKit builds render date inputs as text and always return NaN for valueAsNumber.
+  for(const field of [start,end]){
+    const iso=field.value;
+    const ms=Date.parse(iso+'T00:00:00Z');
+    if(field.validity.badInput || (iso && (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || iso.startsWith('0000-') ||
+        !Number.isFinite(ms) || new Date(ms).toISOString().slice(0,10)!==iso))){
+      showToast('Проверьте дату. Формат для ручного ввода — ГГГГ-ММ-ДД.');
+      field.focus();
+      return false;
+    }
+  }
+  if(start.value && end.value && end.value<start.value){
     showToast('Дата сдачи не может быть раньше начала проекта');
     return false;
   }

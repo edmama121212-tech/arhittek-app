@@ -143,6 +143,13 @@ const root=path.resolve(__dirname,'..'),engine=process.env.TEST_BROWSER||'chromi
     console.log('КП — повтор, перезагрузка, новая правка при записи и блокировка неверной скидки');
 
     await page.evaluate(()=>{document.querySelector('[data-view="view-projects"]').click();openProjectSheet('p1');});
+    assert.deepEqual(await page.evaluate(()=>{
+      const start=by('pf-start'),end=by('pf-end'),values=[start.value,end.value];
+      start.type=end.type='text';start.value='2026-12-01';end.value='2026-11-20';
+      const reversed=validateProjectDates();end.value='2026-02-31';const invalid=validateProjectDates();
+      start.type=end.type='date';[start.value,end.value]=values;
+      return [reversed,invalid];
+    }),[false,false]);
     await page.fill('#pf-duration-days','-5');
     await page.click('#pf-save');
     assert.equal(await page.evaluate(()=>__db.projects[0].end_date),'2026-12-25');
@@ -188,7 +195,11 @@ const root=path.resolve(__dirname,'..'),engine=process.env.TEST_BROWSER||'chromi
     await page.fill('#ct-advance-pct','150');await saveContract();
     await page.click('#ct-export-word');await page.click('#ct-export-pdf');
     assert.match(await page.textContent('#toast'),/аванс/);
-    await page.fill('#ct-advance-pct','50');await page.fill('#ct-end','2026-11-20');
+    await page.fill('#ct-advance-pct','50');
+    await page.evaluate(()=>{by('ct-start').type=by('ct-end').type='text';});
+    await page.fill('#ct-end','2026-02-31');await saveContract();
+    assert.match(await page.textContent('#toast'),/формат/i);
+    await page.fill('#ct-end','2026-11-20');
     await saveContract();await page.click('#ct-export-word');await page.click('#ct-export-pdf');
     assert.match(await page.textContent('#toast'),/раньше/);
     assert.equal(await page.evaluate(()=>__db.audit_log.filter(x=>x.entity_type==='contract').length),2);
