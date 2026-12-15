@@ -10,6 +10,7 @@ const origin = 'https://public-layout.test';
 const profiles = [
   { width: 320, height: 568, touch: true },
   { width: 390, height: 844, touch: true },
+  { width: 430, height: 920, touch: true },
   { width: 844, height: 390, touch: true },
   { width: 1280, height: 800, touch: false }
 ];
@@ -19,7 +20,7 @@ const media = {
   '/facade.svg': [1200, 800],
   '/detail.svg': [640, 960]
 };
-const fileTypes = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
+const fileTypes = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.jpg': 'image/jpeg', '.png': 'image/png' };
 
 function seed() {
   const tariff = {
@@ -45,6 +46,13 @@ function seed() {
     house,
     { ...house, id: 'one-floor', project_number: '13526', title: 'Одноэтажный дом', floors: 1, tags: [], images: [] }
   ];
+  if (new URLSearchParams(location.search).get('t') === 'tour-fixture') {
+    window.__db.share_links.push({ id: 'tour-link', token: 'tour-fixture', expires_at: '2099-01-01' });
+    window.__db.project_cards = [
+      { ...house, id: '0dbe7a0e-a7cd-4b13-93d9-6b721decb9e6', project_number: '17326', floors: 1, title: 'Дом с эркером' },
+      { ...house, id: 'another-house', project_number: '117326', floors: 2 }
+    ];
+  }
   if (new URLSearchParams(location.search).get('token') === 'fixture') {
     window.__tz = { id: 'public-brief', answers: { full_name: 'Иван Иванов' } };
   }
@@ -157,6 +165,52 @@ async function catalogue(page, profile) {
   await assertFit(page, 'catalogue with floor filter active', containers);
 }
 
+async function interiorTour(page, profile) {
+  await page.goto(origin + '/catalog.html?t=tour-fixture#interior-album');
+  const section = page.locator('.package-17326');
+  await section.locator('.interiors .contents[open]').waitFor();
+  assert.equal(await section.count(), 1);
+  assert.equal(await page.locator('[data-id="another-house"] .album-contents').count(), 1);
+  assert.equal(await page.locator('.start-tour').count(), 1);
+  for (const [type, pages] of [['interiors', 61], ['architecture', 21]]) {
+    const details = section.locator('.' + type + ' .contents');
+    if (type === 'architecture') await details.locator('summary').click();
+    const counts = await details.locator('tbody td').allTextContents();
+    assert.equal(counts.reduce((sum, n) => sum + Number(n), 0), pages);
+    assert.equal(await details.locator('tfoot td').textContent(), String(pages));
+    await assertFit(page, type, ['.package-17326', '.book-section', '.contents[open]', '.contents[open] table']);
+    await details.locator('summary').click();
+  }
+  await section.locator('.glance summary').click();
+  await section.locator('.sample-list button').last().click();
+  await page.waitForFunction(() => document.querySelector('.sample-hero img')?.naturalWidth > 0);
+  assert.equal(await section.locator('.sample-list button').count(), 7);
+  await assertFit(page, 'interior views', ['.sample-hero', '.sample-list']);
+  await page.getByRole('button', { name: '2-этажные', exact: true }).click();
+  assert.equal(await page.locator('.start-tour').count(), 0);
+  await page.getByRole('button', { name: '1-этажные', exact: true }).click();
+  await page.locator('.start-tour').click();
+  const tour = page.frameLocator('.ah-tour-sheet iframe');
+  await tour.locator('#pins [data-to=hall]').waitFor();
+  await assertFit(page, 'tour', ['.ah-tour-sheet', '.ah-tour-sheet iframe']);
+  await tour.locator('#about').click();
+  await tour.locator('.interiors .contents summary').click();
+  assert.equal(await tour.locator('.interiors tbody tr').count(), 11);
+  await tour.locator('#infoAction').click();
+  await tour.locator('#leave').click();
+  await page.locator('.ah-tour-sheet').waitFor({ state: 'detached' });
+  if (profile.width === 390) {
+    await page.goto(origin + '/catalog.html?t=tour-fixture#tour');
+    await tour.locator('#leave').waitFor();
+    await page.evaluate(() => closePublicCatalog());
+    await page.locator('.ah-tour-sheet').waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.start-tour').count(), 0);
+    await page.goto(origin + '/catalog.html?t=expired#tour');
+    await page.locator('.state-msg').filter({ hasText: /ссылк/i }).waitFor();
+    assert.equal(await page.locator('iframe, .package-17326').count(), 0);
+  }
+}
+
 async function brief(page) {
   for (const suffix of ['', '?token=expired']) {
     await page.goto(`${origin}/tz.html${suffix}`);
@@ -225,7 +279,7 @@ async function runProfile(browser, profile) {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const results = [];
-    for (const scenario of [catalogue, brief, legalPages]) {
+    for (const scenario of [catalogue, interiorTour, brief, legalPages]) {
       try {
         await scenario(page, profile);
         results.push({ scenario: scenario.name, passed: true });

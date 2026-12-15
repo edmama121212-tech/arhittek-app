@@ -1,0 +1,27 @@
+.ah-tour-17326{margin:0 0 14px;display:grid;gap:8px;line-height:1.35;color:var(--text-primary,#192b44)}
+.ah-tour-17326 button,.ah-tour-sheet button{border:0;cursor:pointer;appearance:none;font-family:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.ah-tour-17326 svg{display:block;width:21px;height:21px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.ah-tour-17326 .start-tour{display:flex;align-items:center;justify-content:center;gap:10px;color:white;font-size:1rem;font-weight:600;background:var(--blue,#2458a6);border-radius:11px;width:100%;min-height:48px;padding:12px}
+.ah-tour-17326 .start-tour:hover{background:var(--blue-dark,#234975)}
+.ah-tour-17326 .start-tour small{font-size:.77rem;line-height:1.05;border:1px solid #ffffff73;padding:3px 6px;border-radius:6px;letter-spacing:.01em}
+.ah-tour-17326 .samples p.concept-intro{color:#223954;font-size:.925rem;line-height:1.48;padding-top:3px}
+.ah-tour-17326 .samples p.room-description{line-height:1.45;color:#354c67;text-wrap:pretty}
+.ah-tour-17326 .samples .sample-list{margin-bottom:11px}
+.ah-tour-17326 .samples{padding:0 13px 15px}
+.ah-tour-17326 p{margin:0;color:#3f546c;font-size:.875rem;line-height:1.45}
+.ah-tour-17326 .sample-hero{position:relative;overflow:hidden;border-radius:9px;margin:12px 0 9px;aspect-ratio:1.5;background:#d8e0e9;touch-action:pan-y}
+.ah-tour-17326 .sample-hero>img{display:block;width:100%;height:100%;object-fit:cover}
+.ah-tour-17326 .sample-hero span{position:absolute;inset:auto 0 0;display:block;padding:28px 12px 10px;color:white;font-size:.875rem;font-weight:600;background:linear-gradient(transparent,rgba(0,0,0,.7))}
+.ah-tour-17326 .sample-hero i{position:absolute;left:8px;top:8px;width:60px;height:38px;border-radius:6px;opacity:.82;background:#fff var(--ah-logo) center/122% auto no-repeat}
+.ah-tour-17326 .sample-list{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin:0 1px 13px}
+.ah-tour-17326 .sample-list button{display:block;min-width:0;background:#d9e3ed;border-radius:5px;overflow:hidden}
+.ah-tour-17326 .sample-list button[aria-pressed=true]{outline:2px solid #1f599f;outline-offset:1px}
+.ah-tour-17326 .sample-list img{width:100%;height:42px;object-fit:cover;display:block}
+.ah-tour-17326 .note{font-size:.8125rem;color:#425870}
+.ah-tour-sheet{display:none;position:fixed;inset:0;height:100%;height:100dvh;width:100%;max-height:none;max-width:none;margin:0;padding:0;border:0;background:#162337;color:#fff;z-index:2000;overscroll-behavior:contain}
+.ah-tour-sheet[open]{display:flex;flex-direction:column}
+.ah-tour-sheet::backdrop{background:#162337}
+.ah-tour-sheet iframe{height:100%;width:100%;display:block;border:0;min-height:0;flex:1 1 auto}
+.ah-tour-sheet>button{padding:14px 20px;font-size:15px;background:#19304d;color:white}
+html.ah-tour-lock,html.ah-tour-lock body{overflow:hidden!important;overscroll-behavior:none}
+@media(max-width:345px){.ah-tour-17326 .sample-list{gap:4px}}
