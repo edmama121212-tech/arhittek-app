@@ -170,6 +170,8 @@ async function interiorTour(page, profile) {
   const section = page.locator('.package-17326');
   await section.locator('.interiors .contents[open]').waitFor();
   assert.equal(await section.count(), 1);
+  const floorStat = page.locator('.card').filter({ has: section }).locator('.stat').filter({ hasText: /^1этаж$/ });
+  assert.equal(await floorStat.count(), 1);
   assert.equal(await page.locator('[data-id="another-house"] .album-contents').count(), 1);
   assert.equal(await page.locator('.start-tour').count(), 1);
   for (const [type, pages] of [['interiors', 61], ['architecture', 21]]) {

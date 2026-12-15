@@ -63,6 +63,11 @@ function attach(card){
   });choose(0)
  });
  hero.onpointerdown=e=>{x=e.clientX};hero.onpointerup=e=>{if(Math.abs(e.clientX-x)>35)choose(n+(x>e.clientX?1:-1))};
+ // Match the singular label used in the approved one-storey card.
+ for(const stat of card.querySelectorAll('.info-block .stat')){
+  const label=stat.querySelector('.stat-sub');
+  if(label?.textContent==='этажа'&&stat.querySelector('.stat-val')?.textContent==='1')label.textContent='этаж';
+ }
  const older=card.querySelector('.info-block > .album-contents');
  if(older)older.remove();
  const plus=card.querySelector('.info-block > .section-label-sm');
