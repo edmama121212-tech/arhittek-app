@@ -1,0 +1,10 @@
+/* Public viewing surfaces. Do not affect the staff PDF exporter. */
+img,canvas,.swiper-wrap,.catalog-zoom-stage,.sample-hero,#slide,#scene {
+  -webkit-touch-callout:none;
+  -webkit-user-drag:none;
+  -webkit-user-select:none;
+  user-select:none;
+}
+@media print {
+  html body {display:none!important}
+}

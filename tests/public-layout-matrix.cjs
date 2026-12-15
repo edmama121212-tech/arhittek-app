@@ -170,6 +170,13 @@ async function interiorTour(page, profile) {
   const section = page.locator('.package-17326');
   await section.locator('.interiors .contents[open]').waitFor();
   assert.equal(await section.count(), 1);
+  assert.equal(await page.locator('#cardViewerEditBtn,#cardViewerPdfBtn,[download],a[href*=".pdf" i]').count(), 0);
+  assert.equal(await page.getByRole('button', { name: /скачать|редактировать/i }).count(), 0);
+  const preview = section.locator('.hero-strip img');
+  assert(await preview.evaluate(img => !img.dispatchEvent(new Event('contextmenu', {bubbles:true,cancelable:true}))));
+  await page.emulateMedia({media:'print'});
+  assert(await section.isHidden());
+  await page.emulateMedia({media:'screen'});
   const floorStat = page.locator('.card').filter({ has: section }).locator('.stat').filter({ hasText: /^1этаж$/ });
   assert.equal(await floorStat.count(), 1);
   assert.equal(await page.locator('[data-id="another-house"] .album-contents').count(), 1);
@@ -195,6 +202,7 @@ async function interiorTour(page, profile) {
   const tour = page.frameLocator('.ah-tour-sheet iframe');
   await tour.locator('#pins [data-to=hall]').waitFor();
   await assertFit(page, 'tour', ['.ah-tour-sheet', '.ah-tour-sheet iframe']);
+  assert.equal(await tour.locator('[download],a[href*=".pdf" i]').count(), 0);
   await tour.locator('#about').click();
   await tour.locator('.interiors .contents summary').click();
   assert.equal(await tour.locator('.interiors tbody tr').count(), 11);

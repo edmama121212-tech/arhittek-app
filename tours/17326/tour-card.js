@@ -2,6 +2,9 @@
 'use strict';
 const base=new URL('./',document.currentScript.src),file=new URL('tour.html#tour',base);
 const media=k=>new URL('assets17326/'+k,base).href;
+const projectId='0dbe7a0e-a7cd-4b13-93d9-6b721decb9e6';
+const preview=document.querySelector('.card[data-preview-id="'+projectId+'"]');
+const viewer=preview&&window.frameElement?.id==='cardViewerFrame'?window.frameElement:null;
 const pictures=[['salon','Гостиная'],['family','Кухня и столовая'],['study','Кабинет с эркером'],['bed','Основная спальня'],['second','Вторая спальня'],['bath','Ванная'],['hall','Холл']];
 const icon=paths=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+paths+'</svg>';
 const descriptions={
@@ -18,6 +21,7 @@ function closeTour(){
  if(!openNow)return;
  const {dlg,source,x,y}=openNow;openNow=null;
  if(dlg.close)dlg.close();dlg.remove();document.documentElement.classList.remove('ah-tour-lock');
+ viewer?.removeAttribute('data-tour-open');
  if(source.isConnected){source.focus({preventScroll:true});window.scrollTo(x,y)}
  if(location.hash==='#tour')history.replaceState(null,'',location.pathname+location.search)
 }
@@ -30,6 +34,7 @@ function openTour(source){
  dlg.addEventListener('cancel',e=>{e.preventDefault();closeTour()});
  const frame=dlg.querySelector('iframe');
  openNow={dlg,source,frame,x:window.scrollX,y:window.scrollY};
+ viewer?.setAttribute('data-tour-open','');
  frame.src=file.href;document.body.append(dlg);document.documentElement.classList.add('ah-tour-lock');
  if(typeof dlg.showModal==='function')dlg.showModal();else dlg.setAttribute('open','');
 }
@@ -74,10 +79,12 @@ function attach(card){
  if(plus)plus.textContent='Дополнительно к проекту дома';
  tags.after(area)
 }
+// The app already supplied a permitted card in its local preview. It never needs a share link.
+window.addEventListener('pagehide',closeTour);
+if(preview){attach(preview);return}
 const feed=document.getElementById('catFeed');
 if(!feed)return;
 // Wait for the shared catalog to authorize the card and render its current filter.
-const projectId='0dbe7a0e-a7cd-4b13-93d9-6b721decb9e6';
 function render(){
  if(openNow&&!openNow.source.isConnected)closeTour();
  if(typeof catalogDisplay==='undefined'||!catalogDisplay.catalogIncludes)return;
@@ -109,5 +116,4 @@ function visit(){
 new MutationObserver(render).observe(feed,{childList:true});
 render();
 window.addEventListener('hashchange',visit);
-window.addEventListener('pagehide',closeTour);
 })();

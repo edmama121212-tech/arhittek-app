@@ -47,6 +47,11 @@ function seed() {
     status: 'submitted', answers: {}, created_at: timestamp }];
   __db.project_cards = [{ id: 'qa-card', title: 'Учебная карточка', project_number: '17', floors: 1, area: 94,
     images: ['https://app.test/qa-invoice.svg'], thumbnails: [], tags: [], expl1: [], expl2: [] }];
+  __db.project_cards.push({
+    ...__db.project_cards[0], id: '0dbe7a0e-a7cd-4b13-93d9-6b721decb9e6',
+    project_number: '17326', title: 'Учебный дом № 17326', tags: ['Терраса'],
+    images: Array(3).fill('https://app.test/qa-invoice.svg')
+  });
   const balances = { reserve: 215000, amortization: 15000, 'project:site': 120000 };
   const forecast = Array.from({ length: 91 }, () => ({ conservative: 185000, expected: 215000,
     cash_conservative: 320000, cash_expected: 350000 }));
@@ -699,6 +704,34 @@ async function auditProfile(browser, engine, profile, report) {
         }
       });
     }
+    await run('owner catalog preview and tour', async () => {
+      await nav('cards')(page);
+      const row = page.locator('#cards-list .catalog-list-title').filter({ hasText: '17326' });
+      await row.click();
+      const frame = page.frameLocator('#cardViewerFrame');
+      await frame.locator('.start-tour').waitFor();
+      for (const id of ['#cardViewerEditBtn', '#cardViewerPdfBtn']) assert(await page.locator(id).isVisible());
+      assert.equal(await frame.locator('.album-contents').count(), 0);
+      assert.equal(await frame.locator('.package-17326').count(), 1);
+      await frame.locator('.tab').filter({ hasText: '1-й этаж' }).click();
+      await frame.locator('.panel.active .plan-img').waitFor();
+      for (const [type, pages] of [['architecture', '21'], ['interiors', '61']]) {
+        const contents = frame.locator('.' + type + ' .contents');
+        await contents.locator('summary').click();
+        assert.equal(await contents.locator('tfoot td').innerText(), pages);
+        await contents.locator('summary').click();
+      }
+      await frame.locator('.start-tour').click();
+      const tour = frame.frameLocator('.ah-tour-sheet iframe');
+      await tour.locator('#leave').waitFor({ timeout: 9000 });
+      const full = await page.locator('#cardViewerFrame').boundingBox();
+      assert(Math.abs(full.width - width) < 2 && Math.abs(full.height - height) < 2);
+      await tour.locator('#leave').click();
+      await frame.locator('.ah-tour-sheet').waitFor({ state: 'detached' });
+      assert.equal(await frame.locator('.tab.active').innerText(), '1-й этаж');
+      await page.locator('#cardViewerOverlay [title="Закрыть"]').click();
+      await page.locator('#cardViewerOverlay').waitFor({ state: 'hidden' });
+    });
     await run('contract terms editor', async () => {
       await contractsView(page);
       await click('#contract-type [data-value="st"]')(page);

@@ -500,7 +500,10 @@ function openCardViewerAt(index){
   const card = cardViewerList[cardViewerIndex];
   if(!card) return;
   const frame = document.getElementById('cardViewerFrame');
-  if(frame) frame.srcdoc = buildCardHTML(card);
+  if(frame){
+    frame.removeAttribute?.('data-tour-open');
+    frame.srcdoc = buildCardHTML(card);
+  }
   const counter = document.getElementById('cardViewerCounter');
   if(counter) counter.textContent = `${cardViewerIndex+1} / ${cardViewerList.length}`;
   // Кнопки листания — прячем на краях
@@ -525,7 +528,10 @@ function closeCardViewer(){
   const overlay = document.getElementById('cardViewerOverlay');
   if(overlay) overlay.style.display = 'none';
   const frame = document.getElementById('cardViewerFrame');
-  if(frame) frame.srcdoc = '';
+  if(frame){
+    frame.removeAttribute?.('data-tour-open');
+    frame.srcdoc = '';
+  }
 }
 
 function editCurrentCard(){
@@ -758,6 +764,9 @@ function buildCardHTML(card){
 <script src="mobile-viewport.js"><\/script>
 <link rel="stylesheet" href="catalog-floors.css">
 <script src="catalog-floors.js"><\/script>
+${number==='17326' ? `<link rel="stylesheet" href="tours/17326/tour-card.css">
+<link rel="stylesheet" href="tours/17326/albums.css">
+<script src="tours/17326/tour-card.js?v=2" defer><\/script>` : ''}
 <title>Проект${number ? ' №'+escapeHtml(number) : ''} — ARHITTEK</title>
 <style>
 :root{--blue:#2458a6;--blue-dark:#234975;--blue-light:#E8F3FC;--black:#0A0A0A;--border:#D0D0D0;--border-soft:#DCDCDC;--text-primary:#1A1A1A;--text-sub:#47596e;--text-label:#47596e;}
@@ -826,7 +835,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .card-header,.card-footer,.expl-header,.plan-label{gap:6px;flex-wrap:wrap}
 .header-badge,.footer-text{color:#d2dfef;font-size:.75rem}
 </style></head><body>
-<div class="card">
+<div class="card" data-preview-id="${escapeHtml(card.id||'')}">
 <div class="card-header">
   <div style="font-weight:700;color:#fff;font-size:15px;letter-spacing:.05em;">ARHIT<span style="color:#3D8FE0;">TEK</span></div>
   <span class="header-badge">Проектный отдел</span>
