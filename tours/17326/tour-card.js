@@ -1,6 +1,6 @@
 (()=>{
 'use strict';
-const base=new URL('./',document.currentScript.src),file=new URL('tour.html#tour',base);
+const base=new URL('./',document.currentScript.src),file=new URL('tour.html?v=6k1#tour',base);
 const media=k=>new URL('assets17326/'+k,base).href;
 const projectId='0dbe7a0e-a7cd-4b13-93d9-6b721decb9e6';
 const preview=document.querySelector('.card[data-preview-id="'+projectId+'"]');
