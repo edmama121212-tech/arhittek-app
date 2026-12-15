@@ -181,7 +181,7 @@ async function interiorTour(page, profile) {
   assert.equal(await floorStat.count(), 1);
   assert.equal(await page.locator('[data-id="another-house"] .album-contents').count(), 1);
   assert.equal(await page.locator('.start-tour').count(), 1);
-  for (const [type, pages] of [['interiors', 61], ['architecture', 21]]) {
+  for (const [type, pages] of [['interiors', 65], ['architecture', 21]]) {
     const details = section.locator('.' + type + ' .contents');
     if (type === 'architecture') await details.locator('summary').click();
     const counts = await details.locator('tbody td').allTextContents();
@@ -205,7 +205,8 @@ async function interiorTour(page, profile) {
   assert.equal(await tour.locator('[download],a[href*=".pdf" i]').count(), 0);
   await tour.locator('#about').click();
   await tour.locator('.interiors .contents summary').click();
-  assert.equal(await tour.locator('.interiors tbody tr').count(), 11);
+  assert.equal(await tour.locator('.interiors tbody tr').count(), 12);
+  assert.equal(await tour.locator('.interiors tbody tr').filter({ hasText: 'Потолки, карнизы и встроенное освещение' }).locator('td').textContent(), '4');
   await tour.locator('#infoAction').click();
   await tour.locator('#leave').click();
   await page.locator('.ah-tour-sheet').waitFor({ state: 'detached' });

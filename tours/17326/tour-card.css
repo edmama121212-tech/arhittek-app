@@ -25,3 +25,8 @@
 .ah-tour-sheet>button{padding:14px 20px;font-size:15px;background:#19304d;color:white}
 html.ah-tour-lock,html.ah-tour-lock body{overflow:hidden!important;overscroll-behavior:none}
 @media(max-width:345px){.ah-tour-17326 .sample-list{gap:4px}}
+.ah-tour-17326 .sample-hero i{width:82px;height:46px;background-size:70px auto;background-position:center calc(50% - 6px);pointer-events:none}
+.ah-tour-17326 .sample-hero i::after{content:"+79226593872";position:absolute;left:0;right:0;bottom:3px;color:#172941;text-align:center;font:600 10px/11px Arial,sans-serif;letter-spacing:.15px;white-space:nowrap;pointer-events:none}
+.ah-tour-17326 .sample-list{grid-template-columns:repeat(var(--samples,7),minmax(0,1fr))}
+.ah-tour-17326 .sample-list img{display:block;width:100%;height:auto;aspect-ratio:1.5;object-fit:cover}
+@media(max-width:520px){.ah-tour-17326 .sample-list{grid-template-columns:repeat(var(--columns,4),minmax(0,1fr))}}
