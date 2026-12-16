@@ -40,6 +40,30 @@ async function run(engine){
     await page.click('#view-cards .catalog-reset');
     await cardOpen.press('Enter');
     await page.locator('#cardViewerFrame').waitFor();
+    const frame=page.frameLocator('#cardViewerFrame');
+    const ownerZoom=frame.locator('.catalog-zoom[open]');
+    for(const [tab,selector,src,label] of [
+      ['Фасад','.swiper-slide:first-child .catalog-facade-open',images[0],'Закрыть фото'],
+      ['Фасад','.swiper-slide:nth-child(2) .catalog-facade-open',images[1],'Закрыть фото'],
+      ['1-й этаж','.panel.active .catalog-plan-open',images[2],'Закрыть план']
+    ]){
+      if(tab==='Фасад'&&src===images[1])await frame.getByRole('button',{name:'Следующее фото'}).click();
+      if(tab!=='Фасад')await frame.getByRole('button',{name:tab,exact:true}).click();
+      await frame.locator(selector).tap();
+      await ownerZoom.waitFor();
+      assert.equal(await ownerZoom.locator('img').getAttribute('src'),src);
+      await page.waitForFunction(()=>document.querySelector('#cardViewerFrame').hasAttribute('data-image-open'));
+      const rect=await page.locator('#cardViewerFrame').boundingBox();
+      assert(Math.abs(rect.width-390)<2&&Math.abs(rect.height-844)<2,'Owner viewer fills the device');
+      await ownerZoom.getByRole('button',{name:'Увеличить',exact:true}).click();
+      assert.equal(await ownerZoom.getByRole('button',{name:'Исходный размер'}).innerText(),'150%');
+      if(label==='Закрыть план')await page.setViewportSize({width:844,height:390});
+      await ownerZoom.getByRole('button',{name:label}).click();
+      await ownerZoom.waitFor({state:'hidden'});
+      await page.waitForFunction(()=>!document.querySelector('#cardViewerFrame').hasAttribute('data-image-open'));
+      assert.equal(await frame.locator('.tab.active').innerText(),tab);
+      await page.setViewportSize({width:390,height:844});
+    }
     await page.click('#cardViewerEditBtn');
     for(const mode of ['dark','light']){
       const contrast=await page.evaluate(theme=>{
@@ -162,6 +186,40 @@ async function run(engine){
     assert.equal(await page.locator('.swiper-dot.active').getAttribute('id'),'dot-0-1');
     await page.getByRole('button',{name:'Предыдущее фото'}).press('Enter');
     assert.equal(await page.locator('.swiper-dot.active').getAttribute('id'),'dot-0-0');
+    if(engine==='chromium'){
+      const cdp=await context.newCDPSession(page);
+      const b=await page.locator('.swiper-wrap').boundingBox();
+      const finger=(type,x)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:x===null?[]:[{x,y:b.y+b.height*.53,id:0}]});
+      await finger('touchStart',b.x+b.width*.72);
+      await finger('touchMove',b.x+b.width*.48);
+      await finger('touchMove',b.x+b.width*.28);
+      await finger('touchEnd',null);
+      await page.waitForFunction(()=>document.querySelector('.swiper-dot.active')?.id==='dot-0-1');
+      assert.equal(await page.locator('.catalog-zoom[open]').count(),0);
+      // Wait until the horizontal transition settles before a separate touch.
+      await page.waitForFunction(()=>{
+        const track=document.querySelector('.swiper-track');
+        return Math.abs(new DOMMatrix(getComputedStyle(track).transform).m41+track.clientWidth)<1;
+      });
+      await page.getByRole('button',{name:'Предыдущее фото'}).tap();
+      await page.waitForFunction(()=>document.querySelector('.swiper-dot.active')?.id==='dot-0-0');
+    }
+    await page.locator('.swiper-slide:first-child .catalog-facade-open').tap();
+    await page.locator('.catalog-zoom[open]').waitFor();
+    assert.equal(await page.locator('.catalog-zoom img').getAttribute('src'),images[0]);
+    if(engine==='chromium'){
+      const cdp=await context.newCDPSession(page);
+      const touch=(type,xs)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:xs.map((x,id)=>({x,y:415,id}))});
+      await touch('touchStart',[140,240]);
+      await touch('touchMove',[70,310]);
+      await touch('touchEnd',[]);
+      await page.waitForFunction(()=>parseInt(document.querySelector('.catalog-zoom button:nth-child(2)').textContent)>=200);
+      await page.screenshot({path:'facade-zoom-test.png'});
+    }
+    await page.getByRole('button',{name:'Увеличить',exact:true}).click();
+    assert(parseInt(await page.getByRole('button',{name:'Исходный размер'}).innerText())>100);
+    await page.getByRole('button',{name:'Закрыть фото'}).click();
+    await page.locator('.catalog-zoom').waitFor({state:'hidden'});
     await page.getByRole('button',{name:'1-й этаж',exact:true}).press('Enter');
     await page.locator('.catalog-plan-open').press('Enter');
     await page.locator('.catalog-zoom[open]').waitFor();

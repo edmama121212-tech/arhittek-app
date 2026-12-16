@@ -502,6 +502,7 @@ function openCardViewerAt(index){
   const frame = document.getElementById('cardViewerFrame');
   if(frame){
     frame.removeAttribute?.('data-tour-open');
+    frame.removeAttribute?.('data-image-open');
     frame.srcdoc = buildCardHTML(card);
   }
   const counter = document.getElementById('cardViewerCounter');
@@ -530,6 +531,7 @@ function closeCardViewer(){
   const frame = document.getElementById('cardViewerFrame');
   if(frame){
     frame.removeAttribute?.('data-tour-open');
+    frame.removeAttribute?.('data-image-open');
     frame.srcdoc = '';
   }
 }
@@ -546,6 +548,11 @@ function editCurrentCard(){
 document.addEventListener('keydown', (e)=>{
   const overlay = document.getElementById('cardViewerOverlay');
   if(!overlay || overlay.style.display === 'none') return;
+  const frame=document.getElementById('cardViewerFrame');
+  if(frame?.hasAttribute('data-image-open')){
+    if(e.key==='Escape')frame.contentDocument?.querySelector('.catalog-zoom[open]')?.close();
+    return;
+  }
   if(e.key === 'Escape') closeCardViewer();
   else if(e.key === 'ArrowLeft') cardViewerNav(-1);
   else if(e.key === 'ArrowRight') cardViewerNav(1);
@@ -847,8 +854,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 <div class="panel active" id="facade">
   <div class="swiper-wrap" id="swiperWrap">
     <div class="swiper-track" id="swiperTrack">
-      <div class="swiper-slide">${facade1?`<img alt="Фасад, первый ракурс" src="${escapeHtml(facade1)}"/>`:'<div style="width:100%;height:100%;background:#222;"></div>'}<div class="swiper-overlay"></div></div>
-      ${facade2?`<div class="swiper-slide"><img alt="Фасад, второй ракурс" src="${escapeHtml(facade2)}" loading="lazy"/><div class="swiper-overlay"></div></div>`:''}
+      <div class="swiper-slide">${facade1?CatalogFloors.facadeImage(facade1,'Фасад, первый ракурс'):'<div style="width:100%;height:100%;background:#222;"></div>'}<div class="swiper-overlay"></div></div>
+      ${facade2?`<div class="swiper-slide">${CatalogFloors.facadeImage(facade2,'Фасад, второй ракурс')}<div class="swiper-overlay"></div></div>`:''}
     </div>
     <div class="swiper-caption">${escapeHtml(card.title||'')}</div>
     ${number ? `<div class="swiper-num">№ ${escapeHtml(number)}</div>` : ''}
@@ -909,16 +916,10 @@ let swGo=function(){};
     if(img.complete && img.naturalWidth) applyH();
     else img.addEventListener('load', applyH, {once:true});
   }
-  sizeToSlide(0);
-
-  if(slides.length<2) return;
-  function goTo(i){si=Math.max(0,Math.min(slides.length-1,i));track.style.transform='translateX('+(-si*100)+'%)';[0,1].forEach(j=>{const d=document.getElementById('dot-'+j);if(d)d.className='swiper-dot'+(j===si?' active':'');});sizeToSlide(si);}
+  function goTo(i){si=Math.max(0,Math.min(slides.length-1,i));track.style.transform='translateX('+(-si*100)+'%)';[0,1].forEach(j=>{const d=document.getElementById('dot-'+j);if(d)d.className='swiper-dot'+(j===si?' active':'');});CatalogFloors.selectFacade(slides,si);sizeToSlide(si);}
   swGo=goTo;
-  let sx=0;
-  wrap.addEventListener('mousedown',e=>{sx=e.clientX;});
-  wrap.addEventListener('mouseup',e=>{if(Math.abs(sx-e.clientX)>40)goTo(sx>e.clientX?si+1:si-1);});
-  wrap.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;},{passive:true});
-  wrap.addEventListener('touchend',e=>{if(Math.abs(sx-e.changedTouches[0].clientX)>40)goTo(sx>e.changedTouches[0].clientX?si+1:si-1);});
+  goTo(0);
+  CatalogFloors.bindFacadeSwipe(wrap,()=>si,goTo);
 })();
 <\/script></body></html>`;
 }

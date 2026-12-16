@@ -130,25 +130,39 @@ async function catalogue(page, profile) {
   await swiper.waitFor();
   await assertFacadeFits(swiper, 1);
   await assertFit(page, 'catalogue cards and first facade', containers);
-  await swiper.dispatchEvent('mousedown', { clientX: 200 });
-  await swiper.dispatchEvent('mouseup', { clientX: 85 });
+  const zoom=page.locator('.catalog-zoom[open]');
+  const checkImage=async (trigger,closeLabel)=>{
+    const source=await trigger.locator('img').getAttribute('src');
+    await trigger.click();
+    await zoom.waitFor();
+    assert.equal(await zoom.locator('img').evaluate(img=>img.getAttribute('src')),new URL(source,origin).href);
+    await zoom.getByRole('button',{name:'Увеличить',exact:true}).click();
+    assert.equal(await zoom.getByRole('button',{name:'Исходный размер'}).innerText(),'150%');
+    await assertFit(page,'catalogue enlarged image',['.catalog-zoom','.catalog-zoom-controls']);
+    assert.equal(await zoom.locator('[download],a[href*=".pdf"]').count(),0);
+    await zoom.getByRole('button',{name:closeLabel,exact:true}).click();
+    await page.locator('.catalog-zoom').waitFor({state:'detached'});
+    assert(await trigger.evaluate(el=>document.activeElement===el),'Image trigger receives focus');
+  };
+  await checkImage(card.locator('.swiper-slide').first().locator('.catalog-facade-open'),'Закрыть фото');
+  const box=await swiper.boundingBox();
+  await page.mouse.move(box.x+box.width*.72,box.y+box.height*.52);
+  await page.mouse.down();
+  await page.mouse.move(box.x+box.width*.28,box.y+box.height*.52,{steps:5});
+  await page.mouse.up();
+  assert.equal(await zoom.count(),0,'A facade swipe must not open the viewer');
   await card.locator('.swiper-dot:nth-child(2).active').waitFor();
   await assertFacadeFits(swiper, 2);
   await assertFit(page, 'catalogue second facade', containers);
+  await checkImage(card.locator('.swiper-slide').nth(1).locator('.catalog-facade-open'),'Закрыть фото');
 
   for (const label of ['Цоколь', '1-й этаж', '2-й этаж', '3-й этаж']) {
     await card.getByRole('button', { name: label, exact: true }).click();
     await card.locator('.panel.active .plan-img').waitFor();
     await assertFit(page, `catalogue ${label}`, [...containers, '.plan-wrap', '.explication']);
+    await checkImage(card.locator('.panel.active .catalog-plan-open'),'Закрыть план');
+    assert.equal(await card.locator('.tab.active').innerText(),label);
   }
-
-  await card.locator('.panel.active .catalog-plan-open').click();
-  const zoom=page.locator('.catalog-zoom[open]');
-  await zoom.waitFor();
-  await zoom.getByRole('button',{name:'Увеличить',exact:true}).click();
-  await assertFit(page,'catalogue enlarged plan',['.catalog-zoom','.catalog-zoom-controls']);
-  await zoom.getByRole('button',{name:'Закрыть план'}).click();
-  await zoom.waitFor({state:'hidden'});
 
   if (profile.width === 390) {
     await page.setViewportSize({ width: 844, height: 390 });

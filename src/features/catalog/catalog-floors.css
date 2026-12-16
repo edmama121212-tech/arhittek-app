@@ -191,3 +191,13 @@ body:has(.catalog-zoom[open]){overflow:hidden}
 }
 .card .swiper-arrow.left{left:10px}
 .card .swiper-arrow.right{right:10px}
+
+/* Full-size facade preview and shared image viewer. */
+.card .swiper-wrap{touch-action:pan-y}
+.catalog-facade-open{position:relative;display:block;width:100%;height:auto;border:0;padding:0;background:transparent;color:#fff;cursor:zoom-in;font:inherit;touch-action:pan-y;-webkit-touch-callout:none}
+.catalog-facade-open img{pointer-events:none;user-select:none;-webkit-user-select:none}
+.catalog-facade-open:focus-visible{outline:2px solid #fff;outline-offset:-3px}
+.catalog-facade-hint{position:absolute;top:10px;left:10px;z-index:1;pointer-events:none;background:#0b1528b8;border-radius:20px;padding:7px 10px;color:#fff;font-size:12px;font-weight:600;line-height:1.25}
+.catalog-zoom-stage{min-height:0;-webkit-user-select:none;-webkit-touch-callout:none;padding-bottom:env(safe-area-inset-bottom)}
+.catalog-zoom-stage img{object-fit:contain;opacity:1}
+@media print{.catalog-facade-hint{display:none}.catalog-zoom[open]{display:none}}

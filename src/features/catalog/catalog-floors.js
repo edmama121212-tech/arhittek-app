@@ -124,11 +124,59 @@
     </div>`;
   }
   const defaultTitle=card=>(Number(card.floors)===1?'Одноэтажный':Number(card.floors)===3?'Трёхэтажный':'Двухэтажный')+' дом';
-  // Page zoom stays unchanged during form entry. A plan gets its own modal
-  // surface with a bounded transform, keyboard controls and two-pointer pinch.
-  function openPlan(trigger){
+  // Each facade uses the same full-screen viewer as the architectural plans.
+  function facadeImage(src,alt){
+    return `<button type="button" class="catalog-facade-open" aria-label="Увеличить фото · ${esc(alt)}" onclick="CatalogFloors.openImage(this)">
+      <img alt="${esc(alt)}" src="${esc(src)}" draggable="false"/><span class="catalog-facade-hint" aria-hidden="true">⌕ Увеличить</span></button>`;
+  }
+  function selectFacade(slides,index){
+    slides.forEach((slide,n)=>{
+      const active=n===index;
+      slide.setAttribute('aria-hidden',String(!active));
+      const button=slide.querySelector('.catalog-facade-open');
+      if(button)button.tabIndex=active?0:-1;
+    });
+  }
+  function bindFacadeSwipe(wrap,getIndex,goTo){
+    let start=null,blockClick=false;
+    wrap.addEventListener('pointerdown',event=>{
+      if(!event.isPrimary&&event.pointerType!=='mouse'){start=null;blockClick=true;return;}
+      if(event.button!==0)return;
+      blockClick=false;
+      if(event.target.closest('.swiper-arrow')){start=null;return;}
+      start={id:event.pointerId,x:event.clientX,y:event.clientY};
+      // Keep tracking horizontal drags even when the finger leaves the image.
+      const target=event.target.closest('.catalog-facade-open')||wrap;
+      try{target.setPointerCapture(event.pointerId);}catch(_){}
+    });
+    wrap.addEventListener('pointermove',event=>{
+      if(start?.id!==event.pointerId)return;
+      if(Math.hypot(event.clientX-start.x,event.clientY-start.y)>10)blockClick=true;
+    });
+    wrap.addEventListener('pointerup',event=>{
+      if(start?.id!==event.pointerId)return;
+      const dx=event.clientX-start.x,dy=event.clientY-start.y;
+      start=null;
+      if(Math.hypot(dx,dy)>10)blockClick=true;
+      if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy))goTo(getIndex()+(dx<0?1:-1));
+    });
+    wrap.addEventListener('pointercancel',()=>{start=null;blockClick=true;});
+    wrap.addEventListener('click',event=>{
+      if(blockClick&&event.detail!==0&&event.target.closest('.catalog-facade-open')){
+        event.preventDefault();event.stopImmediatePropagation();
+      }
+    },true);
+  }
+  // The page scale stays unchanged. Zoom is confined to this dialog.
+  function openPlan(trigger){return openImage(trigger);}
+  function openImage(trigger){
     const original=trigger.querySelector('img');
-    if(!original||document.querySelector('.catalog-zoom[open]'))return;
+    if(!original||!original.getAttribute('src')||document.querySelector('.catalog-zoom[open]'))return;
+    const plan=trigger.classList.contains('catalog-plan-open');
+    const closeLabel=plan?'Закрыть план':'Закрыть фото';
+    const scroll={x:root.scrollX,y:root.scrollY};
+    let frame=null;
+    try{if(root.frameElement?.id==='cardViewerFrame')frame=root.frameElement;}catch(_){}
     const dialog=document.createElement('dialog');
     dialog.className='catalog-zoom';
     dialog.setAttribute('aria-label',original.alt);
@@ -137,9 +185,9 @@
         <button type="button" aria-label="Уменьшить">−</button>
         <button type="button" aria-label="Исходный размер">100%</button>
         <button type="button" aria-label="Увеличить">+</button>
-        <button type="button" aria-label="Закрыть план" autofocus>×</button>
+        <button type="button" aria-label="${closeLabel}" autofocus>×</button>
       </div>
-      <div class="catalog-zoom-stage" tabindex="0" aria-label="Перемещайте план пальцем или стрелками. Масштаб меняют кнопки плюс и минус.">
+      <div class="catalog-zoom-stage" tabindex="0" aria-label="Увеличивайте двумя пальцами или кнопками. Перемещайте изображение пальцем или стрелками.">
         <img draggable="false">
       </div>`;
     const stage=dialog.querySelector('.catalog-zoom-stage'),img=stage.querySelector('img');
@@ -148,6 +196,7 @@
     const clamp=(v,bound)=>Math.max(-bound,Math.min(v,bound));
     function paint(){
       const w=stage.clientWidth,h=stage.clientHeight;
+      if(!w||!h)return;
       const fit=Math.min(w/(img.naturalWidth||w),h/(img.naturalHeight||h));
       x=clamp(x,Math.max(0,((img.naturalWidth||w)*fit*scale-w)/2));
       y=clamp(y,Math.max(0,((img.naturalHeight||h)*fit*scale-h)/2));
@@ -170,19 +219,45 @@
       scale=adjusted;
       paint();
     }
+    let tap=null,lastTap=null;
+    const point=e=>{
+      const rect=stage.getBoundingClientRect();
+      return {x:e.clientX-rect.left-rect.width/2,y:e.clientY-rect.top-rect.height/2};
+    };
+    const toggleAt=e=>zoom(scale>1?1:2.5,point(e));
     stage.onpointerdown=e=>{
       if(e.button!==0||pointers.size>=2)return;
       stage.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId,e);
+      if(pointers.size===1&&e.pointerType==='touch')tap={id:e.pointerId,x:e.clientX,y:e.clientY};
+      else {tap=null;lastTap=null;}
     };
     stage.onpointermove=e=>{
       if(!pointers.has(e.pointerId))return;
       const start=gesture();
+      if(tap&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>10){tap=null;lastTap=null;}
       pointers.set(e.pointerId,e);
       const end=gesture();
       zoom(start.distance?scale*end.distance/start.distance:scale,start,end);
     };
-    stage.onpointerup=stage.onpointercancel=stage.onlostpointercapture=e=>pointers.delete(e.pointerId);
+    stage.onpointerup=e=>{
+      if(tap?.id===e.pointerId){
+        const now=Date.now();
+        if(lastTap&&now-lastTap.time<320&&Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y)<32){
+          toggleAt(e);lastTap=null;
+        }else lastTap={time:now,x:e.clientX,y:e.clientY};
+      }
+      tap=null;pointers.delete(e.pointerId);
+    };
+    stage.onpointercancel=e=>{pointers.delete(e.pointerId);tap=null;lastTap=null;};
+    stage.onlostpointercapture=e=>{
+      if(pointers.delete(e.pointerId)){tap=null;lastTap=null;}
+    };
+    stage.ondblclick=e=>{if(!root.matchMedia('(pointer:coarse)').matches)toggleAt(e);};
+    stage.addEventListener('wheel',e=>{
+      e.preventDefault();
+      zoom(scale*Math.exp(-Math.max(-120,Math.min(120,e.deltaY))*.003),point(e));
+    },{passive:false});
     more.onclick=()=>zoom(scale*1.5);
     less.onclick=()=>zoom(scale/1.5);
     reset.onclick=()=>zoom(1);
@@ -202,9 +277,12 @@
       paint();
     };
     document.body.appendChild(dialog);
-    dialog.showModal();
+    if(frame)frame.setAttribute('data-image-open','');
+    try{dialog.showModal();}catch(error){
+      frame?.removeAttribute('data-image-open');dialog.remove();throw error;
+    }
     img.onload=paint;
-    img.onerror=()=>{img.alt='План недоступен. Попробуйте открыть его позже.';};
+    img.onerror=()=>{img.alt='Изображение недоступно. Попробуйте открыть его позже.';};
     img.alt=original.alt;
     img.src=original.currentSrc||original.src;
     const observer=new ResizeObserver(paint);
@@ -212,7 +290,11 @@
     dialog.onclose=()=>{
       observer.disconnect();
       dialog.remove();
-      if(trigger.isConnected)trigger.focus({preventScroll:true});
+      frame?.removeAttribute('data-image-open');
+      if(trigger.isConnected){
+        root.scrollTo(scroll.x,scroll.y);
+        trigger.focus({preventScroll:true});
+      }
     };
     paint();
   }
@@ -273,5 +355,5 @@
         Number(right.slice(0,-2))-Number(left.slice(0,-2)) || String(a.id).localeCompare(String(b.id));
     };
   }
-  root.CatalogFloors = Object.freeze({albumContents,albumContentsHTML,compareCards,definitions,tags,enabled,active,slots,label,rate,setRates,getRates,autoPrice,price,priceText,catalogAreaText,catalogFootprintText,individualPriceText,pricesHTML,rows,normalizeRooms,calculateAreas,defaultTitle,areaNumber,tabs,panels,openPlan,editor,previewTabs,previewPanels});
+  root.CatalogFloors = Object.freeze({albumContents,albumContentsHTML,compareCards,definitions,tags,enabled,active,slots,label,rate,setRates,getRates,autoPrice,price,priceText,catalogAreaText,catalogFootprintText,individualPriceText,pricesHTML,rows,normalizeRooms,calculateAreas,defaultTitle,areaNumber,tabs,panels,openPlan,openImage,facadeImage,selectFacade,bindFacadeSwipe,editor,previewTabs,previewPanels});
 })(typeof window!=='undefined'?window:globalThis);
