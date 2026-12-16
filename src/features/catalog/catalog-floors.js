@@ -291,7 +291,7 @@
       observer.disconnect();
       dialog.remove();
       frame?.removeAttribute('data-image-open');
-      if(trigger.isConnected){
+      if(trigger.isConnected && (!document.activeElement || document.activeElement===document.body || document.activeElement===trigger)){
         root.scrollTo(scroll.x,scroll.y);
         trigger.focus({preventScroll:true});
       }

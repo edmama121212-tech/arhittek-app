@@ -503,6 +503,65 @@ const projects=[
       "terrace": "Пространство для семейного отдыха на воздухе."
     },
     "markup": "<section class=\"package-17326\" aria-label=\"Два альбома в комплекте\"><h2 class=\"package-title\">В стоимость входят два альбома</h2><section class=\"book-section architecture\" aria-label=\"Архитектурный проект\"><div class=\"book-meta\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2 11 12 3l10 8M5 9v12h14V9M10 21v-7h4v7\"/></svg><strong>Альбом 01</strong><span>26&nbsp;страниц</span></div><h3>Архитектурный проект</h3><ul class=\"book-key\"><li>Планы этажей, мебели и проёмов</li><li>Фасады, разрезы и виды дома</li><li>Кладка, коммуникации и кровля</li></ul><details class=\"contents\"><summary>Состав архитектурного проекта<svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><table aria-label=\"Состав архитектурного проекта\"><thead><tr><th scope=\"col\">Раздел</th><th scope=\"col\">Страниц</th></tr></thead><tbody><tr><th scope=\"row\">Обложка</th><td>1</td></tr><tr><th scope=\"row\">Общие данные</th><td>1</td></tr><tr><th scope=\"row\">Маркировочные планы</th><td>1</td></tr><tr><th scope=\"row\">Ведомость заполнения оконных и дверных проемов</th><td>1</td></tr><tr><th scope=\"row\">Планы мебели</th><td>1</td></tr><tr><th scope=\"row\">Фасады</th><td>4</td></tr><tr><th scope=\"row\">Разбивочные планы</th><td>1</td></tr><tr><th scope=\"row\">Кладочные планы</th><td>2</td></tr><tr><th scope=\"row\">Коммуникации</th><td>1</td></tr><tr><th scope=\"row\">Планы кровли</th><td>1</td></tr><tr><th scope=\"row\">Визуализации</th><td>10</td></tr><tr><th scope=\"row\">Разрезы</th><td>2</td></tr></tbody><tfoot><tr><th scope=\"row\">Всего</th><td>26</td></tr></tfoot></table></details></section><section class=\"book-section interiors\" aria-label=\"Дизайн интерьера. Концепция\"><div class=\"book-meta\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 11V7a2 2 0 012-2h14a2 2 0 012 2v4 M5 16v-3a2 2 0 00-4 0v5a2 2 0 002 2h18a2 2 0 002-2v-5a2 2 0 00-4 0v3H5z M5 20v2m14-2v2M12 5v7\"/></svg><strong>Альбом 02</strong><span>84&nbsp;страницы</span></div><h3>Дизайн интерьера. Концепция</h3><p class=\"book-lead\">Камин и высокий скатный потолок объединяют кухню, столовую и гостиную. На террасе продолжается общая зона, а три спальни выходят в тихую часть дома.</p><ul class=\"book-key\"><li>Визуализации и расстановка мебели</li><li>Отделка стен, пола и потолков</li><li>Скатный потолок и световые ниши в комнатах</li><li>Подбор светильников, выключатели и розетки</li><li>Развёртки стен и чертежи мебели на заказ</li></ul><details class=\"contents\"><summary>Состав альбома интерьера<svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><table aria-label=\"Состав альбома интерьера\"><thead><tr><th scope=\"col\">Раздел</th><th scope=\"col\">Страниц</th></tr></thead><tbody><tr><th scope=\"row\">Концепция и исходные данные</th><td>4</td></tr><tr><th scope=\"row\">Планы, размеры, окна и двери</th><td>4</td></tr><tr><th scope=\"row\">Отделка, материалы и потолки</th><td>4</td></tr><tr><th scope=\"row\">Освещение, управление и розетки</th><td>4</td></tr><tr><th scope=\"row\">Сантехника и оборудование кухни</th><td>1</td></tr><tr><th scope=\"row\">Схема маршрутов 3D-прогулки</th><td>1</td></tr><tr><th scope=\"row\">Планы мебели с привязками</th><td>10</td></tr><tr><th scope=\"row\">Развёртки стен помещений</th><td>10</td></tr><tr><th scope=\"row\">Свет и электрика по помещениям</th><td>10</td></tr><tr><th scope=\"row\">Интерьерные виды и терраса</th><td>25</td></tr><tr><th scope=\"row\">Заказная мебель с размерами</th><td>7</td></tr><tr><th scope=\"row\">Разрезы и узлы отделки</th><td>4</td></tr></tbody><tfoot><tr><th scope=\"row\">Всего с обложкой</th><td>84</td></tr></tfoot></table></details><details class=\"glance\"><summary><span class=\"hero-strip\"><img src=\"tours/15226/assets15226/thumb-s-lounge.jpg?v=d261216\" alt=\"\" loading=\"lazy\"></span><span class=\"gallery-label\">Интерьеры дома<span>14 видов</span></span><svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><div class=\"samples\"><p class=\"concept-intro\">В гостиной видны оба ската кровли. В спальнях свет по контуру подчёркивает плоский потолок. Камень у камина и светлое дерево повторяются в отделке дома.</p><div class=\"sample-hero\"><img alt=\"\" draggable=\"false\"><i aria-label=\"ARHITTEK\"></i><span aria-live=\"polite\"></span></div><div class=\"sample-list\"></div><p class=\"room-description\" aria-live=\"polite\"></p></div></details><p class=\"book-note\">Концепция показывает один из вариантов обустройства дома. Размеры и привязки ориентировочные. Для ремонта и заказа мебели нужны обмеры и рабочие чертежи.</p></section></section>"
+  },
+  {
+    "id": "7b1939e0-4ae5-4bcb-920a-8301211ac3a7",
+    "number": "15326",
+    "pictures": [
+      [
+        "salon",
+        "Арочное окно"
+      ],
+      [
+        "lounge",
+        "Гостиная"
+      ],
+      [
+        "kitchen",
+        "Кухня"
+      ],
+      [
+        "dining",
+        "Столовая"
+      ],
+      [
+        "table",
+        "Окно столовой"
+      ],
+      [
+        "main",
+        "Спальня родителей"
+      ],
+      [
+        "first",
+        "Спальня 1"
+      ],
+      [
+        "second",
+        "Спальня 2"
+      ],
+      [
+        "bath",
+        "Санузел"
+      ],
+      [
+        "layout",
+        "План интерьера"
+      ]
+    ],
+    "descriptions": {
+      "salon": "Высокий проём оставлен открытым для дневного света.",
+      "lounge": "Два дивана обращены друг к другу. Настенные бра дают мягкий вечерний свет.",
+      "kitchen": "Две рабочие линии соединяются под прямым углом.",
+      "dining": "Длинная сторона стола обращена к окну.",
+      "table": "Тонкие профили на стенах продолжают ритм высокого окна.",
+      "main": "Кровать, прикроватные тумбы и настольные лампы образуют симметричную группу.",
+      "first": "В текстиле использован мягкий зелёный оттенок.",
+      "second": "Тёплый глиняный оттенок выделяет зону сна.",
+      "bath": "Душ и зона умывания расположены рядом.",
+      "layout": "Вариант по листу АР-04 с двумя диванами, угловой кухней и душевой."
+    },
+    "markup": "<section class=\"package-17326\" aria-label=\"Два альбома в комплекте\"><h2 class=\"package-title\">В стоимость входят два альбома</h2><section class=\"book-section architecture\" aria-label=\"Архитектурный проект\"><div class=\"book-meta\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2 11 12 3l10 8M5 9v12h14V9M10 21v-7h4v7\"/></svg><strong>Альбом 01</strong><span>29&nbsp;страниц</span></div><h3>Архитектурный проект</h3><ul class=\"book-key\"><li>Генеральный план и план мебели</li><li>Фасады, проёмы и маркировочные планы</li><li>Фундамент и кровля</li></ul><details class=\"contents\"><summary>Состав архитектурного проекта<svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><table aria-label=\"Состав архитектурного проекта\"><thead><tr><th scope=\"col\">Раздел</th><th scope=\"col\">Страниц</th></tr></thead><tbody><tr><th scope=\"row\">Обложка</th><td>1</td></tr><tr><th scope=\"row\">Ведомость чертежей</th><td>1</td></tr><tr><th scope=\"row\">Генеральные планы</th><td>1</td></tr><tr><th scope=\"row\">Планы мебели</th><td>1</td></tr><tr><th scope=\"row\">Маркировочные планы</th><td>1</td></tr><tr><th scope=\"row\">Спецификация заполнения оконных проемов</th><td>1</td></tr><tr><th scope=\"row\">Фасады</th><td>4</td></tr><tr><th scope=\"row\">Планы фундаментов</th><td>2</td></tr><tr><th scope=\"row\">Кладочные планы</th><td>1</td></tr><tr><th scope=\"row\">Разрезы</th><td>2</td></tr><tr><th scope=\"row\">Сечение</th><td>1</td></tr><tr><th scope=\"row\">Схема укладки цокольного монолитного перекрытия</th><td>1</td></tr><tr><th scope=\"row\">3D-планы</th><td>1</td></tr><tr><th scope=\"row\">Планы кровли</th><td>1</td></tr><tr><th scope=\"row\">Визуализации</th><td>10</td></tr></tbody><tfoot><tr><th scope=\"row\">Всего</th><td>29</td></tr></tfoot></table></details></section><section class=\"book-section interiors\" aria-label=\"Дизайн интерьера. Концепция\"><div class=\"book-meta\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 11V7a2 2 0 012-2h14a2 2 0 012 2v4 M5 16v-3a2 2 0 00-4 0v5a2 2 0 002 2h18a2 2 0 002-2v-5a2 2 0 00-4 0v3H5z M5 20v2m14-2v2M12 5v7\"/></svg><strong>Альбом 02</strong><span>64&nbsp;страницы</span></div><h3>Дизайн интерьера. Концепция</h3><p class=\"book-lead\">Арочные окна высотой 3,2 м объединяют гостиную и кухню-столовую со стороны фасада. Два дивана обращены друг к другу, а обеденный стол рассчитан на восемь человек. Это вариант по плану мебели АР-04. Вкладка этажа показывает другую расстановку.</p><ul class=\"book-key\"><li>Визуализации и расстановка мебели</li><li>Отделка стен, пола и потолков</li><li>Гипсовые карнизы, молдинги, люстры и бра</li><li>Подбор светильников, выключатели и розетки</li><li>Развёртки стен и чертежи мебели на заказ</li></ul><details class=\"contents\"><summary>Состав альбома интерьера<svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><table aria-label=\"Состав альбома интерьера\"><thead><tr><th scope=\"col\">Раздел</th><th scope=\"col\">Страниц</th></tr></thead><tbody><tr><th scope=\"row\">Обложка, содержание и архитектурная основа</th><td>3</td></tr><tr><th scope=\"row\">Меблировка, вид сверху, окна и двери</th><td>3</td></tr><tr><th scope=\"row\">Покрытия пола и ведомость отделки</th><td>2</td></tr><tr><th scope=\"row\">Потолки и спецификация освещения</th><td>2</td></tr><tr><th scope=\"row\">Управление, розетки и сантехника</th><td>2</td></tr><tr><th scope=\"row\">Карта 3D-прогулки</th><td>1</td></tr><tr><th scope=\"row\">Визуализации интерьера</th><td>11</td></tr><tr><th scope=\"row\">Планы мебели с привязками</th><td>10</td></tr><tr><th scope=\"row\">Развёртки стен помещений</th><td>10</td></tr><tr><th scope=\"row\">Свет и электроточки по помещениям</th><td>10</td></tr><tr><th scope=\"row\">Заказная мебель и оборудование</th><td>6</td></tr><tr><th scope=\"row\">Сечения профилей и узлы отделки</th><td>3</td></tr><tr><th scope=\"row\">Перечень контрольных обмеров</th><td>1</td></tr></tbody><tfoot><tr><th scope=\"row\">Всего с обложкой</th><td>64</td></tr></tfoot></table></details><details class=\"glance\"><summary><span class=\"hero-strip\"><img src=\"tours/15326/assets15326/thumb-s-lounge.jpg?v=d261216\" alt=\"\" loading=\"lazy\"></span><span class=\"gallery-label\">Интерьеры дома<span>10 видов</span></span><svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><div class=\"samples\"><p class=\"concept-intro\">Стены обрамляют тонкие молдинги. На фоне светлого дуба выделяются латунные детали и светильники с матовыми плафонами.</p><div class=\"sample-hero\"><img alt=\"\" draggable=\"false\"><i aria-label=\"ARHITTEK\"></i><span aria-live=\"polite\"></span></div><div class=\"sample-list\"></div><p class=\"room-description\" aria-live=\"polite\"></p></div></details><p class=\"book-note\">Концепция показывает один из вариантов обустройства дома. Размеры и привязки ориентировочные. Для ремонта и заказа мебели нужны обмеры и рабочие чертежи.</p></section></section>"
   }
 ];
 const lookup=new Map(projects.map(p=>[p.id,p]));
@@ -557,6 +616,9 @@ function attach(card){
   const [key,title]=pictures[n];hero.querySelector('img').onload=({target:im})=>{hero.style.aspectRatio=im.naturalWidth+' / '+im.naturalHeight};
   hero.querySelector('img').src=media('s-'+key+'.jpg');hero.querySelector('img').alt=title;
   hero.querySelector('span').textContent=title;
+  hero.setAttribute('aria-label','Увеличить изображение. '+title);
+  hero.querySelector('img').style.objectFit=key==='layout'?'contain':'';
+  for(const overlay of hero.querySelectorAll('i,span'))overlay.style.display=key==='layout'?'none':'';
   area.querySelector('.room-description').textContent=descriptions[key];
   [...strip.children].forEach((el,k)=>el.setAttribute('aria-pressed',String(n===k)))
  }
@@ -568,7 +630,13 @@ function attach(card){
     const img=new Image();img.alt='';img.src=media('thumb-s-'+key+'.jpg');b.append(img);b.onclick=()=>choose(i);strip.append(b)
   });choose(0)
  });
- hero.onpointerdown=e=>{x=e.clientX};hero.onpointerup=e=>{if(Math.abs(e.clientX-x)>35)choose(n+(x>e.clientX?1:-1))};
+ let moved=false;
+ hero.tabIndex=0;hero.setAttribute('role','button');hero.setAttribute('aria-haspopup','dialog');hero.style.cursor='zoom-in';
+ hero.onpointerdown=e=>{x=e.clientX;moved=false};
+ hero.onpointercancel=()=>{moved=true};
+ hero.onpointerup=e=>{if(Math.abs(e.clientX-x)>35){moved=true;choose(n+(x>e.clientX?1:-1))}};
+ hero.onclick=e=>{if(!moved||e.detail===0)window.CatalogFloors?.openImage(hero);moved=false};
+ hero.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();hero.click()}};
  // Match the singular label used in the approved one-storey card.
  for(const stat of card.querySelectorAll('.info-block .stat')){
   const label=stat.querySelector('.stat-sub');
