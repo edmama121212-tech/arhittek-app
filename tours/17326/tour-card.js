@@ -335,6 +335,95 @@ const projects=[
       "side": "Вдоль окон расположены две зоны отдыха с креслами."
     },
     "markup": "<section class=\"package-17326\" aria-label=\"Два альбома в комплекте\"><h2 class=\"package-title\">В стоимость входят два альбома</h2><section class=\"book-section architecture\" aria-label=\"Архитектурный проект\"><div class=\"book-meta\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2 11 12 3l10 8M5 9v12h14V9M10 21v-7h4v7\"/></svg><strong>Альбом 01</strong><span>54&nbsp;страницы</span></div><h3>Архитектурный проект</h3><ul class=\"book-key\"><li>План, экспликация и расстановка мебели</li><li>Фасады, разрезы и внешние виды дома</li><li>Кладка, кровля и благоустройство</li></ul><details class=\"contents\"><summary>Состав архитектурного проекта<svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><table aria-label=\"Состав архитектурного проекта\"><thead><tr><th scope=\"col\">Раздел</th><th scope=\"col\">Страниц</th></tr></thead><tbody><tr><th scope=\"row\">Обложка</th><td>1</td></tr><tr><th scope=\"row\">Общие данные</th><td>1</td></tr><tr><th scope=\"row\">Обмерный фундамент</th><td>1</td></tr><tr><th scope=\"row\">Маркировочные планы</th><td>2</td></tr><tr><th scope=\"row\">Ведомость заполнения оконных и дверных проемов</th><td>1</td></tr><tr><th scope=\"row\">Планы мебели</th><td>1</td></tr><tr><th scope=\"row\">Фасады</th><td>5</td></tr><tr><th scope=\"row\">Разбивочные планы</th><td>2</td></tr><tr><th scope=\"row\">Кладочные планы</th><td>2</td></tr><tr><th scope=\"row\">Коммуникации и Фасадное освещение</th><td>1</td></tr><tr><th scope=\"row\">Планы освещения</th><td>2</td></tr><tr><th scope=\"row\">Планы кровли</th><td>1</td></tr><tr><th scope=\"row\">Визуализации</th><td>22</td></tr><tr><th scope=\"row\">Разрезы</th><td>2</td></tr><tr><th scope=\"row\">Хозблок</th><td>1</td></tr><tr><th scope=\"row\">Разбивочный и Кровля</th><td>1</td></tr><tr><th scope=\"row\">Ландшафтный дизайн</th><td>1</td></tr><tr><th scope=\"row\">Концепция проекта</th><td>1</td></tr><tr><th scope=\"row\">Генеральные планы</th><td>1</td></tr><tr><th scope=\"row\">План покрытий</th><td>1</td></tr><tr><th scope=\"row\">План расположения садового умывальника</th><td>1</td></tr><tr><th scope=\"row\">Дендроплан</th><td>1</td></tr><tr><th scope=\"row\">Посадочный чертеж</th><td>1</td></tr><tr><th scope=\"row\">Схема электроцепей</th><td>1</td></tr></tbody><tfoot><tr><th scope=\"row\">Всего</th><td>54</td></tr></tfoot></table></details></section><section class=\"book-section interiors\" aria-label=\"Дизайн интерьера. Концепция\"><div class=\"book-meta\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 11V7a2 2 0 012-2h14a2 2 0 012 2v4 M5 16v-3a2 2 0 00-4 0v5a2 2 0 002 2h18a2 2 0 002-2v-5a2 2 0 00-4 0v3H5z M5 20v2m14-2v2M12 5v7\"/></svg><strong>Альбом 02</strong><span>59&nbsp;страниц</span></div><h3>Дизайн интерьера. Концепция</h3><p class=\"book-lead\">Дубовые детали продолжают рисунок деревянных ферм на фасаде. Из кухни-гостиной с обеденным столом на восемь человек можно выйти на крытую террасу. В приватной части две спальни, в одной из них есть кабинет.</p><ul class=\"book-key\"><li>Визуализации и расстановка мебели</li><li>Отделка стен, пола и потолков</li><li>Парящие потолки, треки и световые линии на террасе</li><li>Подбор светильников, выключатели и розетки</li><li>Развёртки стен и чертежи мебели на заказ</li></ul><details class=\"contents\"><summary>Состав альбома интерьера<svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><table aria-label=\"Состав альбома интерьера\"><thead><tr><th scope=\"col\">Раздел</th><th scope=\"col\">Страниц</th></tr></thead><tbody><tr><th scope=\"row\">Обложка, содержание и концепция</th><td>3</td></tr><tr><th scope=\"row\">Общие планы, проёмы и отделка</th><td>4</td></tr><tr><th scope=\"row\">Свет, электрика, сантехника и оборудование</th><td>4</td></tr><tr><th scope=\"row\">Размерные планы мебели</th><td>9</td></tr><tr><th scope=\"row\">Развёртки стен</th><td>9</td></tr><tr><th scope=\"row\">Схемы освещения и выводов</th><td>9</td></tr><tr><th scope=\"row\">Визуализации помещений и террас</th><td>14</td></tr><tr><th scope=\"row\">Заказная мебель</th><td>5</td></tr><tr><th scope=\"row\">Сечения потолков и узлы примыканий</th><td>2</td></tr></tbody><tfoot><tr><th scope=\"row\">Всего с обложкой</th><td>59</td></tr></tfoot></table></details><details class=\"glance\"><summary><span class=\"hero-strip\"><img src=\"tours/15426/assets15426/thumb-s-lounge.jpg?v=d261216\" alt=\"\" loading=\"lazy\"></span><span class=\"gallery-label\">Интерьеры дома<span>16 видов</span></span><svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><div class=\"samples\"><p class=\"concept-intro\">В гостиной предусмотрены треки, над столом три подвеса. В спальнях свет мягко очерчивает потолок.</p><div class=\"sample-hero\"><img alt=\"\" draggable=\"false\"><i aria-label=\"ARHITTEK\"></i><span aria-live=\"polite\"></span></div><div class=\"sample-list\"></div><p class=\"room-description\" aria-live=\"polite\"></p></div></details><p class=\"book-note\">Концепция показывает один из вариантов обустройства дома. Размеры и привязки ориентировочные. Для ремонта и заказа мебели нужны обмеры и рабочие чертежи.</p></section></section>"
+  },
+  {
+    "id": "d8c29e98-c1e5-4001-a64d-7a0dab159015",
+    "number": "15526",
+    "pictures": [
+      [
+        "entry",
+        "Прихожая"
+      ],
+      [
+        "lounge",
+        "Гостиная"
+      ],
+      [
+        "sofa",
+        "Диванная группа"
+      ],
+      [
+        "kitchen",
+        "Кухня"
+      ],
+      [
+        "dining",
+        "Столовая"
+      ],
+      [
+        "main",
+        "Мастер-спальня"
+      ],
+      [
+        "bed",
+        "Изголовье"
+      ],
+      [
+        "first",
+        "Первая детская"
+      ],
+      [
+        "desk",
+        "Стол у окна"
+      ],
+      [
+        "second",
+        "Вторая детская"
+      ],
+      [
+        "play",
+        "Учебная зона"
+      ],
+      [
+        "bath",
+        "Ванная"
+      ],
+      [
+        "sink",
+        "Умывальник"
+      ],
+      [
+        "ward",
+        "Гардеробная"
+      ],
+      [
+        "shower",
+        "Личный санузел"
+      ],
+      [
+        "terrace",
+        "Терраса"
+      ]
+    ],
+    "descriptions": {
+      "entry": "Шкаф и банкетка по сторонам от прохода.",
+      "lounge": "Зону отдыха выделяют ковёр и контурный свет.",
+      "sofa": "Из гостиной видна остеклённая терраса.",
+      "kitchen": "Мойка расположена у окна.",
+      "dining": "Два подвеса выделяют стол на шесть мест.",
+      "main": "У спальни есть собственный санузел и гардероб.",
+      "bed": "Свет для чтения по обе стороны кровати.",
+      "first": "Светлый текстиль с шалфейным акцентом.",
+      "desk": "Дневной свет попадает прямо на рабочую поверхность.",
+      "second": "Тёплые оттенки ткани и деревянные детали.",
+      "play": "Полка на стене рядом со столом оставляет больше места для занятий.",
+      "bath": "Высокое окно даёт свет в душевой зоне.",
+      "sink": "Под тумбой остаётся место для уборки.",
+      "ward": "Три секции шкафа и открытые полки.",
+      "shower": "Компактная тумба с чашей и зеркало с подсветкой.",
+      "terrace": "Кресла у остекления и круглый столик для чая."
+    },
+    "markup": "<section class=\"package-17326\" aria-label=\"Два альбома в комплекте\"><h2 class=\"package-title\">В стоимость входят два альбома</h2><section class=\"book-section architecture\" aria-label=\"Архитектурный проект\"><div class=\"book-meta\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2 11 12 3l10 8M5 9v12h14V9M10 21v-7h4v7\"/></svg><strong>Альбом 01</strong><span>15&nbsp;страниц</span></div><h3>Архитектурный проект</h3><ul class=\"book-key\"><li>Общие данные и обмерный план</li><li>Фасады, разрезы и внешние виды дома</li><li>Фундамент и кровля</li></ul><details class=\"contents\"><summary>Состав архитектурного проекта<svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><table aria-label=\"Состав архитектурного проекта\"><thead><tr><th scope=\"col\">Раздел</th><th scope=\"col\">Страниц</th></tr></thead><tbody><tr><th scope=\"row\">Общие данные</th><td>1</td></tr><tr><th scope=\"row\">Обмерные планы</th><td>1</td></tr><tr><th scope=\"row\">Планы фундаментов</th><td>1</td></tr><tr><th scope=\"row\">Фасады</th><td>4</td></tr><tr><th scope=\"row\">Разрезы</th><td>1</td></tr><tr><th scope=\"row\">Планы кровли</th><td>1</td></tr><tr><th scope=\"row\">Визуализации</th><td>6</td></tr></tbody><tfoot><tr><th scope=\"row\">Всего</th><td>15</td></tr></tfoot></table></details></section><section class=\"book-section interiors\" aria-label=\"Дизайн интерьера. Концепция\"><div class=\"book-meta\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 11V7a2 2 0 012-2h14a2 2 0 012 2v4 M5 16v-3a2 2 0 00-4 0v5a2 2 0 002 2h18a2 2 0 002-2v-5a2 2 0 00-4 0v3H5z M5 20v2m14-2v2M12 5v7\"/></svg><strong>Альбом 02</strong><span>68&nbsp;страниц</span></div><h3>Дизайн интерьера. Концепция</h3><p class=\"book-lead\">Кухня и гостиная связаны с остеклённой террасой. В доме две детские с рабочими местами у окон и спальня с собственным санузлом и гардеробной.</p><ul class=\"book-key\"><li>Визуализации и расстановка мебели</li><li>Отделка стен, пола и потолков</li><li>Парящие потолки, треки и световые линии по контуру</li><li>Подбор светильников, выключатели и розетки</li><li>Развёртки стен и чертежи мебели на заказ</li></ul><details class=\"contents\"><summary>Состав альбома интерьера<svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><table aria-label=\"Состав альбома интерьера\"><thead><tr><th scope=\"col\">Раздел</th><th scope=\"col\">Страниц</th></tr></thead><tbody><tr><th scope=\"row\">Обложка, содержание и концепция</th><td>3</td></tr><tr><th scope=\"row\">Общие планы, проёмы и отделка</th><td>4</td></tr><tr><th scope=\"row\">Свет, электрика, сантехника и оборудование</th><td>4</td></tr><tr><th scope=\"row\">Размерные планы мебели</th><td>12</td></tr><tr><th scope=\"row\">Развёртки стен</th><td>12</td></tr><tr><th scope=\"row\">Схемы освещения и выводов</th><td>12</td></tr><tr><th scope=\"row\">Визуализации помещений и террасы</th><td>14</td></tr><tr><th scope=\"row\">Заказная мебель</th><td>5</td></tr><tr><th scope=\"row\">Сечения потолков и узлы примыканий</th><td>2</td></tr></tbody><tfoot><tr><th scope=\"row\">Всего с обложкой</th><td>68</td></tr></tfoot></table></details><details class=\"glance\"><summary><span class=\"hero-strip\"><img src=\"tours/15526/assets15526/thumb-s-lounge.jpg?v=d261216\" alt=\"\" loading=\"lazy\"></span><span class=\"gallery-label\">Интерьеры дома<span>16 видов</span></span><svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><div class=\"samples\"><p class=\"concept-intro\">В гостиной предусмотрены треки, над столом два подвеса. В спальнях свет мягко очерчивает потолок.</p><div class=\"sample-hero\"><img alt=\"\" draggable=\"false\"><i aria-label=\"ARHITTEK\"></i><span aria-live=\"polite\"></span></div><div class=\"sample-list\"></div><p class=\"room-description\" aria-live=\"polite\"></p></div></details><p class=\"book-note\">Концепция показывает один из вариантов обустройства дома. Размеры и привязки ориентировочные. Для ремонта и заказа мебели нужны обмеры и рабочие чертежи.</p></section></section>"
   }
 ];
 const lookup=new Map(projects.map(p=>[p.id,p]));
