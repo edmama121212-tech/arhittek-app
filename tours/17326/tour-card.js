@@ -1349,6 +1349,70 @@ const projects=[
       "porch": "Переход между прихожей и холлом через наружные двери."
     },
     "markup": "<section class=\"package-17326\" aria-label=\"Два альбома в комплекте\"><h2 class=\"package-title\">В стоимость входят два альбома</h2><section class=\"book-section architecture\" aria-label=\"Архитектурный проект\"><div class=\"book-meta\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2 11 12 3l10 8M5 9v12h14V9M10 21v-7h4v7\"/></svg><strong>Альбом 01</strong><span>29&nbsp;страниц</span></div><h3>Архитектурный проект</h3><ul class=\"book-key\"><li>Планировочные решения, проёмы и размеры</li><li>Фасады и внешние виды дома</li><li>Конструктивные и архитектурные чертежи</li></ul><details class=\"contents\"><summary>Состав архитектурного проекта<svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><table aria-label=\"Состав архитектурного проекта\"><thead><tr><th scope=\"col\">Раздел</th><th scope=\"col\">Страниц</th></tr></thead><tbody><tr><th scope=\"row\">Обложка</th><td>1</td></tr><tr><th scope=\"row\">Ведомость чертежей</th><td>1</td></tr><tr><th scope=\"row\">Общие данные</th><td>1</td></tr><tr><th scope=\"row\">Обмерный план 1-го этажа</th><td>1</td></tr><tr><th scope=\"row\">Генеральный план</th><td>1</td></tr><tr><th scope=\"row\">Маркировочный план</th><td>1</td></tr><tr><th scope=\"row\">Спецификация дверей и окон</th><td>1</td></tr><tr><th scope=\"row\">Фасады</th><td>4</td></tr><tr><th scope=\"row\">Фундаменты</th><td>2</td></tr><tr><th scope=\"row\">Кладочный план</th><td>1</td></tr><tr><th scope=\"row\">Разрезы</th><td>2</td></tr><tr><th scope=\"row\">3D</th><td>1</td></tr><tr><th scope=\"row\">Лестницы</th><td>1</td></tr><tr><th scope=\"row\">Кровля</th><td>1</td></tr><tr><th scope=\"row\">Общие виды</th><td>10</td></tr></tbody><tfoot><tr><th scope=\"row\">Всего</th><td>29</td></tr></tfoot></table></details></section><section class=\"book-section interiors\" aria-label=\"Дизайн интерьера. Концепция\"><div class=\"book-meta\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 11V7a2 2 0 012-2h14a2 2 0 012 2v4 M5 16v-3a2 2 0 00-4 0v5a2 2 0 002 2h18a2 2 0 002-2v-5a2 2 0 00-4 0v3H5z M5 20v2m14-2v2M12 5v7\"/></svg><strong>Альбом 02</strong><span>82&nbsp;страницы</span></div><h3>Дизайн интерьера. Концепция</h3><p class=\"book-lead\">Тёплый дуб, светлые стеновые рамки и латунь</p><ul class=\"book-key\"><li>Визуализации и расстановка мебели</li><li>Отделка стен, пола и потолков</li><li>Концептуальный дизайн интерьера в комплекте. Планировки, размеры, свет и инженерные точки необходимо сверить по месту до ремонта и заказа мебели. Существующий объём за пределами экспликации не входит в альбом.</li><li>Подбор светильников, выключатели и розетки</li><li>Развёртки стен и чертежи мебели на заказ</li></ul><details class=\"contents\"><summary>Состав альбома интерьера<svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><table aria-label=\"Состав альбома интерьера\"><thead><tr><th scope=\"col\">Раздел</th><th scope=\"col\">Страниц</th></tr></thead><tbody><tr><th scope=\"row\">Концепция и исходные данные</th><td>4</td></tr><tr><th scope=\"row\">Планы и проёмы</th><td>3</td></tr><tr><th scope=\"row\">Отделка и потолки</th><td>4</td></tr><tr><th scope=\"row\">Освещение и электрика</th><td>5</td></tr><tr><th scope=\"row\">Оборудование и маршрут</th><td>2</td></tr><tr><th scope=\"row\">Мебель и размеры помещений</th><td>10</td></tr><tr><th scope=\"row\">Развёртки стен помещений</th><td>10</td></tr><tr><th scope=\"row\">Свет и электрика по помещениям</th><td>10</td></tr><tr><th scope=\"row\">Визуализации помещений и галереи</th><td>23</td></tr><tr><th scope=\"row\">Заказная мебель</th><td>7</td></tr><tr><th scope=\"row\">Детали монтажа и сечения профилей</th><td>4</td></tr></tbody><tfoot><tr><th scope=\"row\">Всего с обложкой</th><td>82</td></tr></tfoot></table></details><details class=\"glance\"><summary><span class=\"hero-strip\"><img src=\"tours/11825/assets11825/thumb-s-living.jpg?v=d261217\" alt=\"\" loading=\"lazy\"></span><span class=\"gallery-label\">Интерьеры дома<span>13 видов</span></span><svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><div class=\"samples\"><p class=\"concept-intro\">Семейная концепция для одноэтажного дома площадью 215,08 м²: светлая современная классика, гипсовый карниз, тёплые деревянные фактуры, латунные детали и уютные световые сценарии. Гостиная, отдельная кухня, три спальни, санузел, кладовая, прихожая, коридор и семейный холл разработаны в единой модели.</p><div class=\"sample-hero\"><img alt=\"\" draggable=\"false\"><i aria-label=\"ARHITTEK\"></i><span aria-live=\"polite\"></span></div><div class=\"sample-list\"></div><p class=\"room-description\" aria-live=\"polite\"></p></div></details><p class=\"book-note\">Концепция показывает один из вариантов обустройства дома. Размеры и привязки ориентировочные. Для ремонта и заказа мебели нужны обмеры и рабочие чертежи.</p></section></section>"
+  },
+  {
+    "id": "41bb3fa4-6b84-40c5-8f76-f1d40f3bb64b",
+    "number": "11125",
+    "pictures": [
+      [
+        "living",
+        "Кухня-гостиная"
+      ],
+      [
+        "bed2",
+        "Спальня 2"
+      ],
+      [
+        "bed3",
+        "Спальня 3"
+      ],
+      [
+        "bed4",
+        "Спальня 4"
+      ],
+      [
+        "bath",
+        "Санузел"
+      ],
+      [
+        "wc",
+        "Туалет"
+      ],
+      [
+        "utility",
+        "Котельная"
+      ],
+      [
+        "entry",
+        "Тамбур"
+      ],
+      [
+        "hall",
+        "Прихожая"
+      ],
+      [
+        "terrace",
+        "Терраса"
+      ],
+      [
+        "kitchen",
+        "Кухня и столовая"
+      ]
+    ],
+    "descriptions": {
+      "living": "Единая 3D-модель; Инженерная доска светлый дуб, прямой ряд 180 мм, матовое масло; Парящий потолок +2860; отступ 95 мм, скрытая LED 3000 К",
+      "bed2": "Единая 3D-модель; Инженерная доска светлый дуб, прямой ряд 180 мм, матовое масло; Теневое примыкание 18 мм, +2920, без скрытой подсветки",
+      "bed3": "Единая 3D-модель; Инженерная доска светлый дуб, прямой ряд 180 мм, матовое масло; Теневое примыкание 18 мм, +2920, без скрытой подсветки",
+      "bed4": "Единая 3D-модель; Инженерная доска светлый дуб, прямой ряд 180 мм, матовое масло; Теневое примыкание 18 мм, +2920, без скрытой подсветки",
+      "bath": "Единая 3D-модель; Керамогранит 600×600, влажные и технические зоны, противоскользящий; Прямое примыкание +2940, влагостойкое в мокрых зонах",
+      "wc": "Единая 3D-модель; Керамогранит 600×600, влажные и технические зоны, противоскользящий; Прямое примыкание +2940, влагостойкое в мокрых зонах",
+      "utility": "Единая 3D-модель; Керамогранит 600×600, влажные и технические зоны, противоскользящий; Прямое примыкание +2940, влагостойкое в мокрых зонах",
+      "entry": "Единая 3D-модель; Керамогранит Greige 600×600, матовый; Прямое примыкание +2940, влагостойкое в мокрых зонах",
+      "hall": "Единая 3D-модель; Керамогранит Greige 600×600, матовый; Парящий потолок +2860; отступ 95 мм, скрытая LED 3000 К",
+      "terrace": "Единая 3D-модель; Террасная доска 148 мм, наружное применение; Терраса под открытым навесом; высота по АР и фактическому скату",
+      "kitchen": "Рабочая зона по АР-05, отдельное освещение."
+    },
+    "markup": "<section class=\"package-17326\" aria-label=\"Два альбома в комплекте\"><h2 class=\"package-title\">В стоимость входят два альбома</h2><section class=\"book-section architecture\" aria-label=\"Архитектурный проект\"><div class=\"book-meta\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2 11 12 3l10 8M5 9v12h14V9M10 21v-7h4v7\"/></svg><strong>Альбом 01</strong><span>20&nbsp;страниц</span></div><h3>Архитектурный проект</h3><ul class=\"book-key\"><li>Планировочные решения, проёмы и размеры</li><li>Фасады и внешние виды дома</li><li>Конструктивные и архитектурные чертежи</li></ul><details class=\"contents\"><summary>Состав архитектурного проекта<svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><table aria-label=\"Состав архитектурного проекта\"><thead><tr><th scope=\"col\">Раздел</th><th scope=\"col\">Страниц</th></tr></thead><tbody><tr><th scope=\"row\">Обложка</th><td>1</td></tr><tr><th scope=\"row\">Ведомость чертежей и общие данные</th><td>1</td></tr><tr><th scope=\"row\">Генеральный план</th><td>1</td></tr><tr><th scope=\"row\">План зонирования</th><td>1</td></tr><tr><th scope=\"row\">Коммуникации</th><td>1</td></tr><tr><th scope=\"row\">Фасады</th><td>4</td></tr><tr><th scope=\"row\">Кладочный план</th><td>1</td></tr><tr><th scope=\"row\">Кровля</th><td>1</td></tr><tr><th scope=\"row\">3D аксонометрия</th><td>1</td></tr><tr><th scope=\"row\">Разрезы</th><td>3</td></tr><tr><th scope=\"row\">Общие виды</th><td>5</td></tr></tbody><tfoot><tr><th scope=\"row\">Всего</th><td>20</td></tr></tfoot></table></details></section><section class=\"book-section interiors\" aria-label=\"Дизайн интерьера. Концепция\"><div class=\"book-meta\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 11V7a2 2 0 012-2h14a2 2 0 012 2v4 M5 16v-3a2 2 0 00-4 0v5a2 2 0 002 2h18a2 2 0 002-2v-5a2 2 0 00-4 0v3H5z M5 20v2m14-2v2M12 5v7\"/></svg><strong>Альбом 02</strong><span>44&nbsp;страницы</span></div><h3>Дизайн интерьера. Концепция</h3><p class=\"book-lead\">Светлый интерьер, дерево, лаконичные теневые потолки и отдельные сценарии света.</p><ul class=\"book-key\"><li>Визуализации и расстановка мебели</li><li>Отделка стен, пола и потолков</li><li>Тёплый современный минимализм с натуральным деревом. Одноэтажный дом, широкие симметричные остеклённые проёмы, деревянный акцент фасада, низкая двускатная кровля 17°. Светлый дуб, молочный матовый керамогранит, тёплая серая штукатурка, льняной текстиль, скрытый свет в нише общей зоны, локальные световые сценарии. Не имитировать наклонный потолок без подтверждения разреза; учитывать главную балку. Концепция не заменяет рабочий дизайн-проект; размеры и инженерные решения проверить по месту.</li><li>Подбор светильников, выключатели и розетки</li><li>Развёртки стен и чертежи мебели на заказ</li></ul><details class=\"contents\"><summary>Состав альбома интерьера<svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><table aria-label=\"Состав альбома интерьера\"><thead><tr><th scope=\"col\">Раздел</th><th scope=\"col\">Страниц</th></tr></thead><tbody><tr><th scope=\"row\">Концепция и исходные данные</th><td>2</td></tr><tr><th scope=\"row\">Планы по этажам</th><td>6</td></tr><tr><th scope=\"row\">Визуализации и мебель</th><td>11</td></tr><tr><th scope=\"row\">Индивидуальные развёртки</th><td>10</td></tr><tr><th scope=\"row\">Ведомости и спецификации</th><td>10</td></tr><tr><th scope=\"row\">Конструктивные узлы концепции</th><td>4</td></tr><tr><th scope=\"row\">Состав альбома</th><td>1</td></tr></tbody><tfoot><tr><th scope=\"row\">Всего с обложкой</th><td>44</td></tr></tfoot></table></details><details class=\"glance\"><summary><span class=\"hero-strip\"><img src=\"tours/11125/assets11125/thumb-s-living.jpg?v=d261217\" alt=\"\" loading=\"lazy\"></span><span class=\"gallery-label\">Интерьеры дома<span>11 видов</span></span><svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><div class=\"samples\"><p class=\"concept-intro\">Концепция по всем помещениям и открытой террасе; планы, развёртки, ведомости и спецификации.</p><div class=\"sample-hero\"><img alt=\"\" draggable=\"false\"><i aria-label=\"ARHITTEK\"></i><span aria-live=\"polite\"></span></div><div class=\"sample-list\"></div><p class=\"room-description\" aria-live=\"polite\"></p></div></details><p class=\"book-note\">Концепция показывает один из вариантов обустройства дома. Размеры и привязки ориентировочные. Для ремонта и заказа мебели нужны обмеры и рабочие чертежи.</p></section></section>"
   }
 ];
 const lookup=new Map(projects.map(p=>[p.id,p]));
