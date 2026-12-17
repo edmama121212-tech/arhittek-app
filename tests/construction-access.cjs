@@ -17,8 +17,11 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
   for(const [key,file]of[['xlsx@','xlsx/dist/xlsx.full.min.js'],['jspdf@','jspdf/dist/jspdf.umd.min.js'],['jspdf-autotable@','jspdf-autotable/dist/jspdf.plugin.autotable.min.js']])if(u.href.includes(key))return route.fulfill({path:path.join(root,'node_modules',file),contentType:'text/javascript'});
   return route.fulfill({body:'',contentType:'text/javascript'});
  });
- const page=await context.newPage(),results=[],errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const results=[],errors=[];let page;
  async function fresh(){
+  // Recreate the document to isolate each actor and any pending invoice UI navigation.
+  if(page)await page.close();
+  page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
   await page.goto('https://app.test/');await page.waitForFunction(()=>state.financialDataReady&&typeof canAccessConstructionProject==='function');await page.waitForTimeout(80);
   await page.evaluate(async()=>{
    __db.employees.push({id:'foreman',name:'Прораб',role:'Прораб',active:true,can_see_construction:true},{id:'colleague',name:'Другой прораб',role:'Прораб',active:true,can_see_construction:true});
@@ -214,4 +217,4 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
   return [foreign,own,admin,oldFloor,__writes.length,JSON.stringify(__db.projects)===before];
  },[false,false,false,false,0,true]);
  await browser.close();console.log(JSON.stringify({passed:results.filter(r=>r.pass).length,total:results.length,failed:results.filter(r=>!r.pass),errors},null,2));if(results.some(r=>!r.pass)||errors.length)process.exitCode=1;
-})().catch(e=>{console.error(e);process.exitCode=1;});
+})().catch(e=>{console.error(e);process.exit(1);});

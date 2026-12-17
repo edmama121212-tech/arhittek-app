@@ -189,7 +189,8 @@
     "construction-operations.js": [
       "src/features/construction/customer-unread.js",
       "src/features/construction/construction-operations.js",
-      "src/features/construction/construction-attachments.js"
+      "src/features/construction/construction-attachments.js",
+      "src/features/construction/schedule-host.js"
     ],
     "construction-workflow.js": [
       "src/features/construction/construction-workflow.js"
@@ -253,6 +254,17 @@
     ],
     "data-deletion.html": [
       "src/features/instagram/data-deletion.html"
+    ],
+    "construction-schedule.html": [
+      "src/features/construction/schedule/head.html",
+      "src/features/construction/schedule/screen.css",
+      "src/features/construction/schedule/body.html",
+      "src/features/construction/schedule/dates.js",
+      "src/features/construction/schedule/calendar.js",
+      "src/features/construction/schedule/sync.js",
+      "src/features/construction/schedule/editor.js",
+      "src/features/construction/schedule/events.js",
+      "src/features/construction/schedule/end.html"
     ]
   }
 }

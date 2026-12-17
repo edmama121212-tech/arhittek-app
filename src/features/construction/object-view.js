@@ -194,14 +194,24 @@ function renderObjTabs(){
   const tabs = [
     {id:'materials', label:'📦 Материалы'},
     {id:'works', label:'🔨 Работы'},
+    {id:'schedule', label:'📅 График'},
     {id:'add', label:'+ Добавить'},
     {id:'photos', label:'📷 Фото'},
     {id:'audit', label:'🔍 Сверка'},
   ];
-  el.innerHTML = tabs.map(t=>`<button type="button" aria-pressed="${activeObjTab===t.id}" class="filter-chip ${activeObjTab===t.id?'active':''}" onclick="switchObjTab('${t.id}')">${t.label}</button>`).join('');
+  el.innerHTML = tabs.map(t=>{
+    const attrs=t.id==='schedule'?'id="objScheduleBtn" aria-haspopup="dialog" aria-label="График"':`aria-pressed="${activeObjTab===t.id}"`;
+    return `<button type="button" ${attrs} class="filter-chip ${activeObjTab===t.id?'active':''}" onclick="switchObjTab('${t.id}')">${t.label}</button>`;
+  }).join('');
 }
 
 function switchObjTab(tab){
+  // Opening the planner must leave the selected tab and its unsaved fields intact.
+  if(tab==='schedule'){
+    if(window.ARHITTEKSchedule)window.ARHITTEKSchedule.open(currentObjectId);
+    else showToast('Не удалось загрузить график. Обновите приложение.');
+    return;
+  }
   activeObjTab = tab;
   renderObjTabs();
   renderObjTabContent();
