@@ -715,7 +715,7 @@ async function auditProfile(browser, engine, profile, report) {
       assert.equal(await frame.locator('.package-17326').count(), 1);
       await frame.locator('.tab').filter({ hasText: '1-й этаж' }).click();
       await frame.locator('.panel.active .plan-img').waitFor();
-      for (const [type, pages] of [['architecture', '21'], ['interiors', '61']]) {
+      for (const [type, pages] of [['architecture', '21'], ['interiors', '65']]) {
         const contents = frame.locator('.' + type + ' .contents');
         await contents.locator('summary').click();
         assert.equal(await contents.locator('tfoot td').innerText(), pages);
