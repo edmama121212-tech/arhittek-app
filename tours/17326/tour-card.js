@@ -1032,6 +1032,125 @@ const projects=[
       "stairs-landing": "Дубовые ступени и бронзовое ограждение, два марша; отметки требуют сверки."
     },
     "markup": "<section class=\"package-17326\" aria-label=\"Два альбома в комплекте\"><h2 class=\"package-title\">В стоимость входят два альбома</h2><section class=\"book-section architecture\" aria-label=\"Архитектурный проект\"><div class=\"book-meta\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2 11 12 3l10 8M5 9v12h14V9M10 21v-7h4v7\"/></svg><strong>Альбом 01</strong><span>24&nbsp;страницы</span></div><h3>Архитектурный проект</h3><ul class=\"book-key\"><li>Планировочные решения, проёмы и размеры</li><li>Фасады и внешние виды дома</li><li>Конструктивные и архитектурные чертежи</li></ul><details class=\"contents\"><summary>Состав архитектурного проекта<svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><table aria-label=\"Состав архитектурного проекта\"><thead><tr><th scope=\"col\">Раздел</th><th scope=\"col\">Страниц</th></tr></thead><tbody><tr><th scope=\"row\">Обложка</th><td>1</td></tr><tr><th scope=\"row\">Ведомость чертежей</th><td>1</td></tr><tr><th scope=\"row\">Генеральный план</th><td>1</td></tr><tr><th scope=\"row\">План мебели</th><td>1</td></tr><tr><th scope=\"row\">Маркировочный план</th><td>1</td></tr><tr><th scope=\"row\">Спецификация оконных проёмов</th><td>1</td></tr><tr><th scope=\"row\">Спецификация дверных проёмов</th><td>1</td></tr><tr><th scope=\"row\">Фасады</th><td>4</td></tr><tr><th scope=\"row\">Планы фундаментов</th><td>2</td></tr><tr><th scope=\"row\">Кладочные планы</th><td>2</td></tr><tr><th scope=\"row\">Разрезы</th><td>3</td></tr><tr><th scope=\"row\">Сечения и узлы</th><td>1</td></tr><tr><th scope=\"row\">Лестница</th><td>1</td></tr><tr><th scope=\"row\">Схемы перекрытий</th><td>2</td></tr><tr><th scope=\"row\">Объёмный план</th><td>1</td></tr><tr><th scope=\"row\">План кровли</th><td>1</td></tr></tbody><tfoot><tr><th scope=\"row\">Всего</th><td>24</td></tr></tfoot></table></details></section><section class=\"book-section interiors\" aria-label=\"Дизайн интерьера. Концепция\"><div class=\"book-meta\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 11V7a2 2 0 012-2h14a2 2 0 012 2v4 M5 16v-3a2 2 0 00-4 0v5a2 2 0 002 2h18a2 2 0 002-2v-5a2 2 0 00-4 0v3H5z M5 20v2m14-2v2M12 5v7\"/></svg><strong>Альбом 02</strong><span>72&nbsp;страницы</span></div><h3>Дизайн интерьера. Концепция</h3><p class=\"book-lead\">Тёплый интерьер по двум жилым этажам с закрытой верандой и бронзовым ограждением лестницы.</p><ul class=\"book-key\"><li>Визуализации и расстановка мебели</li><li>Отделка стен, пола и потолков</li><li>Сдержанная современная неоклассика. Белые фасадные пилястры и горизонтальные пояса, крупные витражи первого этажа и ритмические парные окна второго — основание для светлой симметричной композиции, деликатных гипсовых карнизов, дуба, бронзы, тёплого льна. Молдинги только на свободных акцентных стенах; без треков, обильной позолоты и барокко. Концепция не заменяет рабочий дизайн-проект; размеры и инженерные решения проверить по месту.</li><li>Подбор светильников, выключатели и розетки</li><li>Развёртки стен и чертежи мебели на заказ</li></ul><details class=\"contents\"><summary>Состав альбома интерьера<svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><table aria-label=\"Состав альбома интерьера\"><thead><tr><th scope=\"col\">Раздел</th><th scope=\"col\">Страниц</th></tr></thead><tbody><tr><th scope=\"row\">Концепция и исходные данные</th><td>2</td></tr><tr><th scope=\"row\">Планы по этажам</th><td>12</td></tr><tr><th scope=\"row\">Визуализации и мебель</th><td>19</td></tr><tr><th scope=\"row\">Индивидуальные развёртки</th><td>21</td></tr><tr><th scope=\"row\">Ведомости и спецификации</th><td>14</td></tr><tr><th scope=\"row\">Конструктивные узлы концепции</th><td>3</td></tr><tr><th scope=\"row\">Состав альбома</th><td>1</td></tr></tbody><tfoot><tr><th scope=\"row\">Всего с обложкой</th><td>72</td></tr></tfoot></table></details><details class=\"glance\"><summary><span class=\"hero-strip\"><img src=\"tours/15126/assets15126/thumb-s-kitchen.jpg?v=d261217\" alt=\"\" loading=\"lazy\"></span><span class=\"gallery-label\">Интерьеры дома<span>19 видов</span></span><svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><div class=\"samples\"><p class=\"concept-intro\">Визуализации, подробные планы, развёртки, ведомости и спецификации по обоим этажам.</p><div class=\"sample-hero\"><img alt=\"\" draggable=\"false\"><i aria-label=\"ARHITTEK\"></i><span aria-live=\"polite\"></span></div><div class=\"sample-list\"></div><p class=\"room-description\" aria-live=\"polite\"></p></div></details><p class=\"book-note\">Концепция показывает один из вариантов обустройства дома. Размеры и привязки ориентировочные. Для ремонта и заказа мебели нужны обмеры и рабочие чертежи.</p></section></section>"
+  },
+  {
+    "id": "390c342c-d1f0-4be1-b659-70ef9faab647",
+    "number": "14125",
+    "pictures": [
+      [
+        "entry",
+        "Главный вход"
+      ],
+      [
+        "hall-s",
+        "Парадный холл"
+      ],
+      [
+        "hall-mid",
+        "Холл и лестница"
+      ],
+      [
+        "lounge-n",
+        "Зал"
+      ],
+      [
+        "lounge",
+        "Гостиная"
+      ],
+      [
+        "bed-master",
+        "Спальня хозяев"
+      ],
+      [
+        "bath-master",
+        "Санузел спальни"
+      ],
+      [
+        "kids",
+        "Детская"
+      ],
+      [
+        "bath",
+        "Общий санузел"
+      ],
+      [
+        "store",
+        "Кладовая при холле"
+      ],
+      [
+        "laundry",
+        "Прачечная"
+      ],
+      [
+        "guest",
+        "Спальня"
+      ],
+      [
+        "dining",
+        "Кухня-столовая"
+      ],
+      [
+        "cook",
+        "Варочная"
+      ],
+      [
+        "pantry",
+        "Продуктовая кладовая"
+      ],
+      [
+        "terrace",
+        "Крытая терраса"
+      ],
+      [
+        "stair-turn",
+        "Лестница"
+      ],
+      [
+        "bhall-media",
+        "Холл цоколя"
+      ],
+      [
+        "bguest2",
+        "Спальня 2 цоколя"
+      ],
+      [
+        "bguest3",
+        "Спальня 3 цоколя"
+      ],
+      [
+        "boffice",
+        "Кабинет цоколя"
+      ],
+      [
+        "bchild",
+        "Детская цоколя"
+      ]
+    ],
+    "descriptions": {
+      "entry": "Портик и вход в парадный холл; сохранена геометрия входа.",
+      "hall-s": "Светлый каменный пол, карниз, молдинги и люстры.",
+      "hall-mid": "Марш в цоколь и светлые стеновые молдинги.",
+      "lounge-n": "Светлые диваны, арочные окна, тёплый дуб и классический свет.",
+      "lounge": "Медиатумба, мебель и отделка стен.",
+      "bed-master": "Кровать, хранение и сдержанные текстильные акценты.",
+      "bath-master": "Душевой уголок, подвесной унитаз и тумба с чашей.",
+      "kids": "Спальное место, зона занятий и шкаф в существующей нише.",
+      "bath": "Ванна, тумба и верхнее окно.",
+      "store": "Открытое и закрытое хранение.",
+      "laundry": "Колонна стиральной и сушильной машин, мойка, шкафы.",
+      "guest": "Тёплые материалы, двуспальная кровать, шкаф.",
+      "dining": "Стол на 10 мест, сервировочная линия и буфет.",
+      "cook": "Отдельная рабочая кухня с островом и мойкой.",
+      "pantry": "Стеллажи и шкаф для хранения.",
+      "terrace": "Выход из столовой на существующую террасу.",
+      "stair-turn": "Связь первого этажа с цоколем по существующей лестнице.",
+      "bhall-media": "Медиа-зона, тёплая отделка и лаконичные профили.",
+      "bguest2": "Концептуальный спальный интерьер, необходима проверка пригодности.",
+      "bguest3": "Мебель, тёплый свет, лаконичный карниз.",
+      "boffice": "Рабочее место, библиотека, отдельный свет.",
+      "bchild": "Концептуальная игровая, хранение игрушек и рабочий стол."
+    },
+    "markup": "<section class=\"package-17326\" aria-label=\"Два альбома в комплекте\"><h2 class=\"package-title\">В стоимость входят два альбома</h2><section class=\"book-section architecture\" aria-label=\"Архитектурный проект\"><div class=\"book-meta\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2 11 12 3l10 8M5 9v12h14V9M10 21v-7h4v7\"/></svg><strong>Альбом 01</strong><span>29&nbsp;страниц</span></div><h3>Архитектурный проект</h3><ul class=\"book-key\"><li>Планировочные решения, проёмы и размеры</li><li>Фасады и внешние виды дома</li><li>Конструктивные и архитектурные чертежи</li></ul><details class=\"contents\"><summary>Состав архитектурного проекта<svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><table aria-label=\"Состав архитектурного проекта\"><thead><tr><th scope=\"col\">Раздел</th><th scope=\"col\">Страниц</th></tr></thead><tbody><tr><th scope=\"row\">Обложка</th><td>1</td></tr><tr><th scope=\"row\">Ведомость чертежей</th><td>1</td></tr><tr><th scope=\"row\">Общие данные</th><td>1</td></tr><tr><th scope=\"row\">Поэтажные планы</th><td>1</td></tr><tr><th scope=\"row\">Маркировочные планы</th><td>1</td></tr><tr><th scope=\"row\">Спецификация элементов заполнения оконных и дверных проёмов</th><td>1</td></tr><tr><th scope=\"row\">Фасады</th><td>4</td></tr><tr><th scope=\"row\">Планы фундаментов</th><td>2</td></tr><tr><th scope=\"row\">Кладочные планы</th><td>2</td></tr><tr><th scope=\"row\">Разрезы</th><td>2</td></tr><tr><th scope=\"row\">Перекрытие 1 этажа</th><td>1</td></tr><tr><th scope=\"row\">Лестницы</th><td>1</td></tr><tr><th scope=\"row\">Планы кровли</th><td>1</td></tr><tr><th scope=\"row\">Элементы кровли</th><td>1</td></tr><tr><th scope=\"row\">Визуализации</th><td>9</td></tr></tbody><tfoot><tr><th scope=\"row\">Всего</th><td>29</td></tr></tfoot></table></details></section><section class=\"book-section interiors\" aria-label=\"Дизайн интерьера. Концепция\"><div class=\"book-meta\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 11V7a2 2 0 012-2h14a2 2 0 012 2v4 M5 16v-3a2 2 0 00-4 0v5a2 2 0 002 2h18a2 2 0 002-2v-5a2 2 0 00-4 0v3H5z M5 20v2m14-2v2M12 5v7\"/></svg><strong>Альбом 02</strong><span>112&nbsp;страниц</span></div><h3>Дизайн интерьера. Концепция</h3><p class=\"book-lead\">Концепция интерьера включена в комплект с архитектурным проектом. Решения, размеры и инженерные привязки нужно уточнить после обмера и обследования на месте.</p><ul class=\"book-key\"><li>Визуализации и расстановка мебели</li><li>Отделка стен, пола и потолков</li><li>Неоклассические молдинги, гипсовые карнизы, люстры и локальный свет</li><li>Подбор светильников, выключатели и розетки</li><li>Развёртки стен и чертежи мебели на заказ</li></ul><details class=\"contents\"><summary>Состав альбома интерьера<svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><table aria-label=\"Состав альбома интерьера\"><thead><tr><th scope=\"col\">Раздел</th><th scope=\"col\">Страниц</th></tr></thead><tbody><tr><th scope=\"row\">Концепция</th><td>3</td></tr><tr><th scope=\"row\">Планы и ведомости</th><td>20</td></tr><tr><th scope=\"row\">Помещения</th><td>73</td></tr><tr><th scope=\"row\">Ведомости и узлы</th><td>13</td></tr><tr><th scope=\"row\">Содержание</th><td>3</td></tr></tbody><tfoot><tr><th scope=\"row\">Всего с обложкой</th><td>112</td></tr></tfoot></table></details><details class=\"glance\"><summary><span class=\"hero-strip\"><img src=\"tours/14125/assets14125/thumb-s-entry.jpg?v=d261217\" alt=\"\" loading=\"lazy\"></span><span class=\"gallery-label\">Интерьеры дома<span>22 вида</span></span><svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><div class=\"samples\"><p class=\"concept-intro\">Сдержанная неоклассика для дома с арочными окнами и светлым портиком. Дуб, орех, матовая бронза и гипсовые карнизы в парадных комнатах; лаконичные профили и тёплый свет в цоколе.</p><div class=\"sample-hero\"><img alt=\"\" draggable=\"false\"><i aria-label=\"ARHITTEK\"></i><span aria-live=\"polite\"></span></div><div class=\"sample-list\"></div><p class=\"room-description\" aria-live=\"polite\"></p></div></details><p class=\"book-note\">Концепция показывает один из вариантов обустройства дома. Размеры и привязки ориентировочные. Для ремонта и заказа мебели нужны обмеры и рабочие чертежи.</p></section></section>"
   }
 ];
 const lookup=new Map(projects.map(p=>[p.id,p]));
