@@ -99,13 +99,51 @@ async function checkWidth(page, frame, form = false) {
   }
 }
 
-async function open(page, all = false) {
-  await page.locator(all ? '#constructionScheduleAll' : '#objScheduleBtn').click();
+async function checkEntry(page) {
+  const entry = page.locator('#view-object #objScheduleBtn');
+  assert.equal(await page.locator('#constructionScheduleAll, #objTabs #objScheduleBtn').count(), 0);
+  assert.equal(await page.getByText('Общий график', {exact:true}).count(), 0);
+  assert.equal(await entry.count(), 1);
+  assert.match(await entry.textContent(), /График работ/);
+  for (const [width,height] of cases) {
+    await page.setViewportSize({width,height});
+    // Measure before clicking. Playwright would otherwise scroll a hidden tab into view.
+    const position = await entry.evaluate(async button => {
+      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const {top,bottom,left,right,width,height} = button.getBoundingClientRect();
+      const summary = document.getElementById('objSummary');
+      return {
+        aboveSummary: !!(button.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING),
+        inside: width > 0 && height > 0 && left >= -1 && top >= -1 &&
+          right <= innerWidth+1 && bottom <= innerHeight+1,
+        reachable: button.contains(document.elementFromPoint(left+width/2,top+height/2))
+      };
+    });
+    assert.deepEqual(position, {aboveSummary:true,inside:true,reachable:true}, 'Schedule entry at ' + width + '×' + height);
+  }
+  await page.setViewportSize({width:390,height:844});
+}
+
+async function open(page, id = A) {
+  assert.equal(await page.evaluate(() => currentObjectId), id);
+  const name = await page.locator('#objTitle').textContent();
+  await page.locator('#view-object #objScheduleBtn').click();
   const frame = page.frameLocator('#constructionScheduleFrame');
-  await frame.locator('#projectFilter').waitFor({state:'attached'});
   await frame.locator('#workspace .toolbar').waitFor();
-  assert.equal(await frame.locator('#projectFilter').inputValue(), all ? '' : A);
+  assert.ok((await frame.locator('#projectName').textContent()).includes(name));
+  assert.equal(await frame.locator('#projectFilter, header select').count(), 0);
+  assert.equal(await frame.getByText('Все объекты', {exact:true}).count(), 0);
   return frame;
+}
+
+async function switchObject(page, frame, id) {
+  await frame.locator('[data-action=exit]').click();
+  await page.locator('#constructionScheduleFrame').waitFor({state:'detached'});
+  await page.locator('#objBack').click();
+  await page.locator('#view-construction.active').waitFor();
+  assert.equal(await page.locator('#constructionScheduleAll').count(), 0);
+  await page.evaluate(id => openObjectView(id), id);
+  return open(page, id);
 }
 
 async function main() {
@@ -118,6 +156,7 @@ async function main() {
     const {page,errors,context} = await fixture(browser);
     const record = (id = A) => page.evaluate(id => __db.construction_schedules.find(r => r.project_id === id), id);
     const beforeB = await record(B);
+    await checkEntry(page);
     let frame = await open(page);
     const f = sel => frame.locator(sel);
     const field = name => f('#form [name="' + name + '"]');
@@ -127,6 +166,7 @@ async function main() {
     assert.equal(await record(), undefined, 'Opening the schedule must not create data');
     assert.equal(await f('button[data-edit]:visible').count(), 0, 'No demo or foreign tasks');
     await f('.new[data-action=add]').click();
+    assert.equal(await f('select[name=site]:enabled').count(), 0);
     await field('title').fill(title);
     assert.ok((await f('#phaseNames option').evaluateAll(nodes => nodes.map(n => n.value))).includes('Приёмка скрытых работ'));
     await field('crew').fill('Сантехники');
@@ -150,6 +190,7 @@ async function main() {
     for (const mode of ['calendar', 'gantt']) {
       await view(mode);
       await f('button[data-edit]:visible').filter({hasText:title}).first().waitFor();
+      assert.equal(await f('#workspace').getByText('Проверка труб').count(), 0);
       await checkWidth(page, frame);
     }
     await edit();
@@ -159,15 +200,11 @@ async function main() {
     await saved();
     assert.equal((await record()).tasks[0].end - added.tasks[0].start, 2);
     assert.equal((await record()).revision, 2, 'Lost response must not be committed twice');
-    await f('[data-action=exit]').click();
-    await page.locator('#objBack').click();
-    frame = await open(page, true);
+    frame = await switchObject(page,frame,B);
     await view('gantt');
-    await f('button[data-edit]:visible').filter({hasText:title}).first().waitFor();
     await f('button[data-edit]:visible').filter({hasText:'Проверка труб'}).first().waitFor();
-    await f('#projectFilter').selectOption(B);
     assert.equal(await f('button[data-edit]:visible').filter({hasText:title}).count(), 0);
-    await f('#projectFilter').selectOption(A);
+    frame = await switchObject(page,frame,A);
     await edit();
     assert.equal(await field('duration').inputValue(), '3');
     await f('[data-action=delete]').click();
@@ -177,8 +214,18 @@ async function main() {
     assert.deepEqual(await record(B), beforeB, 'Other sites must remain unchanged');
     assert.deepEqual(await page.evaluate(() => __saves.map(s => s.id)), [A,A,A]);
     assert.deepEqual(await page.evaluate(() => __writes.filter(r => ['invoices','ledger_entries','project_stages'].includes(r.table))), []);
+    // The same card becomes read-only on completion, even for the owner.
+    await page.evaluate(id => {state.projects.find(p => p.id===id).status_id='done';}, B);
+    frame = await switchObject(page,frame,B);
+    assert.equal(await f('[data-action=add]:enabled').count(), 0);
+    await f('button[data-edit]:visible').filter({hasText:'Проверка труб'}).first().click();
+    await f('#modal[open]').waitFor();
+    assert.equal(await f('#form, #save, [data-action=delete]').count(), 0);
+    await f('#modal [data-action=close]').click();
+    assert.deepEqual(await record(B), beforeB);
     // A concurrent edit to the same task may never be silently overwritten.
-    await f('#projectFilter').selectOption(B);
+    await page.evaluate(id => {state.projects.find(p => p.id===id).status_id='active';}, B);
+    frame = await switchObject(page,frame,B);
     await f('button[data-edit]:visible').filter({hasText:'Проверка труб'}).first().click();
     await field('note').fill('Мои правки');
     await page.evaluate(id => {
@@ -194,8 +241,14 @@ async function main() {
     await context.close();
 
     const staff = await fixture(browser, true);
+    await checkEntry(staff.page);
+    await staff.page.evaluate(id => openObjectView(id), B);
+    assert.equal(await staff.page.evaluate(() => currentObjectId), A, 'A foreman cannot open another crew’s site');
     frame = await open(staff.page);
-    assert.equal(await f('#projectFilter option').evaluateAll((nodes,b) => nodes.some(el => el.value === b), B), false);
+    await f('.new[data-action=add]').click();
+    await field('crew').fill('Сантехники');
+    assert.equal(await f('body').getByText(/Квартира на набережной|Проверка труб/).count(), 0);
+    assert.equal(await staff.page.evaluate(() => __saves.length), 0);
     await staff.page.evaluate(() => revokeVerifiedAccess());
     await staff.page.locator('#constructionScheduleFrame').waitFor({state:'detached'});
     assert.deepEqual(staff.errors, []);

@@ -3,8 +3,8 @@
 ;(() => {
   'use strict';
   if (typeof document === 'undefined' || window.ARHITTEKSchedule) return;
-  const all = document.getElementById('constructionScheduleAll');
-  if (!all) return;
+  const entry = document.getElementById('objScheduleBtn');
+  if (!entry) return;
   let active = null;
   const expired = () => session?.createdAt && Date.now() >= Number(session.createdAt) + 30 * 86400000;
   const complete = p => findStatus(p.status_id)?.name === 'Завершён';
@@ -28,14 +28,14 @@
   function current(ctx) {
     if (active !== ctx || !ctx.dialog.open || !ctx.view.classList.contains('active') ||
         !hasVerifiedAccess() || expired() || !canSeeConstruction() ||
-        (ctx.projectId !== null && currentObjectId !== ctx.projectId)) return false;
+        currentObjectId !== ctx.projectId) return false;
     return ctx.projects.every(p => canAccessConstructionProject(p.id, ctx.actor));
   }
 
   function dispose(ctx, restore = true) {
     if (!ctx || active !== ctx) return;
     const focusBack = restore && ctx.view.classList.contains('active') && hasVerifiedAccess() &&
-      (ctx.projectId === null || currentObjectId === ctx.projectId);
+      currentObjectId === ctx.projectId;
     active = null;
     clearTimeout(ctx.timeout);
     clearInterval(ctx.timer);
@@ -44,7 +44,7 @@
     ctx.frame.remove();
     if (ctx.dialog.open) ctx.dialog.close();
     ctx.dialog.remove();
-    if (focusBack) document.getElementById(ctx.trigger)?.focus({preventScroll:true});
+    if (focusBack) entry.focus({preventScroll:true});
   }
 
   function guard(ctx) {
@@ -86,7 +86,7 @@
 
   async function checkMembership(ctx) {
     if (ctx.actor.isAdmin) return;
-    // Staff may have lost a project while the global planner is open. An
+    // Other accessible sites are consulted only to warn about crew conflicts. An
     // empty schedule alone cannot distinguish that from an unscheduled job.
     for (const ids of ctx.batches) {
       const {data} = await request(ctx, () => sb.from('projects').select('id,deleted_at').in('id',ids));
@@ -124,7 +124,7 @@
   async function save(ctx, id, revision, tasks) {
     guard(ctx);
     const project = state.projects.find(p => p.id === id);
-    if (!project || complete(project) || !ctx.projects.some(p => p.id === id && !p.completed) ||
+    if (id !== ctx.projectId || !project || complete(project) || !ctx.projects.some(p => p.id === id && !p.completed) ||
         !canAccessConstructionProject(id,ctx.actor)) throw permissionError();
     if (!Number.isSafeInteger(revision) || revision < 0 || !Array.isArray(tasks)) throw invalid();
     const {data} = await request(ctx, () => sb.rpc('save_construction_schedule', {
@@ -135,25 +135,25 @@
     return data;
   }
 
-  function open(projectId = null) {
+  function open(projectId) {
     if (active || document.querySelector('dialog[open],.sheet-overlay.active')) return;
     if (!window.ARHITTEKConstructionWorkflow?.names) {
       showToast('Не удалось загрузить этапы. Обновите приложение.');
       return;
     }
-    const view = document.getElementById(projectId === null ? 'view-construction' : 'view-object');
+    const view = document.getElementById('view-object');
     if (!view?.classList.contains('active') || !hasVerifiedAccess() || expired() || !canSeeConstruction() ||
-        (projectId !== null && (projectId !== currentObjectId || !canAccessConstructionProject(projectId)))) {
+        !projectId || projectId !== currentObjectId || !canAccessConstructionProject(projectId)) {
       showToast('Нет доступа к графику. Обновите приложение.');
       return;
     }
     const actor = {employeeId:session.employeeId, token:session.token, isAdmin:!!session.isAdmin};
-    const projects = Object.freeze(getConstrProjects().filter(p => canAccessConstructionProject(p.id,actor)).map(projectInfo));
-    if (!projects.length) { showToast('Нет доступных объектов строительства.'); return; }
+    const projects = Object.freeze(getConstrProjects().filter(p => (p.id === projectId || !complete(p)) && canAccessConstructionProject(p.id,actor)).map(projectInfo));
+    if (!projects.some(p => p.id === projectId)) { showToast('Нет доступных объектов строительства.'); return; }
     const batches = [];
     for (let i=0; i<projects.length; i+=40) batches.push(projects.slice(i,i+40).map(p=>p.id));
     const dialog = document.createElement('dialog'), frame = document.createElement('iframe');
-    const title = projectId === null ? 'Общий график' : 'График работ';
+    const title = 'График работ';
     dialog.id = 'constructionScheduleDialog';
     dialog.setAttribute('aria-label', title);
     dialog.setAttribute('aria-modal','true');
@@ -163,8 +163,7 @@
       '<button class="btn btn-secondary" type="button" aria-label="Закрыть график" autofocus>Назад</button>'+
       '<p role="status" style="padding-top:16px">Открываем график работ…</p></div>';
     const waiting = dialog.firstElementChild;
-    const ctx = active = {projectId, projects, actor, view, dialog, frame, batches,
-      trigger:projectId === null ? 'constructionScheduleAll' : 'objScheduleBtn'};
+    const ctx = active = {projectId, projects, actor, view, dialog, frame, batches};
     const close = () => dispose(ctx);
     const requestClose = () => {
       if (active !== ctx) return;
@@ -239,12 +238,12 @@
           .catch(() => {}).finally(() => { ctx.checking = null; });
       }
     }, 30000);
-    frame.src = 'construction-schedule.html';
+    frame.src = 'construction-schedule.html?v=3142';
     dialog.append(frame);
   }
 
-  all.addEventListener('click',() => open());
+  entry.addEventListener('click',() => open(currentObjectId));
   window.addEventListener('arhittek-data-ready',() => { if (active && !current(active)) dispose(active,false); });
   window.addEventListener('pagehide',() => dispose(active,false));
-  window.ARHITTEKSchedule = {open, clear:() => dispose(active,false)};
+  window.ARHITTEKSchedule = {clear:() => dispose(active,false)};
 })();

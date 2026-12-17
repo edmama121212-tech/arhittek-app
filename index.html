@@ -713,14 +713,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
   <!-- ===================== СТРОИТЕЛЬНЫЙ ОТДЕЛ ===================== -->
   <div class="view" id="view-construction">
 
-    <div class="section-label" style="flex-wrap:wrap;gap:8px;">
-      <span class="lbl-text" id="construction-list-heading">Объекты строительства · активные</span>
-      <button type="button" class="btn btn-secondary" id="constructionScheduleAll" aria-label="Общий график" aria-haspopup="dialog"
-        style="display:inline-flex;align-items:center;justify-content:center;gap:8px;width:auto;min-height:44px;margin:0;padding:8px 14px;color:var(--blue)">
-        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v16h18 M7 6h6v2H7z M10 11h8v2h-8z M15 16h6v1h-6z"/></svg>
-        Общий график
-      </button>
-    </div>
+    <div class="section-label"><span class="lbl-text" id="construction-list-heading">Объекты строительства · активные</span><span class="section-label-line"></span></div>
 
     <!-- Поиск -->
     <div class="search-box" style="margin-bottom:8px;">
@@ -749,6 +742,13 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
         <button class="btn btn-secondary" id="objEditBtn" style="padding:6px 12px; font-size:13px; white-space:nowrap;">Редактировать</button>
       </div>
     </div>
+
+    <button type="button" class="btn btn-primary" id="objScheduleBtn" aria-haspopup="dialog"
+      style="display:flex;align-items:center;gap:12px;width:100%;margin:0 0 16px;min-height:48px;padding:12px 16px;font-size:15px;text-align:left">
+      <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M7 14h6m-2 3h6"/></svg>
+      График работ
+      <svg aria-hidden="true" style="margin-left:auto" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>
+    </button>
 
     <!-- Финансовое резюме -->
     <div id="objSummary"></div>
@@ -2004,7 +2004,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
     <div id="pf-history-list" class="card" style="margin-bottom:8px; display:none;"></div>
 
     <button class="btn btn-primary" id="pf-save">Сохранить</button>
-    <button class="btn btn-secondary" id="pf-open-as-object" style="display:none; margin-top:8px;">📦 Накладные, материалы, фото</button>
+    <button class="btn btn-secondary" id="pf-open-as-object" style="display:none; margin-top:8px;">Открыть объект · график и документы</button>
     <div class="btn-row">
       <button class="btn btn-danger" id="pf-delete">Удалить проект</button>
       <button class="btn btn-secondary" id="pf-cancel">Отмена</button>
@@ -8790,24 +8790,16 @@ function renderObjTabs(){
   const tabs = [
     {id:'materials', label:'📦 Материалы'},
     {id:'works', label:'🔨 Работы'},
-    {id:'schedule', label:'📅 График'},
     {id:'add', label:'+ Добавить'},
     {id:'photos', label:'📷 Фото'},
     {id:'audit', label:'🔍 Сверка'},
   ];
   el.innerHTML = tabs.map(t=>{
-    const attrs=t.id==='schedule'?'id="objScheduleBtn" aria-haspopup="dialog" aria-label="График"':`aria-pressed="${activeObjTab===t.id}"`;
-    return `<button type="button" ${attrs} class="filter-chip ${activeObjTab===t.id?'active':''}" onclick="switchObjTab('${t.id}')">${t.label}</button>`;
+    return `<button type="button" aria-pressed="${activeObjTab===t.id}" class="filter-chip ${activeObjTab===t.id?'active':''}" onclick="switchObjTab('${t.id}')">${t.label}</button>`;
   }).join('');
 }
 
 function switchObjTab(tab){
-  // Opening the planner must leave the selected tab and its unsaved fields intact.
-  if(tab==='schedule'){
-    if(window.ARHITTEKSchedule)window.ARHITTEKSchedule.open(currentObjectId);
-    else showToast('Не удалось загрузить график. Обновите приложение.');
-    return;
-  }
   activeObjTab = tab;
   renderObjTabs();
   renderObjTabContent();
@@ -14943,7 +14935,7 @@ window.addEventListener('arhittek-data-ready',()=>{
 <script src="app-refresh.js"></script>
 <script src="construction-finance.js"></script>
 <script src="construction-workflow.js"></script>
-<script src="construction-operations.js"></script>
+<script src="construction-operations.js?v=3142"></script>
 
 <script src="employee-access.js"></script>
 <script src="finance-workspace.js"></script>

@@ -1,17 +1,15 @@
 
-// Snapshot ownership is the project, even in the combined view. IDs used by the
-// DOM are scoped to one load, since different projects can reuse a numeric ID.
+// The card fixes the active project. Other assignments are used for crew conflicts only.
 let host,scope='',loading=false,ready=false,saving=false,sequence=0,versions=new Map();
 const suggestions=['Демонтаж перегородок','Разметка стен','Кладка перегородок','Штукатурка стен','Устройство стяжки','Прокладка кабеля','Установка подрозетников','Сборка щита','Разводка труб','Опрессовка','Проверка скрытых работ','Гидроизоляция','Укладка плитки','Монтаж потолка','Покраска стен','Укладка напольного покрытия','Монтаж дверей','Монтаж светильников','Чистовая сантехника','Приёмка работ'];
 const project=id=>host.projects.find(p=>p.id===id);
 const isClosed=t=>project(t.projectId)?.completed!==false;
-const writable=()=>host.projects.filter(p=>!p.completed);
-const editable=()=>scope?project(scope)?.completed===false:writable().length>0;
-const inScope=t=>scope?t.projectId===scope:!isClosed(t);
+const editable=()=>project(scope)?.completed===false;
+const inScope=t=>t.projectId===scope;
 const projectName=t=>project(t.projectId)?.name||'';
-function phaseList(id){
- const labels=id?(project(id)?.phases||[]):writable().flatMap(p=>p.phases);
- return [...new Set([...labels,...rows.filter(t=>id?t.projectId===id:!isClosed(t)).map(t=>t.phase)])].filter(v=>v&&v.length<=160);
+function phaseList(){
+ const labels=project(scope).phases;
+ return [...new Set([...labels,...rows.filter(inScope).map(t=>t.phase)])].filter(v=>v&&v.length<=160);
 }
 function randomId(){
  const a=new Uint32Array(2);
@@ -86,11 +84,11 @@ function showDetails(t){
 }
 function showHelp(){
  modal.innerHTML=`${heading('Планирование работ')}<div class="panelbody info">
- <p>Выберите объект и день. Нажмите «+», укажите работу, бригаду и сроки. Этап можно выбрать из карточки объекта или ввести свой.</p>
+ <p>Выберите день. Нажмите «+», укажите работу, бригаду и сроки. Этап можно выбрать из карточки объекта или ввести свой.</p>
  <p>Длительность включает первый и последний дни, в том числе выходные. Время указано по Москве. Чтобы изменить срок, откройте работу или перетащите её полосу мышью.</p>
  <p>Поле «Начать после» связывает две работы одного объекта. Если предыдущая работа задержится, проверьте предложенные даты и подтвердите перенос.</p>
  <p>Используйте одно название бригады на всех объектах. При пересечении дат график покажет предупреждение. При необходимости можно оставить обе работы.</p>
- <p>В общем графике видны доступные незавершённые объекты. Завершённый объект можно выбрать для просмотра. Изменения графика не влияют на смету, оплаты и отчёты заказчику.</p></div>`;
+ <p>На завершённом объекте график доступен для просмотра. Изменения графика не влияют на смету, оплаты и отчёты заказчику.</p></div>`;
  modal.showModal();
 }
 function lock(flag){
@@ -112,13 +110,13 @@ async function refresh(){
  loading=true;
  ready=false;
  $('#notice').hidden=true;$('#toast').hidden=true;
- $('.head').inert=true;$('#projectFilter').disabled=true;
+ $('.head').inert=true;
  $('#summary').replaceChildren();app.innerHTML='<div class="empty">Загрузка графика…</div>';
  try{
   unpack(await host.load());
   ready=true;
   if(crew&&!teams().includes(crew))crew='';
-  $('#projectFilter').disabled=false;$('.head').inert=false;folded.clear();
+  $('.head').inert=false;folded.clear();
   draw();
  }catch(e){
   ready=false;
@@ -126,9 +124,9 @@ async function refresh(){
  }finally{loading=false}
 }
 async function commitChange(id,next,message,after,allowUndo=true){
- if(!ready||saving||!id||project(id)?.completed!==false)return;
+ if(!ready||saving||id!==scope||!editable())return;
  const rev=versions.get(id)||0, before=rows.filter(t=>t.projectId===id);
- const oldView={first,selected,crew,scope};
+ const oldView={first,selected,crew};
  $('#toast').hidden=true;$('#notice').hidden=true;
  if($('#writeError'))$('#writeError').hidden=true;
  lock(true);
@@ -160,7 +158,7 @@ async function commitChange(id,next,message,after,allowUndo=true){
   if(versions.get(id)!==revision||saving||loading||modal.open)return;
   const restored=rows.filter(t=>t.projectId!==id).concat(before);
   commitChange(id,restored,'Изменение отменено',()=>{
-   ({first,selected,crew,scope}=oldView);$('#projectFilter').value=scope
+   ({first,selected,crew}=oldView);
   },false)
  }:null)
 }
@@ -172,7 +170,7 @@ function applyEdit(item,proposal,msg){
  });
 }
 function removeTask(){
- const t=getRow(draft.id);if(!t||isClosed(t))return;
+ const t=getRow(draft.id);if(!t||!inScope(t)||isClosed(t))return;
  const attached=rows.some(r=>r.prev===t.id);
  confirmBox('Удалить работу?',`«${t.title}» будет удалена из графика объекта «${projectName(t)}».`+(attached?' Связанные работы сохранят свои даты.':''),'Удалить',()=>{
   commitChange(t.projectId,rows.filter(r=>r.id!==t.id).map(r=>r.prev===t.id?{...r,prev:null}:r),'Работа удалена')
@@ -186,13 +184,13 @@ window.requestScheduleClose=()=>{
 };
 window.mountSchedule=async api=>{
  if(host)return;
- host=api;scope=host.projectId||'';TODAY=dayOf(host.today());first=monday(TODAY);selected=TODAY;
- const filter=$('#projectFilter');
- filter.innerHTML=option('','Все объекты',scope)+host.projects.map(p=>option(p.id,p.name+(p.completed?' · Завершён':''),scope)).join('');
- filter.onchange=()=>{
-  if(!ready||saving)return;
-  scope=filter.value;crew='';folded.clear();$('#notice').hidden=true;$('#toast').hidden=true;draw();
- };
+ host=api;scope=host.projectId;
+ const site=project(scope);
+ if(!scope||!site)throw Error('Missing construction object');
+ TODAY=dayOf(host.today());first=monday(TODAY);selected=TODAY;
+ const label=$('#projectName');
+ label.textContent=site.name+(site.completed?' · Завершён':'');
+ label.title=label.textContent;
  const tick=()=>{if(ready&&!saving&&!modal.open&&dayOf(host.today())!==TODAY)draw()};
  document.addEventListener('visibilitychange',tick);
  setInterval(tick,60000);

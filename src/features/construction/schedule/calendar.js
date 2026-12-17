@@ -41,8 +41,8 @@ const small=matchMedia('(max-width:760px)');
 const modal=$('#modal'),ask=$('#question'),app=$('#workspace');
 let rows=[],selected=TODAY,span=small.matches?7:14,first=monday(TODAY),crew='',folded=new Set(),toastTimer;
 let mode=location.hash==='#calendar'?'calendar':location.hash==='#gantt'?'gantt':small.matches?'calendar':'gantt';
-const teams=()=>[...new Map(rows.filter(t=>!isClosed(t)||scope===t.projectId).map(t=>[crewKey(t.crew),t.crew])).values()].sort((a,b)=>a.localeCompare(b,'ru'));
-const getRow=id=>rows.find(t=>t.id===Number(id));
+const teams=()=>[...new Map(rows.filter(inScope).map(t=>[crewKey(t.crew),t.crew])).values()].sort((a,b)=>a.localeCompare(b,'ru'));
+const getRow=id=>rows.find(t=>inScope(t)&&t.id===Number(id));
 function toast(msg,undo){
  clearTimeout(toastTimer);
  const t=$('#toast');t.hidden=false;t.innerHTML=`${ic('check')}<span>${esc(msg)}</span>${undo?btn('undo','Отменить'):''}`;
@@ -54,7 +54,7 @@ function draw(){
  if(!ready)return;
  TODAY=dayOf(host.today());
  const scoped=rows.filter(inScope);
- const phases=phaseList(scope);
+ const phases=phaseList();
  syncHeader(scoped);
  const gantt=mode==='gantt';
  document.querySelectorAll('[data-view]').forEach(el=>{el.setAttribute('aria-pressed',el.dataset.view===mode)});
@@ -74,7 +74,7 @@ function draw(){
  $('#hint').innerHTML=gantt?(small.matches?'Нажмите на работу, чтобы изменить сроки.':ic('move',19)+'Перетаскивайте полосы для переноса или нажмите на работу, чтобы изменить детали.'):'Выберите дату в календаре, затем откройте нужную работу.';
  $('#storage').textContent='Время московское · Календарные дни';
  for(const b of document.querySelectorAll('[data-action="add"]'))b.disabled=!editable();
- if(scope&&project(scope)?.completed)$('#hint').textContent='Объект завершён. График доступен для просмотра.';
+ if(project(scope)?.completed)$('#hint').textContent='Объект завершён. График доступен для просмотра.';
 }
 function ganttView(visible,a,b,phases){
  const pct=100/span;
@@ -96,7 +96,7 @@ function ganttView(visible,a,b,phases){
    const tip=esc(tooltip(t)), label=state==='done'?ic('check',15)+(len>=2?'<span class="completeNum">100%</span>':''):state==='plan'?(span>=28&&len<=2?'':nDays(t.end-t.start+1)):t.pct+'%';
    const stats=state==='late'?`${ic('warn',14)} ${nDays(TODAY-t.end)}`:t.pct+'%';
    const fill=t.pct;
-   const subtitle=esc((scope?'':projectName(t)+' · ')+t.crew);
+   const subtitle=esc(t.crew);
    const className=[state,len===1?'single':'',t.end>b?'beyond':'',t.start<a?'before':'',span===28&&len<3?'tight':''].join(' ');
    body+=`<div class="taskline" data-row="${t.id}">
    <button class="label" data-edit="${t.id}" title="${tip}">
@@ -136,7 +136,7 @@ function calendarView(visible,a,b){
  const tasks=visible.filter(t=>covers(t,selected)).sort((a,b)=>a.time.localeCompare(b.time));
  html+=`</div><aside><div class="agendaheading"><div><div class="dayname">${weekdaysFull[dow(selected)]}${selected===TODAY?' · Сегодня':''}</div><h2>${dm(selected,true)}</h2></div>${btn('add',ic('plus',21),'addsmall','Добавить на выбранный день')}</div>`;
  html+=tasks.length?`<div class="agenda">${tasks.map(t=>`<button class="entry ${statusOf(t)}" data-edit="${t.id}">
- <span class="time">${t.time}</span><div class="entryBody"><strong>${esc(t.title)}</strong><small>${scope?'':esc(projectName(t))+' · '}${esc(t.crew)} · ${esc(t.zone)}</small>
+ <span class="time">${t.time}</span><div class="entryBody"><strong>${esc(t.title)}</strong><small>${esc(t.crew)} · ${esc(t.zone)}</small>
  <span class="taskstate"><span>${statuses[statusOf(t)]}</span><b>${t.pct}%</b></span><i><em style="width:${t.pct}%"></em></i></div></button>`).join('')}</div>`:
  `<div class="empty">${ic('cal',30)}<b>Свободный день</b><span>${crew?esc(crew)+' · ':''}Работ на эту дату нет</span>${btn('add','Запланировать','outline')}</div>`;
  return html+'</aside></div>';

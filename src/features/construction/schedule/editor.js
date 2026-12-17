@@ -14,12 +14,12 @@ function edit(id=0,day=selected,phase=null,patch){
  const existing=getRow(id);
  if(existing&&isClosed(existing))return showDetails(existing);
  if(!editable())return;
- const projectId=existing?.projectId||scope||(writable().length===1?writable()[0].id:'');
+ const projectId=scope;
  draft=existing?{...existing,...patch}:{id:++sequence, localId:randomId(),projectId,title:'',phase:phase||'',crew:crew||'',zone:'',start:day,end:day,pct:0,time:'09:00',prev:null,note:''};
  const t=draft;
  modal.innerHTML=`<form id="form">${heading(existing?'Карточка работы':'Новая работа')}
  <div class="panelbody">
- <label>Объект<span class="select"><select name="site" required ${existing||scope?'disabled':''}>${option('','Выберите объект',t.projectId)}${writable().map(p=>option(p.id,p.name,t.projectId)).join('')}</select>${ic('down',15)}</span></label>
+ <strong style="overflow-wrap:anywhere">${esc(project(scope).name)}</strong>
  <label>Название работы<input list="suggested" id="name" name="title" value="${esc(t.title)}" maxlength="100" placeholder="Например, монтаж дверей" required></label>
  <datalist id="suggested"></datalist>
  <label>Этап<input name="phase" maxlength="160" required list="phaseNames" placeholder="Выберите или введите этап" value="${esc(t.phase)}"></label><datalist id="phaseNames"></datalist>
@@ -36,11 +36,10 @@ function edit(id=0,day=selected,phase=null,patch){
  <div class="actions">${existing?btn('delete',ic('trash'),'icon danger','Удалить работу'):''}<div class="push"></div>${btn('close','Отмена','outline')}<button type="submit" class="primary" id="save">Сохранить</button></div></form>`;
  const f=$('#form'),fields=f.elements;
  function setChoices(){
-  const pid=fields.site.value;
-  const phases=phaseList(pid);
-  const own=rows.filter(r=>r.projectId===pid);
+  const phases=phaseList();
+  const own=rows.filter(inScope);
   $('#phaseNames').innerHTML=phases.map(k=>option(k,k)).join('');
-  if(!fields.phase.value&&pid)fields.phase.value=phases[0]||'Основные работы';
+  if(!fields.phase.value)fields.phase.value=phases[0]||'Основные работы';
   const excluded=linked(own,t.id);
   fields.prev.innerHTML=option('','Без привязки',t.prev)+own.filter(v=>!excluded.has(v.id)).sort(byStart).map(v=>option(v.id,`${v.title} · до ${dm(v.end)} ${y(v.end)}`,t.prev)).join('');
   $('#suggested').innerHTML=[...new Set([...own.map(v=>v.title),...phases,...suggestions])].map(k=>option(k,k)).join('');
@@ -48,7 +47,6 @@ function edit(id=0,day=selected,phase=null,patch){
  setChoices();
  f.addEventListener('input',e=>{
   const k=e.target.name;
-  if(k==='site')setChoices();
   let start=dayOf(fields.start.value),end=dayOf(fields.end.value),n=Number(fields.duration.value);
   if(k==='start'&&isFinite(start)&&n>0&&n<=109500)fields.end.value=iso(start+n-1);
   if(k==='duration'&&isFinite(start)&&n>0&&n<=109500&&Number.isInteger(n))fields.end.value=iso(start+n-1);
@@ -73,7 +71,7 @@ function edit(id=0,day=selected,phase=null,patch){
 }
 function recalc(){
  const r=Object.fromEntries(new FormData($('#form')));
- const item={id:draft.id,localId:draft.localId,projectId:$('#form').elements.site.value,title:r.title.trim(),crew:r.crew.trim(),zone:r.zone.trim()||'Весь дом',phase:r.phase.trim(),start:dayOf(r.start),end:dayOf(r.end),time:r.time,prev:r.prev?+r.prev:null,pct:+r.pct,note:r.note.trim()};
+ const item={id:draft.id,localId:draft.localId,projectId:scope,title:r.title.trim(),crew:r.crew.trim(),zone:r.zone.trim()||'Весь дом',phase:r.phase.trim(),start:dayOf(r.start),end:dayOf(r.end),time:r.time,prev:r.prev?+r.prev:null,pct:+r.pct,note:r.note.trim()};
  const proposal=propose(rows,item),box=$('#effects');
  $('#percent').textContent=item.pct+'%';
  let html='';
