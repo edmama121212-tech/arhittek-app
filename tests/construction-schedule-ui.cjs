@@ -187,7 +187,7 @@ async function main() {
     assert.equal(added.tasks[0].end - added.tasks[0].start, 1);
     assert.equal(added.tasks[0].note, 'Кабель ПВС <test> & вводной автомат');
     assert.equal(await f('#workspace test').count(), 0);
-    for (const mode of ['calendar', 'gantt']) {
+    for (const mode of ['calendar', 'phases', 'gantt']) {
       await view(mode);
       await f('button[data-edit]:visible').filter({hasText:title}).first().waitFor();
       assert.equal(await f('#workspace').getByText('Проверка труб').count(), 0);

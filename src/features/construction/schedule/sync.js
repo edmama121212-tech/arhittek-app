@@ -54,12 +54,12 @@ function syncHeader(list){
  if(crew)target.insertAdjacentHTML('beforeend',`<button data-action="unfilter" class="minor removable">${esc(crew)} ${ic('close',14)}</button>`);
  target.querySelector('input').onchange=e=>{
   const d=dayOf(e.target.value);if(!isFinite(d)||!e.target.validity.valid)return;
-  selected=d;first=monday(d);draw()
+  periodAnchor=null;selected=d;first=monday(d);draw()
  };
 }
 function showOverview(){
  const onlyLate=arguments[0]===true;
- const list=rows.filter(t=>inScope(t)&&(!crew||crewKey(t.crew)===crewKey(crew))&&(!onlyLate||statusOf(t)==='late')).sort(byStart);
+ const list=rows.filter(t=>inScope(t)&&(!crew||crewKey(t.crew)===crewKey(crew))&&(!onlyLate||statusOf(t)==='late')).sort(byPriority);
  modal.innerHTML=`${heading(onlyLate?'Просроченные работы':'Все работы')}<div class="panelbody info">
  ${list.length?`<input type="search" id="searchPlan" placeholder="Работа, бригада, помещение" aria-label="Найти работу">
  <div id="matches"></div>`:'Пока нет работ. Выберите дату и нажмите «+».'}</div>`;
@@ -70,7 +70,7 @@ function showOverview(){
    $('#matches').innerHTML=list.filter(t=>crewKey([tooltip(t),t.phase].join(' ')).includes(q)).map(t=>
    `<button class="result ${statusOf(t)}" data-action="jump" data-jump="${t.start}"><strong>${esc(t.title)} · ${t.pct}%</strong>
     <small>${esc(projectName(t))} · ${esc(t.crew)} · ${esc(t.zone)}</small>
-    <span>${range(t.start,t.end)} ${y(t.end)} · ${statuses[statusOf(t)]}</span></button>`).join('')||'<p>Совпадений нет</p>';
+    <span>${datedRange(t.start,t.end)} · ${statuses[statusOf(t)]}</span></button>`).join('')||'<p>Совпадений нет</p>';
   };
   field.oninput=search;search();
  }
@@ -79,13 +79,14 @@ function showOverview(){
 function showDetails(t){
  modal.innerHTML=`${heading('Работа на завершённом объекте')}<div class="panelbody info">
  <p><b>${esc(t.title)} · ${t.pct}%</b></p><p>${esc(t.phase)} · ${esc(t.zone)}</p>
- <p>${esc(t.crew)} · ${range(t.start,t.end)} ${y(t.end)} · ${esc(t.time)}</p><p>${esc(t.note)}</p></div>`;
+ <p>${esc(t.crew)} · ${datedRange(t.start,t.end)} · ${esc(t.time)}</p><p>${esc(t.note)}</p></div>`;
  modal.showModal();
 }
 function showHelp(){
  modal.innerHTML=`${heading('Планирование работ')}<div class="panelbody info">
+ <p>«По датам» показывает работы по началу и времени, выполненные — в конце. «По этапам» собирает работы в группы. Стрелки листают выбранное число дней или целый месяц.</p>
  <p>Выберите день. Нажмите «+», укажите работу, бригаду и сроки. Этап можно выбрать из карточки объекта или ввести свой.</p>
- <p>Длительность включает первый и последний дни, в том числе выходные. Время указано по Москве. Чтобы изменить срок, откройте работу или перетащите её полосу мышью.</p>
+ <p>Длительность включает первый и последний дни, в том числе выходные. Время указано по Москве. Чтобы изменить срок, потяните полосу вбок. В карточке работы есть кнопки переноса на день или неделю в обе стороны.</p>
  <p>Поле «Начать после» связывает две работы одного объекта. Если предыдущая работа задержится, проверьте предложенные даты и подтвердите перенос.</p>
  <p>Используйте одно название бригады на всех объектах. При пересечении дат график покажет предупреждение. При необходимости можно оставить обе работы.</p>
  <p>На завершённом объекте график доступен для просмотра. Изменения графика не влияют на смету, оплаты и отчёты заказчику.</p></div>`;
@@ -126,7 +127,7 @@ async function refresh(){
 async function commitChange(id,next,message,after,allowUndo=true){
  if(!ready||saving||id!==scope||!editable())return;
  const rev=versions.get(id)||0, before=rows.filter(t=>t.projectId===id);
- const oldView={first,selected,crew};
+ const oldView={first,selected,crew,mode,span,periodAnchor};
  $('#toast').hidden=true;$('#notice').hidden=true;
  if($('#writeError'))$('#writeError').hidden=true;
  lock(true);
@@ -153,20 +154,22 @@ async function commitChange(id,next,message,after,allowUndo=true){
  versions.set(id,revision);rows=next;
  if(modal.open)modal.close();
  if(crew&&!teams().includes(crew))crew='';
- after?.();folded.clear();draw();
+ const changedId=after?.();folded.clear();draw(changedId);
  toast(message,allowUndo?()=>{
   if(versions.get(id)!==revision||saving||loading||modal.open)return;
   const restored=rows.filter(t=>t.projectId!==id).concat(before);
   commitChange(id,restored,'Изменение отменено',()=>{
-   ({first,selected,crew}=oldView);
+   ({first,selected,crew,mode,span,periodAnchor}=oldView);
   },false)
  }:null)
 }
 function applyEdit(item,proposal,msg){
  commitChange(item.projectId,proposal.next,proposal.shifted.length?'График обновлён со связанными работами':msg,()=>{
+  periodAnchor=null;
   if(crew&&crewKey(crew)!==crewKey(item.crew))crew='';
-  if(mode==='gantt'&&!covers(item,first,first+span-1))first=monday(item.start);
-  if(!covers(item,selected))selected=mode==='gantt'?Math.max(item.start,first):item.start;
+  if(mode!=='calendar'&&!covers(item,first,first+span-1))first=monday(item.start);
+  if(!covers(item,selected))selected=mode!=='calendar'?Math.max(item.start,first):item.start;
+  if(item.pct<100)return item.id;
  });
 }
 function removeTask(){

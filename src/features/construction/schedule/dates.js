@@ -8,6 +8,10 @@ const crewKey=name=>name.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu,
 const statusOf=t=>t.pct===100?'done':t.end<TODAY?'late':t.pct>0?'active':'plan';
 const covers=(t,a,b=a)=>t.start<=b&&t.end>=a;
 const byStart=(a,b)=>a.start-b.start||a.time.localeCompare(b.time)||a.id-b.id;
+// Phase order and upload order must not decide which work is shown first.
+const doneLast=(a,b)=>Number(a.pct===100)-Number(b.pct===100);
+const byPriority=(a,b)=>doneLast(a,b)||a.start-b.start||a.time.localeCompare(b.time)||
+ a.end-b.end||(a.localId??a.id)-(b.localId??b.id);
 const monday=d=>d-(dateOf(d).getUTCDay()+6)%7;
 function monthFirst(d,offset=0){const date=dateOf(d);return Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+offset,1)/DAY}
 function linked(rows,id){
