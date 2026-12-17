@@ -39,7 +39,6 @@ function clearPrivateWindows(){
     else layer.style.removeProperty('display');
     layer.dataset.dirty='0';
   }
-  window.ARHITTEKSchedule?.clear?.();
   window.ARHITTEKConstructionOperations?.clear?.();
   if(typeof closeInvoiceSheet==='function'&&document.getElementById('invoiceSheetOverlay'))closeInvoiceSheet();
   for(const dialog of document.querySelectorAll('dialog[open]')){
