@@ -140,3 +140,6 @@ main.wrap{padding-bottom:24px}
 .scroll.timeline-panning,.scroll.timeline-panning *{cursor:grabbing!important}
 .scroll.timeline-panning{scrollbar-width:none;scroll-behavior:auto;overflow-anchor:none}
 .scroll.timeline-panning::-webkit-scrollbar{display:none}
+
+.legend .upcoming{margin-left:auto;min-height:36px;font-size:13px;font-weight:600;max-width:100%;white-space:normal;text-align:left}
+@media(max-width:369px){.legend .upcoming{grid-column:1/-1;margin-left:0;width:100%}}

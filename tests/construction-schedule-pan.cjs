@@ -31,6 +31,15 @@ async function run(page,width,height,span,touch=false){
  });
  const verify=async(expected)=>{
   assert.equal((await state()).first,expected);
+  // Rows must be identical across every period; only the date bars may enter/leave.
+  const entries=await page.evaluate(()=>({
+   ids:[...document.querySelectorAll('.taskline')].map(e=>Number(e.dataset.row)),
+   bars:[...document.querySelectorAll('.taskbar')].map(e=>Number(e.dataset.bar)),
+   legend:[...document.querySelectorAll('.legend span b')].map(e=>Number(e.textContent)).reduce((a,b)=>a+b,0)
+  }));
+  assert.deepEqual(entries.ids,tasks.map(t=>t.id));
+  assert.deepEqual(entries.bars,tasks.filter(t=>t.start<=expected+span-1&&t.end>=expected).map(t=>t.id));
+  assert.equal(entries.legend,tasks.length);
   const a=await page.evaluate(()=>({saves:window.__pan.saves,tasks:window.__pan.tasks,
    modal:document.querySelector('#modal').open,
    residue:!!document.querySelector('.timeline-panning,.dragtip,.dragging,#question[open]'),
@@ -59,6 +68,7 @@ async function run(page,width,height,span,touch=false){
   await page.locator('.timeline-panning').waitFor();
   await page.waitForFunction(({date,x,px})=>Math.abs(document.querySelector('.weekday[data-date="'+date+'"]').getBoundingClientRect().left-x-px)<2.5,{date,x:before.x,px},{timeout:2000}).catch(()=>{});
   const after=await get();
+  assert.deepEqual(await page.locator('.taskline').evaluateAll(es=>es.map(e=>Number(e.dataset.row))),tasks.map(t=>t.id));
   assert.ok(Math.abs((after.x-before.x)-px)<2.5,JSON.stringify({width,span,px,before,after}));
   assert.ok(Math.abs(after.label-before.label)<1,'Sticky labels must stay in place');
   if(cancel){
@@ -69,6 +79,8 @@ async function run(page,width,height,span,touch=false){
  await verify(monday);
  await gesture(-1);
  await gesture(1,'header');
+ await page.locator('.switcher [data-action=next]').click();await verify(monday+span);
+ await page.locator('.switcher [data-action=prev]').click();await verify(monday);
  await gesture(-1,'track',true);
  // Ordinary date click still opens the calendar; return to the timeline.
  const select=await state();
@@ -82,13 +94,27 @@ async function run(page,width,height,span,touch=false){
  // Empty periods still expose the date strip and can be dragged.
  await page.locator('#summary input[type=date]').evaluate(e=>{e.value='2027-04-05';e.dispatchEvent(new Event('change',{bubbles:true}))});
  await verify(Date.UTC(2027,3,5)/day);
- assert.equal(await page.locator('.taskline').count(),0);
+ assert.equal(await page.locator('.taskline').count(),tasks.length);
+ assert.equal(await page.locator('.taskbar').count(),0);
  await gesture(-1);await gesture(1);
  if(!touch){
-  const s=await state();await page.mouse.move(s.x,s.y);
-  await page.mouse.wheel(s.step*2,0);
-  await page.waitForFunction(d=>document.querySelector('.scroll')?.dataset.period.startsWith(d+'/')&&!document.querySelector('.timeline-panning'),s.first+2);
-  await verify(s.first+2);
+  const wheel=async(dx,dy,expected)=>{
+   const s=await state();await page.mouse.move(s.x,s.y);
+   await page.mouse.wheel(dx*s.step,dy*s.step);
+   await page.waitForFunction(d=>document.querySelector('.scroll')?.dataset.period.startsWith(d+'/')&&!document.querySelector('.timeline-panning'),s.first+expected);
+   await verify(s.first+expected);
+  };
+  await wheel(2,0,2);  // horizontal trackpad
+  await wheel(0,2,2);  // normal mouse wheel down, without Shift
+  await wheel(0,-2,-2); // normal mouse wheel up, without Shift
+  await page.evaluate(()=>document.body.style.minHeight='200vh');
+  const before=await state();
+  await page.mouse.move(3,Math.min(height-10,100));
+  await page.mouse.wheel(0,120);
+  await page.waitForFunction(()=>window.scrollY>20);
+  await verify(before.first); // outside the pane the document still scrolls
+  await page.evaluate(()=>{window.scrollTo(0,0);document.body.style.minHeight=''});
+
  }
 }
 (async()=>{
@@ -104,6 +130,6 @@ async function run(page,width,height,span,touch=false){
     try{await run(p,390,844,7,true);touch++}finally{await p.context().close()}
    }
   }
-  console.log(JSON.stringify({engine,rounds,mouse,touch,scenario:'pixel preview, fixed labels, day shift, cancel, empty window, date click, groups, wheel, no writes'}));
+  console.log(JSON.stringify({engine,rounds,mouse,touch,scenario:'pixel preview, fixed labels, day shift, cancel, empty window, date click, groups, invariant rows and period bars, horizontal and ordinary wheel, page scroll outside grid, no writes'}));
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

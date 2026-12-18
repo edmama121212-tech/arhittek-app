@@ -227,14 +227,16 @@ async function run(page) {
       assert.deepEqual(await results(), [extra.title]);
       await click('#matches [data-action=jump]');
       assert.equal(await page.locator('#summary input[type=date]').inputValue(), iso(extra.start));
-      assert.deepEqual(await rowTitles(), [extra.title]);
+      assert.deepEqual(await rowTitles(), [...order.slice(0, -1), extra.title, 'Демонтаж']);
+      assert.deepEqual(await page.locator('.taskbar').evaluateAll(es=>es.map(e=>e.closest('.taskline').querySelector('.label strong').textContent)),[extra.title]);
       await verify(tasks, 0);
     });
     await test('Пустые две недели и переход к ближайшей работе', async () => {
       await reset(mixed);
       await click('.switcher [data-action=prev]');
       assert.equal(await page.locator('#summary input[type=date]').inputValue(), iso(monday - 14));
-      assert.deepEqual(await rowTitles(), []);
+      assert.deepEqual(await rowTitles(), order);
+      assert.equal(await page.locator('.taskbar').count(),0);
       await click('[data-action=upcoming]');
       assert.equal(await activeView(), 'gantt');
       assert.equal((await rowTitles())[0], 'Электрика');

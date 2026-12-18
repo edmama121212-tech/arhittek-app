@@ -89,8 +89,8 @@ small.addEventListener('change',()=>{
 
 // Drag the timeline itself independently from dragging a task. Build a temporary
 // date buffer on both sides so every pixel follows the pointer, even when the
-// selected period initially fits the entire desktop width. The original task
-// rows stay fixed during preview; commit the new day window only on release.
+// selected period initially fits the entire desktop width. All filtered task
+// rows stay fixed; bars appear as their dates enter the buffered view. Commit the new window on release.
 let wheelPan=null;
 function beginTimelinePan(pane){
  const days=pane.querySelector('.days'),label=pane.querySelector('.headlabel');
@@ -100,7 +100,7 @@ function beginTimelinePan(pane){
  const origin=first,offset=defaultDay()-first,oldLeft=pane.scrollLeft;
  const low=Math.max(minScheduleDay-span+1,origin-56),high=Math.min(maxScheduleDay,origin+56);
  const a=low,b=high+span-1,base=(origin-a)*step+oldLeft;
- const visible=rows.filter(t=>inScope(t)&&(!crew||crewKey(t.crew)===crewKey(crew))&&covers(t,origin,origin+span-1)).sort(byPriority);
+ const visible=filteredScheduleRows();
  const title=$('.switcher h2'),originalLive=title.getAttribute('aria-live');
  const bounded=n=>Math.max(low,Math.min(high,n));
  let displacement=0,provisional=origin;
@@ -181,8 +181,11 @@ function stopWheelPan(commit){
 app.addEventListener('wheel',e=>{
  const pane=e.target.closest('.scroll');
  if(!pane||mode==='calendar'||!ready||saving||modal.open||cancelDrag||e.ctrlKey||e.metaKey)return;
- const horizontal=e.shiftKey&&Math.abs(e.deltaY)>Math.abs(e.deltaX)?e.deltaY:e.deltaX;
- if(!horizontal||(!e.shiftKey&&Math.abs(horizontal)<=Math.abs(e.deltaY)))return;
+ // A regular vertical mouse wheel navigates dates while hovering the grid.
+ // Trackpads with horizontal movement and Shift+wheel keep the same direction.
+ // Do not trap page scrolling outside this date pane or Ctrl/Meta+wheel zoom.
+ const horizontal=Math.abs(e.deltaX)>=Math.abs(e.deltaY)?e.deltaX:e.deltaY;
+ if(!horizontal)return;
  e.preventDefault();
  if(wheelPan&&wheelPan.pan.pane!==pane)stopWheelPan(false);
  if(!wheelPan){

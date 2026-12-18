@@ -52,6 +52,10 @@ function toast(msg,undo){
  toastTimer=setTimeout(()=>{t.hidden=true},undo?8000:3300);
 }
 function tooltip(t){return `${projectName(t)} · ${t.title} · ${t.crew} · ${t.zone} · ${range(t.start,t.end)} · ${t.pct}%`}
+// Keep the work list independent of the visible dates. Only explicit filters may change it.
+function filteredScheduleRows(scoped=rows.filter(inScope)){
+ return scoped.filter(t=>!crew||crewKey(t.crew)===crewKey(crew)).sort(byPriority);
+}
 function draw(changedId){
  if(!ready)return;
  const scroll=$('.scroll');
@@ -67,8 +71,11 @@ function draw(changedId){
  const gantt=mode!=='calendar';
  document.querySelectorAll('[data-view]').forEach(el=>{el.setAttribute('aria-pressed',el.dataset.view===mode)});
  const a=gantt?first:monthFirst(selected),b=gantt?first+span-1:monthFirst(selected,1)-1;
- const visible=scoped.filter(t=>(!crew||crewKey(t.crew)===crewKey(crew))&&covers(t,a,b)).sort(byPriority);
+ const filtered=filteredScheduleRows(scoped);
+ const visible=gantt?filtered:filtered.filter(t=>covers(t,a,b));
  const counters=Object.keys(statuses).map(k=>`<span class="${k}"><i></i>${statuses[k]} <b>${visible.filter(t=>statusOf(t)===k).length}</b></span>`).join('');
+ const next=gantt&&!visible.some(t=>covers(t,a,b))?visible.find(t=>t.pct<100&&t.start>b):null;
+ const jump=next?`<button class="outline upcoming" data-action="upcoming" data-jump="${next.start}">Ближайшая работа · ${dm(next.start)}${y(next.start)!==y(b)?' '+y(next.start):''}${ic('right',16)}</button>`:'';
  const title=gantt?datedRange(a,b):monthTitle[m(a)]+' '+y(a);
  const options=option('','Все бригады',crew)+teams().map(c=>option(c,c,crew)).join('');
  const bar=`<div class="toolbar">
@@ -81,7 +88,7 @@ function draw(changedId){
  ${gantt?`<label class="picker span">${ic('cal',17)}<select id="span" aria-label="Масштаб графика">${[7,14,28].map(k=>option(k,k+' дней',span)).join('')}</select>${ic('down',15)}</label>`:''}
  <label class="picker teams">${ic('crew',18)}<select id="crew" aria-label="Фильтр по бригаде">${options}</select>${ic('down',15)}</label>
  </div></div>`;
- app.innerHTML=`<div class="panel ${gantt?'gantt':'calendar'}">${bar}${gantt?ganttView(visible,a,b,phases):calendarView(visible,a,b)}<div class="legend">${counters}</div></div>`;
+ app.innerHTML=`<div class="panel ${gantt?'gantt':'calendar'}">${bar}${gantt?ganttView(visible,a,b,phases):calendarView(visible,a,b)}<div class="legend">${counters}${jump}</div></div>`;
  $('.switcher [data-action=prev]').disabled=!canStepPeriod(-1);
  $('.switcher [data-action=next]').disabled=!canStepPeriod(1);
  if(restoreFocus)$(restoreFocus)?.focus({preventScroll:true});
@@ -100,7 +107,7 @@ function draw(changedId){
    }
   }
  }
- $('#hint').innerHTML=gantt?(small.matches?'Тяните даты или свободную сетку — прокрутка. Полоса работы — перенос сроков.':ic('move',19)+'Тяните даты или свободную сетку для прокрутки; полосу работы — для переноса сроков.'):'Выберите дату в календаре, затем откройте нужную работу.';
+ $('#hint').innerHTML=gantt?(small.matches?'Тяните даты или свободную сетку — прокрутка. Полоса работы — перенос сроков.':ic('move',19)+'Колесо мыши или перетаскивание сетки — прокрутка дат. Полоса работы — перенос сроков.'):'Выберите дату в календаре, затем откройте нужную работу.';
  $('#storage').textContent='Время московское · Календарные дни';
  for(const b of document.querySelectorAll('[data-action="add"]'))b.disabled=!editable();
  if(project(scope)?.completed)$('#hint').textContent=gantt?'Объект завершён. Тяните даты для просмотра графика.':'Объект завершён. График доступен для просмотра.';
@@ -137,7 +144,7 @@ function ganttView(visible,a,b,phases,previewWidth=0){
    if(closed)continue;
   }
   for(const t of items){
-   const state=statusOf(t),start=Math.max(a,t.start),end=Math.min(b,t.end),len=end-start+1;
+   const state=statusOf(t),start=Math.max(a,t.start),end=Math.min(b,t.end),len=end-start+1,hasBar=covers(t,a,b);
    const tip=esc(tooltip(t)), label=state==='done'?ic('check',15)+(len>=2?'<span class="completeNum">100%</span>':''):state==='plan'?(span>=28&&len<=2?'':nDays(t.end-t.start+1)):t.pct+'%';
    const stats=state==='late'?`${ic('warn',14)} ${nDays(TODAY-t.end)}`:t.pct+'%';
    const fill=t.pct;
@@ -149,13 +156,11 @@ function ganttView(visible,a,b,phases,previewWidth=0){
      <span class="text"><strong>${esc(t.title)}${t.prev!=null?ic('link',13):''}</strong><small>${subtitle}<span class="zone"> · ${esc(t.zone)}</span></small><small class="when ${state}">${timing}</small></span>
      <span class="dates">${dates}<small>${esc(t.time)}</small></span><span class="percent ${state}">${stats}</span>
    </button>
-   <div class="track" data-phase="${esc(t.phase)}"><button type="button" class="taskbar ${className}" data-bar="${t.id}" data-edit="${t.id}" style="${col(start,len)};--fill:${fill}%" title="${tip}" aria-label="${tip}"><span class="barcore"><span class="progress"></span><b>${label}</b>${t.end<=b?'<i class="resize" title="Изменить окончание"></i>':''}</span></button>${state==='late'&&b-end>=3? `<span class="behind" style="left:${(end-a+1)*pct}%">${stats}</span>`:''}</div></div>`;
+   <div class="track" data-phase="${esc(t.phase)}">${hasBar?`<button type="button" class="taskbar ${className}" data-bar="${t.id}" data-edit="${t.id}" style="${col(start,len)};--fill:${fill}%" title="${tip}" aria-label="${tip}"><span class="barcore"><span class="progress"></span><b>${label}</b>${t.end<=b?'<i class="resize" title="Изменить окончание"></i>':''}</span></button>${state==='late'&&b-end>=3? `<span class="behind" style="left:${(end-a+1)*pct}%">${stats}</span>`:''}`:''}</div></div>`;
   }
  }
  if(!body&&!previewWidth){
-  const next=rows.filter(t=>inScope(t)&&t.pct<100&&t.start>b&&(!crew||crewKey(t.crew)===crewKey(crew))).sort(byPriority)[0];
-  const jump=next?`<button class="outline upcoming" data-action="upcoming" data-jump="${next.start}">Ближайшая работа · ${dm(next.start)}${y(next.start)!==y(b)?' '+y(next.start):''}${ic('right',16)}</button>`:'';
-  empty=`<div class="empty">${ic('cal',32)}<b>${!rows.some(inScope)?'Начните с первой работы':'На эти даты нет работ'}</b><span>${crew?esc(crew)+' · ':''}${datedRange(a,b)}</span>${jump}${editable()?btn('add',ic('plus')+'Добавить работу','outline'):''}</div>`;
+  empty=`<div class="empty">${ic('cal',32)}<b>${!rows.some(inScope)?'Начните с первой работы':'Нет работ выбранной бригады'}</b><span>${crew?esc(crew):datedRange(a,b)}</span>${editable()?btn('add',ic('plus')+'Добавить работу','outline'):''}</div>`;
  }
  const matrix=`<div class="matrix zoom${span}" style="--span:${count}${previewWidth?';width:'+previewWidth+'px;min-width:'+previewWidth+'px':''}">
  <div class="g-top"><div class="label headlabel"><span class="text">Работа и бригада</span><span class="dates">Сроки</span><span class="percent">Готово</span></div><div class="days">${days}</div></div>

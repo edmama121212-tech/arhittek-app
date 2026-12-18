@@ -238,7 +238,7 @@
           .catch(() => {}).finally(() => { ctx.checking = null; });
       }
     }, 30000);
-    frame.src = 'construction-schedule.html?v=3146';
+    frame.src = 'construction-schedule.html?v=3147';
     dialog.append(frame);
   }
 
