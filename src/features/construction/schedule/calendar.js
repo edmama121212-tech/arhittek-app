@@ -111,6 +111,7 @@ function draw(changedId){
  $('#storage').textContent='Время московское · Календарные дни';
  for(const b of document.querySelectorAll('[data-action="add"]'))b.disabled=!editable();
  if(project(scope)?.completed)$('#hint').textContent=gantt?'Объект завершён. Тяните даты для просмотра графика.':'Объект завершён. График доступен для просмотра.';
+ host?.routeChanged?.();
 }
 function revealDay(pane){
  const day=pane.querySelector('[data-date="'+selected+'"]');

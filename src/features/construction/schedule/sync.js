@@ -106,6 +106,28 @@ function errorBox(e){
  box.hidden=false;box.innerHTML=msg+(clash?btn($('#form')?'discardReload':'reload','Обновить','align'):'');
  box.scrollIntoView({block:'nearest'});
 }
+// Store navigation only, never task data or an unsaved editor.
+let pendingRoute=null;
+window.scheduleRouteState=()=>{
+ if(!ready)return null;
+ const phases=phaseList();
+ return {mode,span,first,selected,crew,manualSpan,
+  folded:[...folded].map(i=>phases[i]).filter(Boolean),
+  scrollLeft:$('.scroll')?.scrollLeft||0,scrollY:window.scrollY||0};
+};
+function restoreScheduleRoute(route){
+ if(!route||typeof route!=='object')return;
+ if(['gantt','phases','calendar'].includes(route.mode))mode=route.mode;
+ if([7,14,28].includes(route.span)){span=route.span;manualSpan=route.manualSpan===true}
+ if(validScheduleDay(route.selected))selected=route.selected;
+ if(Number.isInteger(route.first)&&route.first<=maxScheduleDay&&route.first+span>minScheduleDay)first=route.first;
+ else first=monday(selected);
+ if(typeof route.crew==='string'&&teams().includes(route.crew))crew=route.crew;
+ if(Array.isArray(route.folded)){
+  const phases=phaseList();
+  folded=new Set(phases.map((p,i)=>route.folded.includes(p)?i:-1).filter(i=>i>=0));
+ }
+}
 async function refresh(){
  if(!host||loading||saving||modal.open)return;
  loading=true;
@@ -118,7 +140,16 @@ async function refresh(){
   ready=true;
   if(crew&&!teams().includes(crew))crew='';
   $('.head').inert=false;folded.clear();
+  const route=pendingRoute;
+  if(route)restoreScheduleRoute(route);
+  pendingRoute=null;
   draw();
+  if(route){
+   const pane=$('.scroll');
+   if(pane&&Number.isFinite(route.scrollLeft))pane.scrollLeft=Math.max(0,route.scrollLeft);
+   if(Number.isFinite(route.scrollY))window.scrollTo(0,Math.max(0,route.scrollY));
+   host.routeChanged?.();
+  }
  }catch(e){
   ready=false;
   app.innerHTML=`<div class="empty"><b>Не удалось загрузить график</b><span>Проверьте соединение и повторите попытку.</span>${btn('reload','Повторить','outline')}</div>`;
@@ -191,6 +222,8 @@ window.mountSchedule=async api=>{
  const site=project(scope);
  if(!scope||!site)throw Error('Missing construction object');
  TODAY=dayOf(host.today());first=monday(TODAY);selected=TODAY;
+ pendingRoute=api.initialRoute||null;
+ document.addEventListener('scroll',()=>host.routeChanged?.(),{capture:true,passive:true});
  const label=$('#projectName');
  label.textContent=site.name+(site.completed?' · Завершён':'');
  label.title=label.textContent;

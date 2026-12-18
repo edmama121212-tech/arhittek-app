@@ -2583,6 +2583,7 @@ window.__arhittekRoutePersistenceInstalled=true;
 const ROUTE_KEY='arhittek_ui_route_v1';
 let restoring=true;
 let saveTimer=null;
+let leaving=false;
 
 function readRoute(){
   try{return JSON.parse(sessionStorage.getItem(ROUTE_KEY)||'null');}catch(e){return null;}
@@ -2603,6 +2604,7 @@ function routeSnapshot(){
     finance:view==='view-finance' ? window.ARHITTEKFinanceWorkspace?.routeState() : null,
     objectId:view==='view-object' && typeof currentObjectId!=='undefined' ? currentObjectId : null,
     objectTab:view==='view-object' && typeof activeObjTab!=='undefined' ? activeObjTab : null,
+    schedule:view==='view-object' ? window.ARHITTEKSchedule?.routeState?.() : null,
     projectId:document.getElementById('projectSheetOverlay')?.classList.contains('active') && typeof editingProjectId!=='undefined' ? editingProjectId : null,
     projectTab:projectTab(),
     scrollY:Math.max(0,Math.round(window.scrollY||0)),
@@ -2610,7 +2612,7 @@ function routeSnapshot(){
   };
 }
 function saveRouteNow(){
-  if(restoring||!hasVerifiedAccess()||!state.financialDataReady)return;
+  if(leaving||restoring||!hasVerifiedAccess()||!state.financialDataReady)return;
   const route=routeSnapshot();
   if(!route.view||!canAccessView(route.view))return;
   try{sessionStorage.setItem(ROUTE_KEY,JSON.stringify(route));}catch(e){}
@@ -2643,11 +2645,14 @@ function restoreRoute(r){
 
   // Screens that need their own initialization.
   if(r.view==='view-object'){
-    if(!r.objectId || !(state.projects||[]).some(p=>p.id===r.objectId))return false;
+    if(!r.objectId || !canAccessConstructionProject(r.objectId))return false;
     openObjectView(r.objectId);
     if(r.objectTab && typeof activeObjTab!=='undefined'){
       activeObjTab=r.objectTab;
       try{renderObjTabs();renderObjTabContent();}catch(e){}
+    }
+    if(r.schedule?.projectId===r.objectId && activeViewId()==='view-object'){
+      window.ARHITTEKSchedule?.restoreRouteState?.(r.schedule);
     }
   }else if(r.view==='view-kp'){
     if(typeof openKpView==='function')openKpView(); else showViewDirect(r.view);
@@ -2703,8 +2708,11 @@ document.addEventListener('click',e=>{
   }
   if(e.target.closest('.nav-btn,#objTabs,.project-tabs,#kpBack,#contractsBack,#settingsBack,#objBack'))setTimeout(scheduleRouteSave,0);
 },true);
+// The planner is a native dialog, not a .view or a project sheet.
+window.addEventListener('arhittek-schedule-route',saveRouteNow);
 window.addEventListener('scroll',scheduleRouteSave,{passive:true});
-window.addEventListener('pagehide',saveRouteNow);
+window.addEventListener('pagehide',()=>{saveRouteNow();leaving=true;clearTimeout(saveTimer);});
+window.addEventListener('pageshow',()=>{leaving=false;});
 window.addEventListener('beforeunload',saveRouteNow);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveRouteNow();});
 

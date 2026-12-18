@@ -32,7 +32,19 @@
     return ctx.projects.every(p => canAccessConstructionProject(p.id, ctx.actor));
   }
 
-  function dispose(ctx, restore = true) {
+  const routeChanged = () => window.dispatchEvent(new Event('arhittek-schedule-route'));
+  function routeState() {
+    if (!active || !current(active)) return null;
+    // Keep the intended route while the frame is loading or retrying.
+    const ctx = active;
+    try {
+      const view = ctx.ready && ctx.frame.contentWindow?.scheduleRouteState?.();
+      if (view) ctx.route = view;
+    } catch (_) {}
+    return {projectId:ctx.projectId,view:ctx.route || null};
+  }
+
+  function dispose(ctx, restore = true, notify = true) {
     if (!ctx || active !== ctx) return;
     const focusBack = restore && ctx.view.classList.contains('active') && hasVerifiedAccess() &&
       currentObjectId === ctx.projectId;
@@ -45,6 +57,7 @@
     if (ctx.dialog.open) ctx.dialog.close();
     ctx.dialog.remove();
     if (focusBack) entry.focus({preventScroll:true});
+    if (notify) routeChanged();
   }
 
   function guard(ctx) {
@@ -135,7 +148,7 @@
     return data;
   }
 
-  function open(projectId) {
+  function open(projectId, savedView = null) {
     if (active || document.querySelector('dialog[open],.sheet-overlay.active')) return;
     if (!window.ARHITTEKConstructionWorkflow?.names) {
       showToast('Не удалось загрузить этапы. Обновите приложение.');
@@ -163,7 +176,7 @@
       '<button class="btn btn-secondary" type="button" aria-label="Закрыть график" autofocus>Назад</button>'+
       '<p role="status" style="padding-top:16px">Открываем график работ…</p></div>';
     const waiting = dialog.firstElementChild;
-    const ctx = active = {projectId, projects, actor, view, dialog, frame, batches};
+    const ctx = active = {projectId, projects, actor, view, dialog, frame, batches, route:savedView};
     const close = () => dispose(ctx);
     const requestClose = () => {
       if (active !== ctx) return;
@@ -201,6 +214,7 @@
     dialog.addEventListener('close',close);
     document.body.append(dialog);
     dialog.showModal();
+    routeChanged();
     frame.id = 'constructionScheduleFrame';
     frame.title = title;
     frame.referrerPolicy = 'no-referrer';
@@ -222,6 +236,7 @@
         frame.focus({preventScroll:true});
         await child.mountSchedule(Object.freeze({
           projectId, projects, today:() => financeToday(), close,
+          initialRoute:ctx.route, routeChanged:() => {if (current(ctx)) {routeState();routeChanged();}},
           load:() => load(ctx), save:(id,revision,tasks) => save(ctx,id,revision,tasks)
         }));
         guard(ctx);
@@ -238,12 +253,18 @@
           .catch(() => {}).finally(() => { ctx.checking = null; });
       }
     }, 30000);
-    frame.src = 'construction-schedule.html?v=3148';
+    frame.src = 'construction-schedule.html?v=3149';
     dialog.append(frame);
   }
 
   entry.addEventListener('click',() => open(currentObjectId));
   window.addEventListener('arhittek-data-ready',() => { if (active && !current(active)) dispose(active,false); });
-  window.addEventListener('pagehide',() => dispose(active,false));
-  window.ARHITTEKSchedule = {clear:() => dispose(active,false)};
+  // The main application's pagehide listener records the route before removing
+  // the dialog. Do not emit a close event for the unload itself.
+  window.addEventListener('pagehide',() => dispose(active,false,false));
+  window.ARHITTEKSchedule = {
+    clear:() => dispose(active,false),
+    routeState,
+    restoreRouteState:route => {if (route?.projectId === currentObjectId) open(route.projectId,route.view);}
+  };
 })();
