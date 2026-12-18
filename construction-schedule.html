@@ -140,6 +140,14 @@ main.wrap{padding-bottom:24px}
 .panelbody input:not([type=range]){display:block;box-sizing:border-box;min-width:0;max-width:100%;height:41px;min-height:41px;max-height:41px;flex:none}
 .panelbody input:is([type=date],[type=time]){-webkit-appearance:none;appearance:none}
 .panelbody input::-webkit-date-and-time-value{margin:0;min-height:0}
+
+/* Pan the date grid without grabbing a task; vertical page scroll and pinch zoom
+   remain native. Sticky labels keep the work list in place during the gesture. */
+.days,.track{touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
+.days,.days .weekday,.track{cursor:grab}
+.scroll.timeline-panning,.scroll.timeline-panning *{cursor:grabbing!important}
+.scroll.timeline-panning{scrollbar-width:none;scroll-behavior:auto;overflow-anchor:none}
+.scroll.timeline-panning::-webkit-scrollbar{display:none}
 </style>
 </head>
 <body>
@@ -321,10 +329,10 @@ function draw(changedId){
    }
   }
  }
- $('#hint').innerHTML=gantt?(small.matches?'Потяните полосу вбок или нажмите на работу для точного переноса.':ic('move',19)+'Перетаскивайте полосы для переноса или нажмите на работу, чтобы изменить детали.'):'Выберите дату в календаре, затем откройте нужную работу.';
+ $('#hint').innerHTML=gantt?(small.matches?'Тяните даты или свободную сетку — прокрутка. Полоса работы — перенос сроков.':ic('move',19)+'Тяните даты или свободную сетку для прокрутки; полосу работы — для переноса сроков.'):'Выберите дату в календаре, затем откройте нужную работу.';
  $('#storage').textContent='Время московское · Календарные дни';
  for(const b of document.querySelectorAll('[data-action="add"]'))b.disabled=!editable();
- if(project(scope)?.completed)$('#hint').textContent='Объект завершён. График доступен для просмотра.';
+ if(project(scope)?.completed)$('#hint').textContent=gantt?'Объект завершён. Тяните даты для просмотра графика.':'Объект завершён. График доступен для просмотра.';
 }
 function revealDay(pane){
  const day=pane.querySelector('[data-date="'+selected+'"]');
@@ -334,15 +342,15 @@ function revealDay(pane){
  if(r.left<left-1)pane.scrollLeft+=r.left-left;
  else if(r.right>right+1)pane.scrollLeft+=r.right-right;
 }
-function ganttView(visible,a,b,phases){
- const pct=100/span;
+function ganttView(visible,a,b,phases,previewWidth=0){
+ const count=b-a+1,pct=100/count;
  const col=(d,len=1)=>`left:${(d-a)*pct}%;width:${len*pct}%`;
- const days=create(span,i=>{
+ const days=create(count,i=>{
   const d=a+i;
   return `<button aria-label="${dm(d,true)}, показать в календаре" class="weekday ${dow(d)>4?'weekend':''} ${d===TODAY?'now':''} ${d===selected?'chosen':''}" data-date="${d}" ${validScheduleDay(d)?'':'disabled'}><span>${weekdays[dow(d)]}</span><b>${num(d)}</b></button>`
  });
- const back=create(span,i=>`<i style="${col(a+i)}" class="${dow(a+i)>4?'weekend':''} ${a+i===TODAY?'now':''} ${a+i===selected?'chosen':''}"></i>`);
- let body='';
+ const back=create(count,i=>`<i style="${col(a+i)}" class="${dow(a+i)>4?'weekend':''} ${a+i===TODAY?'now':''} ${a+i===selected?'chosen':''}"></i>`);
+ let body='',empty='';
  // The first upcoming row sets the position of each optional group.
  const groups=new Map();
  for(const t of visible){
@@ -373,15 +381,16 @@ function ganttView(visible,a,b,phases){
    <div class="track" data-phase="${esc(t.phase)}"><button type="button" class="taskbar ${className}" data-bar="${t.id}" data-edit="${t.id}" style="${col(start,len)};--fill:${fill}%" title="${tip}" aria-label="${tip}"><span class="barcore"><span class="progress"></span><b>${label}</b>${t.end<=b?'<i class="resize" title="Изменить окончание"></i>':''}</span></button>${state==='late'&&b-end>=3? `<span class="behind" style="left:${(end-a+1)*pct}%">${stats}</span>`:''}</div></div>`;
   }
  }
- if(!body){
+ if(!body&&!previewWidth){
   const next=rows.filter(t=>inScope(t)&&t.pct<100&&t.start>b&&(!crew||crewKey(t.crew)===crewKey(crew))).sort(byPriority)[0];
   const jump=next?`<button class="outline upcoming" data-action="upcoming" data-jump="${next.start}">Ближайшая работа · ${dm(next.start)}${y(next.start)!==y(b)?' '+y(next.start):''}${ic('right',16)}</button>`:'';
-  return `<div class="empty">${ic('cal',32)}<b>${!rows.some(inScope)?'Начните с первой работы':'На эти даты нет работ'}</b><span>${crew?esc(crew)+' · ':''}${datedRange(a,b)}</span>${jump}${editable()?btn('add',ic('plus')+'Добавить работу','outline'):''}</div>`;
+  empty=`<div class="empty">${ic('cal',32)}<b>${!rows.some(inScope)?'Начните с первой работы':'На эти даты нет работ'}</b><span>${crew?esc(crew)+' · ':''}${datedRange(a,b)}</span>${jump}${editable()?btn('add',ic('plus')+'Добавить работу','outline'):''}</div>`;
  }
- return `<div class="scroll"><div class="matrix zoom${span}" style="--span:${span}">
+ const matrix=`<div class="matrix zoom${span}" style="--span:${count}${previewWidth?';width:'+previewWidth+'px;min-width:'+previewWidth+'px':''}">
  <div class="g-top"><div class="label headlabel"><span class="text">Работа и бригада</span><span class="dates">Сроки</span><span class="percent">Готово</span></div><div class="days">${days}</div></div>
  <div class="lines"><div class="gridback">${back}</div>${body}</div>
- </div></div>`;
+ </div>`;
+ return previewWidth?matrix:`<div class="scroll">${matrix}</div>${empty}`;
 }
 function calendarView(visible,a,b){
  const start=monday(a),weeks=(monday(b)-start)/7+1;
@@ -500,7 +509,7 @@ function showDetails(t){
 }
 function showHelp(){
  modal.innerHTML=`${heading('Планирование работ')}<div class="panelbody info">
- <p>«По датам» показывает работы по началу и времени, выполненные — в конце. «По этапам» собирает работы в группы. Стрелки листают выбранное число дней или целый месяц.</p>
+ <p>«По датам» показывает работы по началу и времени, выполненные — в конце. «По этапам» собирает работы в группы. Стрелки листают выбранное число дней или целый месяц. Тяните шапку дат или свободную сетку влево и вправо, чтобы двигаться по одному дню, либо используйте горизонтальную прокрутку (Shift + колесо).</p>
  <p>Выберите день. Нажмите «+», укажите работу, бригаду и сроки. Этап можно выбрать из карточки объекта или ввести свой.</p>
  <p>Длительность включает первый и последний дни, в том числе выходные. Время указано по Москве. Чтобы изменить срок, потяните полосу вбок. В карточке работы есть кнопки переноса на день или неделю в обе стороны.</p>
  <p>Поле «Начать после» связывает две работы одного объекта. Если предыдущая работа задержится, проверьте предложенные даты и подтвердите перенос.</p>
@@ -836,6 +845,118 @@ small.addEventListener('change',()=>{
  draw();
 });
 
+// Drag the timeline itself independently from dragging a task. Build a temporary
+// date buffer on both sides so every pixel follows the pointer, even when the
+// selected period initially fits the entire desktop width. The original task
+// rows stay fixed during preview; commit the new day window only on release.
+let wheelPan=null;
+function beginTimelinePan(pane){
+ const days=pane.querySelector('.days'),label=pane.querySelector('.headlabel');
+ if(!days||!label)return null;
+ const step=days.getBoundingClientRect().width/span,left=label.getBoundingClientRect().width;
+ if(!step||!left)return null;
+ const origin=first,offset=defaultDay()-first,oldLeft=pane.scrollLeft;
+ const low=Math.max(minScheduleDay-span+1,origin-56),high=Math.min(maxScheduleDay,origin+56);
+ const a=low,b=high+span-1,base=(origin-a)*step+oldLeft;
+ const visible=rows.filter(t=>inScope(t)&&(!crew||crewKey(t.crew)===crewKey(crew))&&covers(t,origin,origin+span-1)).sort(byPriority);
+ const title=$('.switcher h2'),originalLive=title.getAttribute('aria-live');
+ const bounded=n=>Math.max(low,Math.min(high,n));
+ let displacement=0,provisional=origin;
+ pane.classList.add('timeline-panning');
+ pane.innerHTML=ganttView(visible,a,b,phaseList(),left+(b-a+1)*step);
+ pane.scrollLeft=base;
+ title.setAttribute('aria-live','off');
+ return {
+  pane,step,
+  move(px){
+   if(!pane.isConnected||first!==origin||saving||modal.open)return false;
+   displacement=Math.max((low-origin)*step,Math.min((high-origin)*step,px));
+   pane.scrollLeft=base+displacement;
+   const next=bounded(origin+Math.round(displacement/step));
+   if(next!==provisional){
+    provisional=next;
+    title.textContent=datedRange(next,next+span-1);
+   }
+   return true;
+  },
+  end(commit){
+   pane.classList.remove('timeline-panning');
+   if(!pane.isConnected||first!==origin)return;
+   title.setAttribute('aria-live',originalLive||'polite');
+   if(commit&&provisional!==origin){
+    periodAnchor=null;first=provisional;
+    selected=Math.max(minScheduleDay,Math.min(maxScheduleDay,first+offset));
+   }
+   draw();
+   const fresh=$('.scroll');
+   if(fresh)fresh.scrollLeft=oldLeft;
+  }
+ };
+}
+function startTimelinePointer(e,pane,threshold){
+ const {pointerId,clientX,clientY}=e,touch=e.pointerType==='touch';
+ const controller=new AbortController(),options={signal:controller.signal,capture:true};
+ let pan=null;
+ function cleanup(commit,block){
+  controller.abort();cancelDrag=null;
+  if(app.hasPointerCapture(pointerId))app.releasePointerCapture(pointerId);
+  if(block)suppressDragClick=true;
+  if(pan)pan.end(commit);
+ }
+ function move(v){
+  if(v.pointerId!==pointerId)return;
+  if(!pane.isConnected||saving||modal.open)return cleanup(false,true);
+  const x=v.clientX-clientX,y=v.clientY-clientY;
+  if(!pan){
+   if(Math.abs(y)>=threshold&&Math.abs(y)*(touch?1.25:1)>=Math.abs(x))return cleanup(false,true);
+   if(Math.abs(x)<threshold)return;
+   pan=beginTimelinePan(pane);
+   if(!pan)return cleanup(false,true);
+   if(e.isTrusted)app.setPointerCapture(pointerId);
+  }
+  if(!pan.move(-x))cleanup(false,true);
+ }
+ function finish(v){
+  if(v.pointerId!==pointerId)return;
+  if(pan)move(v);
+  if(cancelDrag)cleanup(true,!!pan);
+ }
+ cancelDrag=()=>cleanup(false,true);
+ window.addEventListener('pointermove',move,options);
+ window.addEventListener('pointerup',finish,options);
+ window.addEventListener('pointercancel',v=>{if(v.pointerId===pointerId)cleanup(false,true)},options);
+ app.addEventListener('lostpointercapture',v=>{if(v.pointerId===pointerId)cleanup(false,true)},options);
+ // Replacing a focused date button fires element blur in Chromium; only window blur cancels.
+ window.addEventListener('blur',cancelDrag,{signal:controller.signal});
+ window.addEventListener('resize',cancelDrag,options);
+ document.addEventListener('visibilitychange',cancelDrag,options);
+ window.addEventListener('keydown',v=>{if(v.key==='Escape'){v.preventDefault();v.stopImmediatePropagation();cleanup(false,true)}},options);
+}
+function stopWheelPan(commit){
+ if(!wheelPan)return;
+ const {pan,timer}=wheelPan;wheelPan=null;clearTimeout(timer);pan.end(commit);
+}
+app.addEventListener('wheel',e=>{
+ const pane=e.target.closest('.scroll');
+ if(!pane||mode==='calendar'||!ready||saving||modal.open||cancelDrag||e.ctrlKey||e.metaKey)return;
+ const horizontal=e.shiftKey&&Math.abs(e.deltaY)>Math.abs(e.deltaX)?e.deltaY:e.deltaX;
+ if(!horizontal||(!e.shiftKey&&Math.abs(horizontal)<=Math.abs(e.deltaY)))return;
+ e.preventDefault();
+ if(wheelPan&&wheelPan.pan.pane!==pane)stopWheelPan(false);
+ if(!wheelPan){
+  const pan=beginTimelinePan(pane);
+  if(!pan)return;
+  wheelPan={pan,px:0,timer:null};
+ }
+ const w=wheelPan;
+ w.px+=horizontal*(e.deltaMode===1?16:e.deltaMode===2?pane.clientWidth:1);
+ if(!w.pan.move(w.px))return stopWheelPan(false);
+ clearTimeout(w.timer);w.timer=setTimeout(()=>stopWheelPan(true),160);
+},{passive:false});
+window.addEventListener('blur',()=>stopWheelPan(false));
+window.addEventListener('resize',()=>stopWheelPan(false));
+document.addEventListener('visibilitychange',()=>stopWheelPan(false));
+
 // A drag may end on an empty cell, a re-rendered row or the newly opened dialog.
 // Ignore only its compatibility click. A new press or keyboard activation is independent.
 let cancelDrag=null,suppressDragClick=false,cellPress=null;
@@ -844,13 +965,18 @@ window.addEventListener('click',e=>{
 },true);
 window.addEventListener('pointerdown',e=>{
  suppressDragClick=false;cellPress=null;
+ if(wheelPan){stopWheelPan(true);suppressDragClick=true;return}
  if(cancelDrag){cancelDrag();return}
  if(!ready||saving||e.button!==0||!e.isPrimary||!app.contains(e.target))return;
  const touch=e.pointerType==='touch',threshold=touch?10:5;
  const bar=e.target.closest('[data-bar]');
  if(!bar){
-  const track=e.target.closest('.track');
+  const track=e.target.closest('.track'),dateHeader=e.target.closest('.days');
   if(track)cellPress={track,x:e.clientX,y:e.clientY,threshold};
+  if(track||dateHeader){
+   const pane=e.target.closest('.scroll');
+   if(pane)startTimelinePointer(e,pane,threshold);
+  }
   return;
  }
  const t=getRow(bar.dataset.bar);

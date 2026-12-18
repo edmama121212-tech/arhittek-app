@@ -100,10 +100,10 @@ function draw(changedId){
    }
   }
  }
- $('#hint').innerHTML=gantt?(small.matches?'Потяните полосу вбок или нажмите на работу для точного переноса.':ic('move',19)+'Перетаскивайте полосы для переноса или нажмите на работу, чтобы изменить детали.'):'Выберите дату в календаре, затем откройте нужную работу.';
+ $('#hint').innerHTML=gantt?(small.matches?'Тяните даты или свободную сетку — прокрутка. Полоса работы — перенос сроков.':ic('move',19)+'Тяните даты или свободную сетку для прокрутки; полосу работы — для переноса сроков.'):'Выберите дату в календаре, затем откройте нужную работу.';
  $('#storage').textContent='Время московское · Календарные дни';
  for(const b of document.querySelectorAll('[data-action="add"]'))b.disabled=!editable();
- if(project(scope)?.completed)$('#hint').textContent='Объект завершён. График доступен для просмотра.';
+ if(project(scope)?.completed)$('#hint').textContent=gantt?'Объект завершён. Тяните даты для просмотра графика.':'Объект завершён. График доступен для просмотра.';
 }
 function revealDay(pane){
  const day=pane.querySelector('[data-date="'+selected+'"]');
@@ -113,15 +113,15 @@ function revealDay(pane){
  if(r.left<left-1)pane.scrollLeft+=r.left-left;
  else if(r.right>right+1)pane.scrollLeft+=r.right-right;
 }
-function ganttView(visible,a,b,phases){
- const pct=100/span;
+function ganttView(visible,a,b,phases,previewWidth=0){
+ const count=b-a+1,pct=100/count;
  const col=(d,len=1)=>`left:${(d-a)*pct}%;width:${len*pct}%`;
- const days=create(span,i=>{
+ const days=create(count,i=>{
   const d=a+i;
   return `<button aria-label="${dm(d,true)}, показать в календаре" class="weekday ${dow(d)>4?'weekend':''} ${d===TODAY?'now':''} ${d===selected?'chosen':''}" data-date="${d}" ${validScheduleDay(d)?'':'disabled'}><span>${weekdays[dow(d)]}</span><b>${num(d)}</b></button>`
  });
- const back=create(span,i=>`<i style="${col(a+i)}" class="${dow(a+i)>4?'weekend':''} ${a+i===TODAY?'now':''} ${a+i===selected?'chosen':''}"></i>`);
- let body='';
+ const back=create(count,i=>`<i style="${col(a+i)}" class="${dow(a+i)>4?'weekend':''} ${a+i===TODAY?'now':''} ${a+i===selected?'chosen':''}"></i>`);
+ let body='',empty='';
  // The first upcoming row sets the position of each optional group.
  const groups=new Map();
  for(const t of visible){
@@ -152,15 +152,16 @@ function ganttView(visible,a,b,phases){
    <div class="track" data-phase="${esc(t.phase)}"><button type="button" class="taskbar ${className}" data-bar="${t.id}" data-edit="${t.id}" style="${col(start,len)};--fill:${fill}%" title="${tip}" aria-label="${tip}"><span class="barcore"><span class="progress"></span><b>${label}</b>${t.end<=b?'<i class="resize" title="Изменить окончание"></i>':''}</span></button>${state==='late'&&b-end>=3? `<span class="behind" style="left:${(end-a+1)*pct}%">${stats}</span>`:''}</div></div>`;
   }
  }
- if(!body){
+ if(!body&&!previewWidth){
   const next=rows.filter(t=>inScope(t)&&t.pct<100&&t.start>b&&(!crew||crewKey(t.crew)===crewKey(crew))).sort(byPriority)[0];
   const jump=next?`<button class="outline upcoming" data-action="upcoming" data-jump="${next.start}">Ближайшая работа · ${dm(next.start)}${y(next.start)!==y(b)?' '+y(next.start):''}${ic('right',16)}</button>`:'';
-  return `<div class="empty">${ic('cal',32)}<b>${!rows.some(inScope)?'Начните с первой работы':'На эти даты нет работ'}</b><span>${crew?esc(crew)+' · ':''}${datedRange(a,b)}</span>${jump}${editable()?btn('add',ic('plus')+'Добавить работу','outline'):''}</div>`;
+  empty=`<div class="empty">${ic('cal',32)}<b>${!rows.some(inScope)?'Начните с первой работы':'На эти даты нет работ'}</b><span>${crew?esc(crew)+' · ':''}${datedRange(a,b)}</span>${jump}${editable()?btn('add',ic('plus')+'Добавить работу','outline'):''}</div>`;
  }
- return `<div class="scroll"><div class="matrix zoom${span}" style="--span:${span}">
+ const matrix=`<div class="matrix zoom${span}" style="--span:${count}${previewWidth?';width:'+previewWidth+'px;min-width:'+previewWidth+'px':''}">
  <div class="g-top"><div class="label headlabel"><span class="text">Работа и бригада</span><span class="dates">Сроки</span><span class="percent">Готово</span></div><div class="days">${days}</div></div>
  <div class="lines"><div class="gridback">${back}</div>${body}</div>
- </div></div>`;
+ </div>`;
+ return previewWidth?matrix:`<div class="scroll">${matrix}</div>${empty}`;
 }
 function calendarView(visible,a,b){
  const start=monday(a),weeks=(monday(b)-start)/7+1;

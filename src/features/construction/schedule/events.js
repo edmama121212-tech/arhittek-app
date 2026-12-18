@@ -87,6 +87,118 @@ small.addEventListener('change',()=>{
  draw();
 });
 
+// Drag the timeline itself independently from dragging a task. Build a temporary
+// date buffer on both sides so every pixel follows the pointer, even when the
+// selected period initially fits the entire desktop width. The original task
+// rows stay fixed during preview; commit the new day window only on release.
+let wheelPan=null;
+function beginTimelinePan(pane){
+ const days=pane.querySelector('.days'),label=pane.querySelector('.headlabel');
+ if(!days||!label)return null;
+ const step=days.getBoundingClientRect().width/span,left=label.getBoundingClientRect().width;
+ if(!step||!left)return null;
+ const origin=first,offset=defaultDay()-first,oldLeft=pane.scrollLeft;
+ const low=Math.max(minScheduleDay-span+1,origin-56),high=Math.min(maxScheduleDay,origin+56);
+ const a=low,b=high+span-1,base=(origin-a)*step+oldLeft;
+ const visible=rows.filter(t=>inScope(t)&&(!crew||crewKey(t.crew)===crewKey(crew))&&covers(t,origin,origin+span-1)).sort(byPriority);
+ const title=$('.switcher h2'),originalLive=title.getAttribute('aria-live');
+ const bounded=n=>Math.max(low,Math.min(high,n));
+ let displacement=0,provisional=origin;
+ pane.classList.add('timeline-panning');
+ pane.innerHTML=ganttView(visible,a,b,phaseList(),left+(b-a+1)*step);
+ pane.scrollLeft=base;
+ title.setAttribute('aria-live','off');
+ return {
+  pane,step,
+  move(px){
+   if(!pane.isConnected||first!==origin||saving||modal.open)return false;
+   displacement=Math.max((low-origin)*step,Math.min((high-origin)*step,px));
+   pane.scrollLeft=base+displacement;
+   const next=bounded(origin+Math.round(displacement/step));
+   if(next!==provisional){
+    provisional=next;
+    title.textContent=datedRange(next,next+span-1);
+   }
+   return true;
+  },
+  end(commit){
+   pane.classList.remove('timeline-panning');
+   if(!pane.isConnected||first!==origin)return;
+   title.setAttribute('aria-live',originalLive||'polite');
+   if(commit&&provisional!==origin){
+    periodAnchor=null;first=provisional;
+    selected=Math.max(minScheduleDay,Math.min(maxScheduleDay,first+offset));
+   }
+   draw();
+   const fresh=$('.scroll');
+   if(fresh)fresh.scrollLeft=oldLeft;
+  }
+ };
+}
+function startTimelinePointer(e,pane,threshold){
+ const {pointerId,clientX,clientY}=e,touch=e.pointerType==='touch';
+ const controller=new AbortController(),options={signal:controller.signal,capture:true};
+ let pan=null;
+ function cleanup(commit,block){
+  controller.abort();cancelDrag=null;
+  if(app.hasPointerCapture(pointerId))app.releasePointerCapture(pointerId);
+  if(block)suppressDragClick=true;
+  if(pan)pan.end(commit);
+ }
+ function move(v){
+  if(v.pointerId!==pointerId)return;
+  if(!pane.isConnected||saving||modal.open)return cleanup(false,true);
+  const x=v.clientX-clientX,y=v.clientY-clientY;
+  if(!pan){
+   if(Math.abs(y)>=threshold&&Math.abs(y)*(touch?1.25:1)>=Math.abs(x))return cleanup(false,true);
+   if(Math.abs(x)<threshold)return;
+   pan=beginTimelinePan(pane);
+   if(!pan)return cleanup(false,true);
+   if(e.isTrusted)app.setPointerCapture(pointerId);
+  }
+  if(!pan.move(-x))cleanup(false,true);
+ }
+ function finish(v){
+  if(v.pointerId!==pointerId)return;
+  if(pan)move(v);
+  if(cancelDrag)cleanup(true,!!pan);
+ }
+ cancelDrag=()=>cleanup(false,true);
+ window.addEventListener('pointermove',move,options);
+ window.addEventListener('pointerup',finish,options);
+ window.addEventListener('pointercancel',v=>{if(v.pointerId===pointerId)cleanup(false,true)},options);
+ app.addEventListener('lostpointercapture',v=>{if(v.pointerId===pointerId)cleanup(false,true)},options);
+ // Replacing a focused date button fires element blur in Chromium; only window blur cancels.
+ window.addEventListener('blur',cancelDrag,{signal:controller.signal});
+ window.addEventListener('resize',cancelDrag,options);
+ document.addEventListener('visibilitychange',cancelDrag,options);
+ window.addEventListener('keydown',v=>{if(v.key==='Escape'){v.preventDefault();v.stopImmediatePropagation();cleanup(false,true)}},options);
+}
+function stopWheelPan(commit){
+ if(!wheelPan)return;
+ const {pan,timer}=wheelPan;wheelPan=null;clearTimeout(timer);pan.end(commit);
+}
+app.addEventListener('wheel',e=>{
+ const pane=e.target.closest('.scroll');
+ if(!pane||mode==='calendar'||!ready||saving||modal.open||cancelDrag||e.ctrlKey||e.metaKey)return;
+ const horizontal=e.shiftKey&&Math.abs(e.deltaY)>Math.abs(e.deltaX)?e.deltaY:e.deltaX;
+ if(!horizontal||(!e.shiftKey&&Math.abs(horizontal)<=Math.abs(e.deltaY)))return;
+ e.preventDefault();
+ if(wheelPan&&wheelPan.pan.pane!==pane)stopWheelPan(false);
+ if(!wheelPan){
+  const pan=beginTimelinePan(pane);
+  if(!pan)return;
+  wheelPan={pan,px:0,timer:null};
+ }
+ const w=wheelPan;
+ w.px+=horizontal*(e.deltaMode===1?16:e.deltaMode===2?pane.clientWidth:1);
+ if(!w.pan.move(w.px))return stopWheelPan(false);
+ clearTimeout(w.timer);w.timer=setTimeout(()=>stopWheelPan(true),160);
+},{passive:false});
+window.addEventListener('blur',()=>stopWheelPan(false));
+window.addEventListener('resize',()=>stopWheelPan(false));
+document.addEventListener('visibilitychange',()=>stopWheelPan(false));
+
 // A drag may end on an empty cell, a re-rendered row or the newly opened dialog.
 // Ignore only its compatibility click. A new press or keyboard activation is independent.
 let cancelDrag=null,suppressDragClick=false,cellPress=null;
@@ -95,13 +207,18 @@ window.addEventListener('click',e=>{
 },true);
 window.addEventListener('pointerdown',e=>{
  suppressDragClick=false;cellPress=null;
+ if(wheelPan){stopWheelPan(true);suppressDragClick=true;return}
  if(cancelDrag){cancelDrag();return}
  if(!ready||saving||e.button!==0||!e.isPrimary||!app.contains(e.target))return;
  const touch=e.pointerType==='touch',threshold=touch?10:5;
  const bar=e.target.closest('[data-bar]');
  if(!bar){
-  const track=e.target.closest('.track');
+  const track=e.target.closest('.track'),dateHeader=e.target.closest('.days');
   if(track)cellPress={track,x:e.clientX,y:e.clientY,threshold};
+  if(track||dateHeader){
+   const pane=e.target.closest('.scroll');
+   if(pane)startTimelinePointer(e,pane,threshold);
+  }
   return;
  }
  const t=getRow(bar.dataset.bar);

@@ -132,3 +132,11 @@ main.wrap{padding-bottom:24px}
 .panelbody input:not([type=range]){display:block;box-sizing:border-box;min-width:0;max-width:100%;height:41px;min-height:41px;max-height:41px;flex:none}
 .panelbody input:is([type=date],[type=time]){-webkit-appearance:none;appearance:none}
 .panelbody input::-webkit-date-and-time-value{margin:0;min-height:0}
+
+/* Pan the date grid without grabbing a task; vertical page scroll and pinch zoom
+   remain native. Sticky labels keep the work list in place during the gesture. */
+.days,.track{touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
+.days,.days .weekday,.track{cursor:grab}
+.scroll.timeline-panning,.scroll.timeline-panning *{cursor:grabbing!important}
+.scroll.timeline-panning{scrollbar-width:none;scroll-behavior:auto;overflow-anchor:none}
+.scroll.timeline-panning::-webkit-scrollbar{display:none}
