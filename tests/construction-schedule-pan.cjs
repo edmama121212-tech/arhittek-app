@@ -29,7 +29,25 @@ async function run(page,width,height,span,touch=false){
     right:pr.right,x:Math.min(pr.right-8,lr.right+(pr.right-lr.right)*.55),y:dr.top+dr.height/2,
     title:document.querySelector('.switcher h2').textContent};
  });
+ const verifyMonthLines=async()=>{
+  const issues=await page.evaluate(()=>{
+   const days=[...document.querySelectorAll('.weekday')],grid=[...document.querySelectorAll('.gridback i')],issues=[];
+   if(days.length!==grid.length)issues.push('grid column count');
+   days.forEach((head,i)=>{
+    const line=grid[i];if(!line)return;
+    const start=new Date(Number(head.dataset.date)*86400000).getUTCDate()===1;
+    const blue=e=>getComputedStyle(e).boxShadow.includes('rgb(109, 145, 191)');
+    if(head.classList.contains('month-start')!==start||line.classList.contains('month-start')!==start||blue(head)!==start||blue(line)!==start)
+     issues.push('month marker '+head.dataset.date);
+    if(start&&Math.abs(head.getBoundingClientRect().left-line.getBoundingClientRect().left)>2)
+     issues.push('month marker alignment '+head.dataset.date);
+   });
+   return issues;
+  });
+  assert.deepEqual(issues,[]);
+ };
  const verify=async(expected)=>{
+  await verifyMonthLines();
   assert.equal((await state()).first,expected);
   // Rows must be identical across every period; only the date bars may enter/leave.
   const entries=await page.evaluate(()=>({
@@ -66,6 +84,7 @@ async function run(page,width,height,span,touch=false){
   await move(x+px*.6,y);
   await move(x+px,y);
   await page.locator('.timeline-panning').waitFor();
+  await verifyMonthLines();
   await page.waitForFunction(({date,x,px})=>Math.abs(document.querySelector('.weekday[data-date="'+date+'"]').getBoundingClientRect().left-x-px)<2.5,{date,x:before.x,px},{timeout:2000}).catch(()=>{});
   const after=await get();
   assert.deepEqual(await page.locator('.taskline').evaluateAll(es=>es.map(e=>Number(e.dataset.row))),tasks.map(t=>t.id));

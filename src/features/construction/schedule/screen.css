@@ -143,3 +143,6 @@ main.wrap{padding-bottom:24px}
 
 .legend .upcoming{margin-left:auto;min-height:36px;font-size:13px;font-weight:600;max-width:100%;white-space:normal;text-align:left}
 @media(max-width:369px){.legend .upcoming{grid-column:1/-1;margin-left:0;width:100%}}
+
+/* A month boundary is stronger than daily grid lines, including while panning. */
+.weekday.month-start,.gridback i.month-start{box-shadow:inset 2px 0 #6d91bf}

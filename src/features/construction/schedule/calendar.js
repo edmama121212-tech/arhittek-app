@@ -123,11 +123,12 @@ function revealDay(pane){
 function ganttView(visible,a,b,phases,previewWidth=0){
  const count=b-a+1,pct=100/count;
  const col=(d,len=1)=>`left:${(d-a)*pct}%;width:${len*pct}%`;
+ const monthStart=d=>num(d)===1?'month-start':'';
  const days=create(count,i=>{
   const d=a+i;
-  return `<button aria-label="${dm(d,true)}, показать в календаре" class="weekday ${dow(d)>4?'weekend':''} ${d===TODAY?'now':''} ${d===selected?'chosen':''}" data-date="${d}" ${validScheduleDay(d)?'':'disabled'}><span>${weekdays[dow(d)]}</span><b>${num(d)}</b></button>`
+  return `<button aria-label="${dm(d,true)}, показать в календаре" class="weekday ${dow(d)>4?'weekend':''} ${d===TODAY?'now':''} ${d===selected?'chosen':''} ${monthStart(d)}" data-date="${d}" ${validScheduleDay(d)?'':'disabled'}><span>${weekdays[dow(d)]}</span><b>${num(d)}</b></button>`
  });
- const back=create(count,i=>`<i style="${col(a+i)}" class="${dow(a+i)>4?'weekend':''} ${a+i===TODAY?'now':''} ${a+i===selected?'chosen':''}"></i>`);
+ const back=create(count,i=>`<i style="${col(a+i)}" class="${dow(a+i)>4?'weekend':''} ${a+i===TODAY?'now':''} ${a+i===selected?'chosen':''} ${monthStart(a+i)}"></i>`);
  let body='',empty='';
  // The first upcoming row sets the position of each optional group.
  const groups=new Map();
