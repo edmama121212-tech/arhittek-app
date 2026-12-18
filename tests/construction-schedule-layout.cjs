@@ -7,6 +7,35 @@ const rounds = Number(process.env.ROUNDS || 10);
 const sizes = [[390,844],[1280,800],[320,568],[430,932],[844,390],[375,667],[360,800],[768,1024],[1024,768],[1440,900]];
 const shots = process.env.SCHEDULE_SCREENSHOTS;
 const root = path.resolve(process.env.TEST_APP_ROOT || path.join(__dirname, '..'));
+// Check each field against its own grid cell, not merely the page width.
+function editorGeometry(){
+ const issues=[];
+ const pairs=[...document.querySelectorAll('#form .panelbody .two')];
+ if(pairs.length!==3)issues.push('missing field pairs');
+ const tol=1;
+ for(const row of pairs){
+  const labels=[...row.querySelectorAll(':scope > label')];
+  const fields=labels.map(l=>l.querySelector('input'));
+  if(fields.length!==2||fields.some(f=>!f)){issues.push('missing pair');continue}
+  const [a,b]=fields.map(f=>f.getBoundingClientRect());
+  for(const [i,f] of fields.entries()){
+   const r=f.getBoundingClientRect(), l=labels[i].getBoundingClientRect(), name=f.name;
+   if(r.left<l.left-tol||r.right>l.right+tol||Math.abs(r.width-l.width)>tol)
+    issues.push(name+' exceeds column');
+   if(Math.abs(r.height-41)>tol)issues.push(name+' wrong height');
+   if(r.top<l.top-tol||r.bottom>l.bottom+tol)issues.push(name+' exceeds label');
+   if(['date','time'].includes(f.type)&&getComputedStyle(f).appearance!=='none')
+    issues.push(name+' native appearance');
+  }
+  if(getComputedStyle(row).display==='grid'){
+   const gap=parseFloat(getComputedStyle(row).columnGap);
+   if(b.left-a.right<gap-tol)issues.push(fields[0].name+' / '+fields[1].name+' insufficient gap or overlap');
+   if(Math.abs(a.top-b.top)>tol||Math.abs(a.bottom-b.bottom)>tol)
+    issues.push(fields[0].name+' / '+fields[1].name+' alignment');
+  }else if(b.top<a.bottom-tol)issues.push(fields[0].name+' / '+fields[1].name+' vertical overlap');
+ }
+ return issues;
+}
 async function main(){
  assert.ok(['chromium','webkit'].includes(engine) && Number.isSafeInteger(rounds) && rounds>0);
  const browser=await require('playwright')[engine].launch({headless:true});
@@ -78,6 +107,17 @@ async function main(){
     }
     await page.evaluate(()=>document.querySelector('.entry').click());
     await check('form');
+    assert.deepEqual(await page.evaluate(editorGeometry),[],engine+' '+width+' editor field geometry');
+    if(!j&&width===390){
+     // Prove the new test actually detects the reported visual defect.
+     const mutation=await page.addStyleTag({content:'#form input[name=time]{width:calc(100% + 18px)!important;max-width:none!important;height:57px!important;max-height:none!important}'});
+     const defects=await page.evaluate(editorGeometry);
+     assert.ok(defects.some(s=>s.includes('time exceeds column')),defects.join('; '));
+     assert.ok(defects.some(s=>s.includes('overlap')),defects.join('; '));
+     assert.ok(defects.some(s=>s.includes('wrong height')),defects.join('; '));
+     await mutation.evaluate(el=>el.remove());
+     assert.deepEqual(await page.evaluate(editorGeometry),[]);
+    }
     await page.evaluate(()=>document.querySelector('#form [data-action=close]').click());
    }
    await page.context().close();

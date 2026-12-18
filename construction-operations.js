@@ -1379,7 +1379,7 @@
           .catch(() => {}).finally(() => { ctx.checking = null; });
       }
     }, 30000);
-    frame.src = 'construction-schedule.html?v=3143';
+    frame.src = 'construction-schedule.html?v=3145';
     dialog.append(frame);
   }
 
