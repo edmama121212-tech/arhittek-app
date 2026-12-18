@@ -53,7 +53,7 @@ window.openFinanceBonusSheet=function(id=null){
       <div class="field"><label>Сумма, ₽</label><input id="finance-bonus-amount" type="number" min="1" step="500" placeholder="0"></div>
       <div class="field"><label>Дата начисления</label><input id="finance-bonus-date" type="date"></div>
     </div>
-    <div class="field"><label>За что премия</label><input id="finance-bonus-desc" type="text" placeholder="например: за сдачу проекта раньше срока"></div>
+    <div class="field"><label>За что премия</label><textarea rows="3" id="finance-bonus-desc" placeholder="например: за сдачу проекта раньше срока"></textarea></div>
     <button type="button" class="btn btn-primary" id="finance-bonus-save">${row?'Сохранить изменения':'Назначить премию'}</button>
     ${row?'<button type="button" class="btn btn-danger finance-control-danger" id="finance-bonus-delete">Удалить премию</button>':''}
   `;
@@ -111,7 +111,7 @@ window.openReserveCorrection=function(){
   $('financeControlBody').innerHTML=`
     <div class="finance-current-balance"><span>Сейчас в резерве</span><strong>${money(current)}</strong></div>
     <div class="field"><label>Фактический остаток резерва, ₽</label><input id="finance-reserve-target" type="number" min="0" step="0.01" value="${Math.max(0,Math.round(current*100)/100)}"></div>
-    <div class="field"><label>Комментарий</label><input id="finance-reserve-comment" type="text" placeholder="Сверка наличных и банковских счетов"></div>
+    <div class="field"><label>Комментарий</label><textarea rows="3" id="finance-reserve-comment" placeholder="Сверка наличных и банковских счетов"></textarea></div>
     <button type="button" class="btn btn-primary" id="finance-reserve-save">Сохранить фактический резерв</button>
   `;
   $('finance-reserve-save').onclick=saveReserveCorrection;

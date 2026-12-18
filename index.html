@@ -495,11 +495,11 @@
 
   /* Add invoice form */
   .add-invoice-form label{display:block; font-size:10px; color:var(--text-dim); text-transform:uppercase; letter-spacing:0.08em; margin:10px 0 5px; font-weight:600;}
-  .add-invoice-form input, .add-invoice-form select{
+  .add-invoice-form input, .add-invoice-form textarea, .add-invoice-form select{
     width:100%; background:#FFFFFF; border:1px solid var(--line-strong); border-radius:var(--radius-sm);
     color:var(--text); font-size:13px; padding:10px 12px; font-family:'Inter',sans-serif; margin-bottom:2px;
   }
-  .add-invoice-form input:focus, .add-invoice-form select:focus{outline:none; border-color:rgba(0,113,235,0.6);}
+  .add-invoice-form textarea:focus, .add-invoice-form input:focus, .add-invoice-form select:focus{outline:none; border-color:rgba(0,113,235,0.6);}
 
   /* ===== History / audit log ===== */
   .history-item{padding:10px 0; border-bottom:1px solid var(--line); font-size:12.5px;}
@@ -529,7 +529,8 @@
   .inv-num{font-weight:600; color:var(--text); flex:1; min-width:0;}
   .inv-desc{color:var(--text-dim); font-size:11px; margin-top:2px; line-height:1.35;}
   .inv-row > :first-child{flex:1; min-width:0;}
-  .inv-num,.inv-desc{display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .inv-num,.inv-desc{display:block; max-width:100%; white-space:pre-wrap; overflow-wrap:anywhere;}
+  .add-invoice-form textarea, .field textarea[rows="3"]{resize:vertical;min-height:80px;height:auto; line-height:1.4; white-space:pre-wrap; overflow-wrap:anywhere;}
   .inv-right{text-align:right; flex-shrink:0;}
   .inv-amount{font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:13px;}
   .inv-amount.work{color:var(--red);}
@@ -542,7 +543,7 @@
 
   .add-invoice-form{background:var(--bg-soft); border:1px solid var(--line-strong); border-radius:var(--radius); padding:14px; margin-top:12px;}
   .add-invoice-form label{font-size:11px; color:var(--text-dim); text-transform:uppercase; letter-spacing:0.06em; display:block; margin-bottom:4px;}
-  .add-invoice-form input, .add-invoice-form select{width:100%; background:var(--card); border:1px solid var(--line-strong); border-radius:8px; color:var(--text); font-size:13px; padding:9px 10px; font-family:'Inter',sans-serif; margin-bottom:8px;}
+  .add-invoice-form input, .add-invoice-form textarea, .add-invoice-form select{width:100%; background:var(--card); border:1px solid var(--line-strong); border-radius:8px; color:var(--text); font-size:13px; padding:9px 10px; font-family:'Inter',sans-serif; margin-bottom:8px;}
 
   .obj-summary-grid{display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin:10px 0;}
   .obj-sum-cell{background:var(--bg-soft); border-radius:10px; padding:10px; border:1px solid var(--line);}
@@ -1390,7 +1391,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       </div>
       <div class="field">
         <label>Объект</label>
-        <input type="text" id="ct-object" placeholder="адрес / описание объекта">
+        <textarea rows="3" id="ct-object" placeholder="адрес / описание объекта"></textarea>
       </div>
       <div class="field">
         <label>Состав работ (каждый пункт с новой строки)</label>
@@ -1929,7 +1930,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       <div id="pf-expense-add-row" style="display:flex; gap:6px; align-items:end; flex-wrap:wrap; margin-top:6px;">
         <div class="field" style="margin-bottom:0; flex:2; min-width:120px;">
           <label>На что расход</label>
-          <input type="text" id="pf-expense-desc" placeholder="например: печать альбома">
+          <textarea rows="3" id="pf-expense-desc" placeholder="например: печать альбома"></textarea>
         </div>
         <div class="field" style="margin-bottom:0; flex:1; min-width:80px;">
           <label>Сумма, ₽</label>
@@ -2082,7 +2083,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
 
     <div class="field">
       <label>Описание</label>
-      <input type="text" id="invSheet-desc" placeholder="что куплено / какая работа">
+      <textarea rows="3" id="invSheet-desc" placeholder="что куплено / какая работа"></textarea>
     </div>
 
     <div class="field" style="display:flex;align-items:center;gap:8px;flex-direction:row;">
@@ -2158,7 +2159,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
     </div>
     <div class="field">
       <label>Комментарий</label>
-      <input type="text" id="payment-note" placeholder="например: наличными / переводом на карту / причина вывода средств...">
+      <textarea rows="3" id="payment-note" placeholder="например: наличными / переводом на карту / причина вывода средств..."></textarea>
     </div>
 
     <div class="note" id="payment-hint" aria-live="polite" style="margin-bottom:10px;"></div>
@@ -2330,7 +2331,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
     </div>
     <div class="field">
       <label>Комментарий</label>
-      <input type="text" id="cex-desc" placeholder="например: аренда офиса за август">
+      <textarea rows="3" id="cex-desc" placeholder="например: аренда офиса за август"></textarea>
     </div>
     <button class="btn btn-primary" id="cex-save">Сохранить</button>
     <div class="btn-row">
@@ -2358,7 +2359,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
     </div>
     <div class="field">
       <label>Комментарий</label>
-      <input type="text" id="cin-desc" placeholder="например: аренда помещения №1 за август">
+      <textarea rows="3" id="cin-desc" placeholder="например: аренда помещения №1 за август"></textarea>
     </div>
     <button class="btn btn-primary" id="cin-save">Сохранить</button>
     <div class="btn-row">
@@ -8984,7 +8985,7 @@ function renderObjTabContent(){
         </select>
         <input type="text" id="inv-cat-obj-custom" placeholder="Введите категорию вручную" style="display:none;margin-top:6px">
         <label for="inv-desc-obj">Описание</label>
-        <input type="text" id="inv-desc-obj" placeholder="что куплено / какая работа">
+        <textarea rows="3" id="inv-desc-obj" placeholder="что куплено / какая работа"></textarea>
         <label for="inv-type-obj">Тип записи</label>
         <select id="inv-type-obj">
           <option value="Материал">Материал</option>

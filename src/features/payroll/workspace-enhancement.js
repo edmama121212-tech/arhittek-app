@@ -147,7 +147,7 @@ function ensureSalarySheet(){
         '<div class="field"><label for="salaryPaymentDate">Дата выплаты</label><input type="date" id="salaryPaymentDate"></div>'+
       '</div>'+
       (window.ARHITTEKJournal?.payrollBalanceMarkup?.('salaryPaymentBalance')||'')+
-      '<div class="field"><label for="salaryPaymentNote">Комментарий</label><input type="text" id="salaryPaymentNote" placeholder="Например, часть зарплаты"></div>'+
+      '<div class="field"><label for="salaryPaymentNote">Комментарий</label><textarea rows="3" id="salaryPaymentNote" placeholder="Например, часть зарплаты"></textarea></div>'+
       '<button class="btn btn-primary" id="salaryPaymentSave" type="button">Сохранить выплату</button>'+
       '<button class="btn btn-secondary" id="salaryPaymentCancelEdit" type="button" style="display:none;margin-top:8px">Отменить редактирование</button>'+
       '<div class="section-label" style="margin-top:18px"><span class="lbl-text">История выплат</span><span class="section-label-line"></span></div>'+

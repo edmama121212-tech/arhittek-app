@@ -17,7 +17,9 @@ function budget(s){
 }
 async function rpc(name,args){const r=await sb.rpc(name,args);if(r.error)throw Object.assign(new Error(r.error.message||'Не удалось подтвердить операцию'),{code:r.error.code});return r.data;}
 let modal=null,busy=false;
-function field(label,id,value='',type='number'){return '<label class="field">'+esc(label)+'<input id="'+id+'" type="'+type+'" '+(type==='number'?'step="0.01" min="0" ':'')+'value="'+esc(value)+'"></label>';}
+function field(label,id,value='',type='number'){
+ if(id==='journalReason')return '<label class="field">'+esc(label)+'<textarea id="journalReason" rows="3">'+esc(value)+'</textarea></label>';
+ return '<label class="field">'+esc(label)+'<input id="'+id+'" type="'+type+'" '+(type==='number'?'step="0.01" min="0" ':'')+'value="'+esc(value)+'"></label>';}
 function sheet(title,html,save,retry=null){
  if(!ready())return showToast('Сначала обновите финансовые данные');
  if(modal)modal.remove();modal=document.createElement('div');modal.className='sheet-overlay active';modal.id='financialJournalSheet';

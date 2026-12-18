@@ -388,7 +388,7 @@ function renderObjTabContent(){
         </select>
         <input type="text" id="inv-cat-obj-custom" placeholder="Введите категорию вручную" style="display:none;margin-top:6px">
         <label for="inv-desc-obj">Описание</label>
-        <input type="text" id="inv-desc-obj" placeholder="что куплено / какая работа">
+        <textarea rows="3" id="inv-desc-obj" placeholder="что куплено / какая работа"></textarea>
         <label for="inv-type-obj">Тип записи</label>
         <select id="inv-type-obj">
           <option value="Материал">Материал</option>
