@@ -34,9 +34,10 @@ function getConstructionExpenses(p, ledgerOverride=null){
   const workTotal = sumConstructionMoney(projInvoices.filter(i=>i.item_type==='Работа'));
   const otherTotal = sumConstructionMoney(projInvoices.filter(i=>!['Материал','Инструмент','Расходник','Доставка','Работа'].includes(i.item_type)));
   const directPaid = sumConstructionMoney(projInvoices.filter(i=>i.paid_by_client));
-  const manualTotal = sumConstructionMoney((ledgerOverride||state.ledger||[])
-    .filter(e=>e.project_id===p.id && !e.deleted_at && (!e.entry_date||e.entry_date<=today) && (['expense','project_expense'].includes(e.type)||(e.type==='payment'&&!e.payee_employee_id)) && !['client_refund','cash_handover','company_fee_expense'].includes(e.purpose) && e.funding_source!=='company_fee' && !isInvoiceLinkedExpense(e)));
-  return {matTotal, workTotal, otherTotal, manualTotal, directPaid, expenses: Math.round((matTotal + workTotal + otherTotal + manualTotal)*100)/100};
+  const manualEntries = (ledgerOverride||state.ledger||[])
+    .filter(e=>e.project_id===p.id && !e.deleted_at && (!e.entry_date||e.entry_date<=today) && (['expense','project_expense'].includes(e.type)||(e.type==='payment'&&!e.payee_employee_id)) && !['client_refund','cash_handover','company_fee_expense'].includes(e.purpose) && e.funding_source!=='company_fee' && !isInvoiceLinkedExpense(e));
+  const manualTotal = sumConstructionMoney(manualEntries);
+  return {matTotal, workTotal, otherTotal, manualTotal, directPaid, projInvoices, manualEntries, expenses: Math.round((matTotal + workTotal + otherTotal + manualTotal)*100)/100};
 }
 
 function constructionAmount(value){

@@ -1,0 +1,77 @@
+#estimateControl,#estimateDialog{--ec-ink:#192e49;--ec-dim:#55697e;--ec-blue:#2458a6;--ec-line:#dfe6ee;--ec-tint:#f5f8fc;box-sizing:border-box;color:var(--ec-ink);font:13px/1.45 Inter,Arial,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;letter-spacing:normal}
+#estimateControl{margin:12px 0;padding:16px;border:1px solid var(--ec-line);border-radius:16px;background:white;container-type:inline-size}
+#estimateControl:empty,#ecNewInvoice:empty,#ecEditInvoice[hidden],.add-invoice-form label[hidden]{display:none!important}
+:is(#estimateControl,#estimateDialog) *{min-width:0;box-sizing:border-box}
+:is(#estimateControl,#estimateDialog) button,button.ec-link{display:inline-flex;justify-content:center;align-items:center;width:auto;height:auto;max-width:100%;min-height:34px;padding:5px 9px;border:0;border-radius:8px;color:#2458a6;background:#eef4fc;cursor:pointer;font:600 12px/1.35 Inter,Arial,sans-serif;text-align:center;white-space:normal;overflow-wrap:anywhere}
+:is(#estimateControl,#estimateDialog) button:hover,button.ec-link:hover{background:#e1ecfb}
+:is(#estimateControl,#estimateDialog) :is(button,summary):focus-visible{outline:2px solid #3373c7;outline-offset:1px}
+:is(#estimateControl,#estimateDialog) :is(button,[hidden])[hidden]{display:none!important}
+:is(#estimateControl,#estimateDialog) .ec-red{color:#b82736}
+#estimateControl .ec-amber{color:#975205}
+#estimateControl .ec-green{color:#137358}
+:is(#estimateControl,#estimateDialog) .ec-head,.ec-entry,.ec-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+:is(#estimateControl,#estimateDialog) .ec-head>strong{font-size:16px;letter-spacing:-.3px}
+#estimateControl .ec-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:14px 0 9px}
+#estimateControl .ec-metrics b{display:block;font-size:clamp(14px,2.1cqw,19px);letter-spacing:-.3px}
+:is(#estimateControl,#estimateDialog) :is(small,.ec-note,.ec-legend){display:block;font:400 12px/1.5 Inter,Arial,sans-serif;color:var(--ec-dim)}
+:is(#estimateControl,#estimateDialog) .ec-note{margin:6px 0}
+#estimateControl :is(.ec-pending,[data-ec-toggle]){width:100%;justify-content:space-between;gap:6px;flex-wrap:wrap;min-height:40px;padding:8px 12px;margin-top:8px;font-size:13px}
+#estimateControl .ec-pending{background:#fff5e0;color:#824805}
+#estimateControl .ec-list{max-height:min(65vh,540px);overflow:auto;overscroll-behavior:contain}
+#estimateControl .ec-entry{padding:10px 0;border-top:1px solid var(--ec-line);align-items:flex-start}
+#estimateControl .ec-entry>div:first-child{flex:1 1 165px}
+#estimateControl .ec-entry>div:last-child{text-align:right;margin-left:auto}
+#estimateControl .ec-actions{justify-content:flex-end;gap:4px;margin-top:5px}
+#estimateControl .ec-entry button{font-size:11px;padding-inline:7px}
+#estimateControl details{margin:0;border:none;border-top:1px solid var(--ec-line);padding:0;background:transparent;border-radius:0}
+#estimateControl summary{display:block;cursor:pointer;list-style:none;padding:11px 0;font:inherit;color:inherit;background:transparent}
+#estimateControl summary::-webkit-details-marker{display:none}
+#estimateControl summary::after{display:none}
+#estimateControl .ec-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.38fr);align-items:baseline;text-align:right;gap:7px}
+#estimateControl .ec-row>:first-child{text-align:left}
+#estimateControl .ec-cols{font-size:11px;color:var(--ec-dim);margin:14px 0 5px}
+#estimateControl .ec-title{font-weight:650}
+#estimateControl .ec-title:before,#estimateControl .ec-leaf summary .ec-row>:first-child:before{content:'›';font-weight:bold;display:inline-block;margin-right:6px;color:var(--ec-blue)}
+#estimateControl details[open]>summary .ec-title:before,#estimateControl .ec-leaf[open] summary .ec-row>:first-child:before{transform:rotate(90deg)}
+#estimateControl .ec-track{margin:8px 0 4px;background:#e8eef5;height:5px;border-radius:8px;overflow:hidden}
+#estimateControl .ec-track i{display:block;height:100%;background:#238064;border-radius:8px}
+#estimateControl .ec-tone-red i{background:#cb3e46}
+#estimateControl .ec-tone-amber i{background:#d89425}
+#estimateControl .ec-body{background:var(--ec-tint);padding:10px;border-radius:10px;margin-bottom:12px}
+#estimateControl .ec-body>.ec-row,#estimateControl .ec-leaf>.ec-row{padding:5px 0;font-size:12px}
+#estimateControl .ec-leaf{margin-top:5px}
+#estimateControl .ec-leaf summary{font-weight:600}
+#estimateControl [data-ec-progress]{margin-bottom:6px;background:white}
+@container(max-width:625px){
+  #estimateControl .ec-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  #estimateControl .ec-row{grid-template-columns:1fr 1fr;gap:3px 6px}
+  #estimateControl .ec-cols{display:none}
+  #estimateControl .ec-group:first-of-type{margin-top:10px}
+  #estimateControl .ec-row>:first-child,#estimateControl .ec-row>:last-child{grid-column:1/-1;text-align:left}
+  #estimateControl .ec-row>:nth-child(2){text-align:left}
+  #estimateControl .ec-row>:nth-child(2):before{content:'Смета ';font-size:11px;color:var(--ec-dim)}
+  #estimateControl .ec-row>:nth-child(3):before{content:'Факт ';font-size:11px;color:var(--ec-dim);font-weight:400}
+}
+#estimateDialog{position:fixed;inset:0;margin:auto;background:#fff;border:0;border-radius:18px;padding:0;width:min(540px,calc(100vw - 24px));max-width:100%;max-height:90vh;max-height:90dvh;box-shadow:0 12px 48px #13284933;overflow:hidden}
+#estimateDialog::backdrop{background:#0b1c3766}
+#estimateDialog form{display:flex;flex-direction:column;max-height:inherit;width:100%;gap:0;margin:0;padding:0}
+#estimateDialog .ec-head,#estimateDialog .ec-bottom{padding:12px 16px;flex:none}
+#estimateDialog .ec-head{border-bottom:1px solid var(--ec-line)}
+#estimateDialog .ec-content{padding:14px 16px;overflow:auto;overscroll-behavior:contain}
+#estimateDialog .ec-content .ec-head{padding-inline:0}
+#estimateDialog .ec-bottom{border-top:1px solid var(--ec-line);padding-bottom:max(12px,env(safe-area-inset-bottom))}
+#estimateDialog [data-ec-save]{display:flex;width:100%;background:var(--ec-blue);color:white;min-height:42px;font-size:14px}
+#estimateDialog [data-ec-save]:disabled{opacity:.5}
+#estimateDialog [role=alert]:not(:empty){margin-bottom:8px;color:#b82736}
+#estimateDialog [role=status]{margin-top:10px;font-weight:600}
+#estimateDialog fieldset{margin:10px 0;padding:10px;background:var(--ec-tint);border:0;border-radius:10px}
+#estimateDialog label{display:block;font-size:12px;color:var(--ec-dim);margin:3px 0 8px}
+#estimateDialog :is(input:not([type=checkbox]),select),#inv-estimate-obj,#invSheet-estimate{display:block;font-size:16px;box-sizing:border-box;margin:5px 0 0;width:100%;max-width:100%;min-width:0;min-height:42px;padding:8px;background:#fff;color:#152943;border-radius:8px;border:1px solid #ccd6e2;text-overflow:ellipsis}
+#estimateDialog .ec-pair{display:grid;grid-template-columns:1.1fr 1fr;gap:8px}
+#estimateDialog .ec-check{display:flex;align-items:center;gap:9px;min-height:38px;font-size:14px;color:var(--ec-ink)}
+#estimateDialog .ec-check input{flex:none;width:18px;height:18px;accent-color:var(--ec-blue)}
+#ecNewInvoice,#ecEditInvoice{min-width:0;max-width:100%}
+.ec-hint:not(:empty){margin-top:6px}
+#objInvList .ec-badge{max-width:100%;white-space:normal;overflow-wrap:anywhere;color:#2458a6;background:#eef4fc}
+@media(max-width:450px){#estimateControl{padding:11px}#estimateDialog .ec-pair{grid-template-columns:1fr}#estimateDialog .ec-content{padding:10px 12px}}
+@media(max-height:460px){#estimateDialog .ec-head,#estimateDialog .ec-bottom{padding:5px 12px}}

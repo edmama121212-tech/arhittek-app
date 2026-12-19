@@ -145,6 +145,7 @@
     }));
     guard(ctx);
     if (!Number.isSafeInteger(data) || data !== revision + 1) throw invalid();
+    window.ARHITTEKEstimate?.schedule(id,tasks);
     return data;
   }
 

@@ -120,6 +120,10 @@ const client={from:query,rpc:async(n,a={})=>{
    return safe;
   })),error:null};
  }
+ if(n==='construction_estimate_stages'){
+  const rows=__db.construction_estimates?.find(r=>r.project_id===a.p_project_id)?.document.rows||[];
+  return {data:rows.map(({id,name,group})=>({id,name,group})),error:null};
+ }
  __writes.push({rpc:n,args:clone(a)});if(n==='get_tz_form_by_token')return {data:clone(window.__tz||null),error:null};
  if(n==='submit_tz_form'){
    const {_expected_revision,...answers}=a.p_answers;

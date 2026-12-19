@@ -40,6 +40,7 @@ function clearPrivateWindows(){
     layer.dataset.dirty='0';
   }
   window.ARHITTEKSchedule?.clear?.();
+  window.ARHITTEKEstimate?.clear?.();
   window.ARHITTEKConstructionOperations?.clear?.();
   if(typeof closeInvoiceSheet==='function'&&document.getElementById('invoiceSheetOverlay'))closeInvoiceSheet();
   for(const dialog of document.querySelectorAll('dialog[open]')){

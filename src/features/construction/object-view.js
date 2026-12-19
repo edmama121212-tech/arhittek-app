@@ -57,6 +57,7 @@ function renderObjectSummary(p){
 
   if(!showFinance){
     el.innerHTML = '';
+    window.ARHITTEKEstimate?.mount(p);
     return;
   }
 
@@ -68,6 +69,7 @@ function renderObjectSummary(p){
 
   el.innerHTML = `
     <div class="fee-card">${constructionSummaryHtml(fin)}${editTerms}</div>
+    ${isOwner()?'<section id="estimateControl" aria-label="Контроль сметы"></section>':''}
     ${constructionFeeActionsHtml(p,fin)}
     <div id="objIncomeHistoryBlock"></div>
   `;
@@ -79,6 +81,7 @@ function renderObjectSummary(p){
     button.onclick=()=>ARHITTEKFinanceWorkspace.paySiteFeePlan(p.id,button.dataset.siteFeePlan).catch(error=>showToast(error.message));
   });
   renderObjectIncomeHistory(p.id);
+  window.ARHITTEKEstimate?.mount(p);
 }
 
 function constructionFeeActionsHtml(project,fin){
@@ -132,6 +135,7 @@ function makeInvoiceRow(inv){
         <div class="inv-num">${escapeHtml(inv.number||inv.description||'—')}</div>
         ${inv.description && inv.number && inv.description!==inv.number ? `<div class="inv-desc">${escapeHtml(inv.description)}</div>` : ''}
         <span class="inv-type-badge inv-type-${typeCls}">${escapeHtml(inv.item_type)}</span>
+        ${window.ARHITTEKEstimate?.badge(inv)||''}
         ${inv.category ? `<span class="inv-type-badge" style="background:rgba(22,35,58,0.08);color:var(--text-dim);">${escapeHtml(inv.category)}</span>` : ''}
         ${inv.paid_by_client ? `<span class="inv-type-badge" style="background:rgba(232,163,61,0.15);color:var(--gold);" title="Заказчик оплатил напрямую, минуя компанию">🤝 Оплачено заказчиком</span>` : ''}
         ${paymentLabel?`<span class="inv-type-badge" style="color:var(--green);">${paymentLabel}</span>`:''}
@@ -399,6 +403,7 @@ function renderObjTabContent(){
         </select>
         <label for="inv-amount-obj">Сумма, ₽</label>
         <input type="number" id="inv-amount-obj" min="0.01" step="0.01" placeholder="0">
+        <div id="ecNewInvoice"></div>
         <div style="display:flex;align-items:center;gap:8px;margin:6px 0;">
           <input type="checkbox" role="switch" id="inv-paid-client-obj">
           <label style="margin:0;" for="inv-paid-client-obj">🤝 Оплачено заказчиком напрямую (минуя компанию)</label>
@@ -426,6 +431,7 @@ function renderObjTabContent(){
         <button class="btn btn-primary" onclick="addInvoiceFromView()">Добавить запись</button>
       </div>
     </div>`;
+    window.ARHITTEKEstimate?.field();
     const payment = document.getElementById('inv-payment-date-obj');
     if(payment){
       for(const field of ['inv-paid-client-obj','inv-budget-expense-obj']){

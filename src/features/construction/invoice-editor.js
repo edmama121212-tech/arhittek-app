@@ -44,6 +44,7 @@ function openInvoiceSheet(invId){
   document.getElementById('invSheet-category').value = inv.category || '';
   document.getElementById('invSheet-desc').value     = inv.description || '';
   document.getElementById('invSheet-paid-client').checked = !!inv.paid_by_client;
+  window.ARHITTEKEstimate?.field(inv);
   document.getElementById('invSheet-photo-name').textContent = '';
 
   document.getElementById('invSheet-photo-input').value='';
@@ -75,6 +76,7 @@ function closeInvoiceSheet(){
   overlay.dataset.dirty='0';
   invoiceFormGeneration++;
   invSheetCurrentId = null;
+  document.getElementById('ecEditInvoice')?.replaceChildren();
   invSheetNewPhotoBlob = null;
   invSheetRemoveAttachment = false;
   for(const field of overlay.querySelectorAll('input,textarea')){
@@ -151,6 +153,8 @@ async function saveInvoiceSheet(){
     showToast('Сумма меньше уже записанной оплаты. Сначала исправьте оплату в истории.');return;
   }
   if(!invoice_date){ showToast('Укажите дату накладной'); return; }
+  const estimateChoice=window.ARHITTEKEstimate?.choice(inv.project_id,inv.id);
+  if(estimateChoice===false)return;
 
   invoiceSheetWritesInFlight.add(invoiceId);
   setInvoiceDeleteStatus('');
@@ -166,7 +170,9 @@ async function saveInvoiceSheet(){
     }
 
     if(!canAccessConstructionProject(inv.project_id,actor))throw new Error('Сеанс или доступ к объекту изменился');
-    const {data,error} = await sb.from('invoices').update(changes).eq('id', invoiceId).select('id').maybeSingle();
+    const {data,error} = estimateChoice?await sb.rpc('save_estimated_invoice',{
+      p_id:invoiceId,p_invoice:{project_id:inv.project_id,...changes},p_mode:'edit',p_row_id:estimateChoice.id
+    }):await sb.from('invoices').update(changes).eq('id', invoiceId).select('id').maybeSingle();
     if(error) throw error;
     if(!data)throw new Error('Накладная не найдена. Обновите список перед повтором');
     persisted=true;
@@ -192,7 +198,9 @@ async function saveInvoiceSheet(){
     showToast(refreshed===false?'Накладная сохранена. Не удалось обновить список — повторите обновление':'Накладная обновлена');
   }catch(e){
     console.error(e);
-    showToast(persisted?'Накладная сохранена. Не удалось обновить итог проекта — повторите обновление':'Ошибка сохранения накладной');
+    if(!persisted&&estimateChoice&&e.code==='22023'){
+      setInvoiceDeleteStatus('Проверьте этап сметы. При изменении суммы или типа разделённого расхода выберите один этап и распределите сумму заново.');
+    }else showToast(persisted?'Накладная сохранена. Не удалось обновить итог проекта — повторите обновление':'Ошибка сохранения накладной');
   }finally{
     invoiceSheetWritesInFlight.delete(invoiceId);
     syncInvoiceSheetActions();

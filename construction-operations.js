@@ -260,6 +260,8 @@
     if(!Number.isFinite(payload.amount)||payload.amount<=0){showToast('Укажите положительную сумму');return;}
     if(!Number.isSafeInteger(Math.round(payload.amount*100))||payload.amount!==Math.round(payload.amount*100)/100){showToast('Введите сумму с точностью до копейки');return;}
     if(!validInvoiceDay(payload.invoice_date)){showToast('Укажите дату накладной');return;}
+    const estimate=window.ARHITTEKEstimate?.choice(projectId);
+    if(estimate===false)return;
     const firstPaymentDay=paymentField?.start;
     if(budgetExpense&&(!validInvoiceDay(paymentDate)||paymentDate>financeToday()||(firstPaymentDay&&paymentDate<firstPaymentDay))){
       showToast(firstPaymentDay?'Укажите фактическую дату оплаты с '+fmtDate(firstPaymentDay)+' по сегодня или отключите списание из бюджета.':'Укажите фактическую дату оплаты не позднее сегодняшнего дня.');
@@ -281,7 +283,7 @@
         const retainPrevious=!file && draft?.fileName && attachment?.dataset.discardAttachment!=='1';
         if(retainPrevious && !draft.payload.photo_url)throw new Error('Повторно выберите документ '+draft.fileName+' или уберите его из накладной');
         const sameFile=retainPrevious || (file && draft?.fileName===file.name && draft.fileSize===file.size && draft.fileModified===file.lastModified);
-        draft={version:1,id:draft?.id||crypto.randomUUID(),budgetExpense,paymentDate,payload:{...payload,photo_url:sameFile?draft?.payload.photo_url||'':''},
+        draft={version:1,id:draft?.id||crypto.randomUUID(),budgetExpense,paymentDate,estimate,payload:{...payload,photo_url:sameFile?draft?.payload.photo_url||'':''},
           fileName:retainPrevious?draft.fileName:file?.name||'',fileSize:retainPrevious?draft.fileSize:file?.size||0,fileModified:retainPrevious?draft.fileModified:file?.lastModified||0};
         remember(key,draft);
         if(file&&!draft.payload.photo_url){
@@ -291,11 +293,14 @@
         if(!canAccessConstructionProject(projectId,actor))throw new Error('Сеанс или доступ к объекту изменился');
         let result;
         try {
-          result=draft.budgetExpense?
+          result=draft.estimate?await sb.rpc('save_estimated_invoice',{
+            p_id:draft.id,p_row_id:draft.estimate.id,p_mode:draft.budgetExpense?'paid':'insert',
+            p_invoice:draft.budgetExpense?{...draft.payload,payment_date:draft.paymentDate}:draft.payload
+          }):draft.budgetExpense?
             await sb.rpc('save_paid_construction_invoice',{p_id:draft.id,p_invoice:{...draft.payload,payment_date:draft.paymentDate}}):
             await sb.from('invoices').insert({id:draft.id,...draft.payload}).select('id,'+fields.join(',')).single();
         } catch (error) { result={error}; }
-        if(draft.budgetExpense&&/^(22|23|40|42)/.test(result.error?.code||'')){
+        if((draft.budgetExpense||draft.estimate)&&/^(22|23|40|42)/.test(result.error?.code||'')){
           throw new Error(result.error.message||'Проверьте сумму и остаток бюджета объекта.');
         }
         row=!result.error&&result.data?.id===draft.id?result.data:await existing(draft);
@@ -343,6 +348,11 @@
       if(input&&!input.dataset.invoiceDraftRestored){input.value=draft.payload[key]??'';input.dataset.invoiceDraftRestored='1';}
     }
     const paid=document.getElementById('inv-paid-client-'+suffix);if(paid)paid.checked=!!draft.payload.paid_by_client;
+    const stage=document.getElementById('inv-estimate-'+suffix);
+    if(stage&&draft.estimate?.id&&!stage.value&&!stage.dataset.changed){
+      stage.value=draft.estimate.id;
+      if(stage.value)stage.dispatchEvent(new Event('change',{bubbles:true}));
+    }
     const expense=document.getElementById('inv-budget-expense-'+suffix);if(expense)expense.checked=draft.budgetExpense===true;
     document.getElementById('inv-budget-expense-wrap-'+suffix)?.toggleAttribute('hidden',!!draft.payload.paid_by_client);
     const paymentDate=document.getElementById('inv-payment-date-'+suffix);
@@ -1286,6 +1296,7 @@
     }));
     guard(ctx);
     if (!Number.isSafeInteger(data) || data !== revision + 1) throw invalid();
+    window.ARHITTEKEstimate?.schedule(id,tasks);
     return data;
   }
 

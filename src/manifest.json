@@ -186,6 +186,14 @@
     "construction-finance.js": [
       "src/features/construction/construction-finance.js"
     ],
+    "construction-estimate.js": [
+      "src/features/construction/estimate-import.js",
+      "src/features/construction/estimate-model.js",
+      "src/features/construction/estimate-ui.js"
+    ],
+    "construction-estimate.css": [
+      "src/features/construction/estimate.css"
+    ],
     "construction-operations.js": [
       "src/features/construction/customer-unread.js",
       "src/features/construction/construction-operations.js",
