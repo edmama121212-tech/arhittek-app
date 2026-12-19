@@ -35,7 +35,17 @@ function pages(rows,{cap=Infinity,countAt,failAt,mutate}={}){
  scope.caches.keys=async()=>[...previousAppCaches,currentCache,'other-app-cache'];
  const run=async(name,data={})=>{let pending;listeners[name]({...data,waitUntil:p=>pending=p});if(pending)await pending};
  await check('An app update preserves its current cache and caches belonging to other sites',async()=>{await run('activate');assert.deepEqual(deleted,previousAppCaches);assert(!deleted.includes(currentCache));assert(!deleted.includes('other-app-cache'));});
- await check('Offline installation includes complete reads and construction modules',async()=>{await run('install');assert(cached.includes('./data-access.js'));assert(cached.includes('./construction-finance.js'));assert(cached.includes('./construction-workflow.js'));assert(cached.includes('./construction-operations.js'));assert(!cached.some(url=>url.includes('client-portal')))});
+ await check('Offline installation includes complete reads and construction modules',async()=>{
+  await run('install');
+  const shell=fs.readFileSync('index.html','utf8');
+  const imports=[...shell.matchAll(/(?:src|href)="([^"]+)"/g)].map(m=>m[1]);
+  for(const name of ['data-access.js','construction-finance.js','construction-workflow.js','construction-operations.js','construction-estimate.js','construction-estimate.css']){
+   const url=imports.find(value=>value.split('?')[0]===name);
+   assert(url,'Missing from the application: '+name);
+   assert(cached.includes('./'+url),'Offline URL does not match the application: '+url);
+  }
+  assert(!cached.some(url=>url.includes('client-portal')));
+ });
  await check('Private requests and other site paths do not enter the asset cache',async()=>{
   for(const url of ['https://private.example.test/payroll','https://example.test/other-app/index.html']){let intercepted=false;listeners.fetch({request:new Request(url),respondWith(){intercepted=true}});assert.equal(intercepted,false)}
  });
