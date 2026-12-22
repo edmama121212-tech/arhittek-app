@@ -12,6 +12,7 @@
   }
   function resetDirty(el){ if(el) el.dataset.dirty='0'; }
   function markDirtyFromEvent(e){
+    if(e.target.id==='pf-sale-search')return;
     if(e.target.matches('#kp-saved-search,#kp-project-search,#ct-history-search,#ct-project-search,#pf-kp-attach-select,#kp-show-company,#kp-show-card,#kp-show-account'))return;
     const el=overlayIds.map(id=>document.getElementById(id)).find(o=>o&&o.contains(e.target)&&visibleOverlay(o));
     if(el && !e.target.matches('button')) el.dataset.dirty='1';

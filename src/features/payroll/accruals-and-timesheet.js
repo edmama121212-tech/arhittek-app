@@ -19,11 +19,8 @@ function payrollReceiptTime(row){
     timestamp:payrollDayEnd(row.entry_date);
 }
 
-function projectPayrollVersions(p){
-  return (state.salaryHistory?.project_versions||[]).filter(v=>v.project_id===p.id);
-}
-
-function projectPayrollContext(p,timestamp,versions=projectPayrollVersions(p)){
+function projectPayrollContext(p,timestamp){
+  const versions=(state.salaryHistory?.project_versions||[]).filter(v=>v.project_id===p.id);
   // Seeded terms preserve the last known calculation for dates before this feature.
   const version=versions.findLast(v=>Date.parse(v.at)<=timestamp)||versions[0];
   if(!version)return {project:p,role:projectEmployeeRole};
@@ -34,26 +31,13 @@ function projectPayrollContext(p,timestamp,versions=projectPayrollVersions(p)){
   return {project:{...p,fee_plan:null,...terms},role};
 }
 
-function managerReceiptContext(p,row){
-  const at=payrollReceiptTime(row),versions=projectPayrollVersions(p);
-  const {project,role}=projectPayrollContext(p,at,versions);
-  const slots=projectManagerSlots(project,role);
-  const original={project,slots};
-  if(slots.length||row.type!=='advance'||project.fee_base==='m2'||isConstructionProject(project))return original;
-
-  // An advance can be entered before the team is set up. Only fill a vacant
-  // slot from that Moscow day's service split. Never transfer an existing fee.
-  const end=payrollDayEnd(row.entry_date);
-  if(!versions.some(v=>Date.parse(v.at)>at&&Date.parse(v.at)<=end))return original;
-  const saved=projectPayrollContext(p,end,versions),terms=saved.project;
-  if(!terms.fee_plan||terms.category_id!==project.category_id||terms.price!==project.price)return original;
-  const added=projectManagerSlots(terms,saved.role).filter(([id,rate])=>{
-    const main=id===terms.employee_id,field=main?'employee_id':'co_employee_id';
-    const rule=terms.fee_plan[main?'main':'co'];
-    if(project[field]||rule?.kind!=='service'||!(rate>0))return false;
-    return !versions.some(v=>Date.parse(v.at)>at&&Date.parse(v.at)<=end&&v.terms[field]&&v.terms[field]!==id);
-  });
-  return {project:terms,slots:added};
+// Reprice all receipts from saved contract terms, keeping the original earning
+// months and the actual payment ledger. Untouched legacy contracts keep snapshots.
+function projectAccrualContext(p,timestamp){
+  if((p.payroll_from_card||p.fee_plan)&&p.fee_base!=='m2'&&!isConstructionProject(p)){
+    return {project:p,role:projectEmployeeRole};
+  }
+  return projectPayrollContext(p,timestamp);
 }
 
 function eachManagerAccrual(projects,ledger,through,visit,from=''){
@@ -68,8 +52,8 @@ function eachManagerAccrual(projects,ledger,through,visit,from=''){
     const after=before+Math.round(amount*100);
     received.set(project.id,after);
     if(row.entry_date<from)continue;
-    const {project:terms,slots}=managerReceiptContext(project,row);
-    for(const [id,rate] of slots){
+    const {project:terms,role}=projectAccrualContext(project,payrollReceiptTime(row));
+    for(const [id,rate] of projectManagerSlots(terms,role)){
       const key=id===terms.employee_id?'main':'co';
       const due=terms.fee_plan?.[key]
         ? managerFeeToDate(terms,id,rate,after/100)-managerFeeToDate(terms,id,rate,before/100)
@@ -80,7 +64,7 @@ function eachManagerAccrual(projects,ledger,through,visit,from=''){
 }
 
 function completedPayrollContext(p){
-  return projectPayrollContext(p,p.completed_at?Date.parse(p.completed_at):payrollDayEnd(timesheetProjectRefDate(p)));
+  return projectAccrualContext(p,p.completed_at?Date.parse(p.completed_at):payrollDayEnd(timesheetProjectRefDate(p)));
 }
 
 function financeDeptOf(p){

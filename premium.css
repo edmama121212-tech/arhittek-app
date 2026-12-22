@@ -675,6 +675,40 @@ body .toast{max-width:min(95vw,580px);white-space:normal;overflow-wrap:anywhere;
   #project-panel-team .has-fee-basis.project-team-line{grid-template-columns:minmax(0,1fr)}
   #pf-contract-services .service-toolbar{gap:0 6px}
 }
+#pf-sale[hidden],#pf-sale [hidden]{display:none!important}
+#pf-sale-picker{
+  margin:-3px 0 14px;padding:12px;border:1px solid var(--line);border-radius:13px;
+  background:var(--bg);color:var(--text)
+}
+#pf-sale-options label{display:block;color:var(--text-dim);font-size:13px;font-weight:600;margin-bottom:6px}
+#pf-sale-search{
+  box-sizing:border-box;display:block;width:100%;min-width:0;min-height:44px;margin:0 0 5px;
+  padding:10px 12px;border:1px solid var(--line);border-radius:9px;color:var(--text);
+  background:var(--card,#fff);font:inherit;font-size:16px;appearance:none
+}
+#pf-sale-search:focus{outline:2px solid var(--blue);outline-offset:1px}
+#pf-sale-picker button{
+  cursor:pointer;color:var(--blue);font:inherit;font-size:13px;font-weight:600;background:none;
+  min-height:40px;padding:0 4px;border:0;border-radius:6px
+}
+#pf-sale-current,#pf-sale-results button{
+  display:flex;gap:6px 12px;align-items:center;justify-content:space-between;text-align:left
+}
+#pf-sale-title,#pf-sale-results span{min-width:0;overflow-wrap:anywhere;line-height:1.35;color:var(--text)}
+#pf-sale-title{font-size:14px;font-weight:600}
+#pf-sale-current button{flex-shrink:0}
+#pf-sale-results{overflow:auto;max-height:min(230px,35dvh);overscroll-behavior:contain}
+#pf-sale-results button{flex-wrap:wrap;width:100%;padding:10px 6px;min-height:44px;gap:3px 8px}
+#pf-sale-results small{color:var(--text-dim);font-size:12px;font-weight:400}
+#pf-sale-results button+button{border-top:1px solid var(--line)}
+#pf-sale-picker button:hover,#pf-sale-picker button:focus-visible{background:rgba(38,94,167,.08)}
+#pf-sale-picker button:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+#pf-sale-note{font-size:12px;color:var(--text-dim);margin:7px 0 0;line-height:1.4}
+#view-cards .catalog-list-info .catalog-sales{font-size:11px!important;align-self:center;color:var(--text-dim);white-space:nowrap}
+#cardViewerCounter .catalog-sales{display:block;font-size:11px;margin-top:3px;font-weight:400}
+@media(max-width:359px){
+  #projectSheetOverlay #pf-sale-kind{font-size:13px!important;padding-left:9px!important}
+}
 #view-settings{max-width:850px;margin-inline:auto}
 .studio-back,.studio-action,.studio-entry button,#studio-retry{font:inherit;color:var(--blue);cursor:pointer}
 .studio-back{padding:4px 0;min-height:36px;background:none;border:0;font-size:.92rem}

@@ -505,8 +505,7 @@ function openCardViewerAt(index){
     frame.removeAttribute?.('data-image-open');
     frame.srcdoc = buildCardHTML(card);
   }
-  const counter = document.getElementById('cardViewerCounter');
-  if(counter) counter.textContent = `${cardViewerIndex+1} / ${cardViewerList.length}`;
+  updateCardViewerCounter();
   // Кнопки листания — прячем на краях
   const prev = document.getElementById('cardViewerPrev');
   const next = document.getElementById('cardViewerNext');
@@ -519,6 +518,18 @@ function openCardViewerAt(index){
   if(pdfBtn) pdfBtn.style.display = canExportCatalogPdf() ? '' : 'none';
   const overlay = document.getElementById('cardViewerOverlay');
   if(overlay) overlay.style.display = 'flex';
+}
+
+function updateCardViewerCounter(){
+  const counter=document.getElementById('cardViewerCounter'),card=cardViewerList[cardViewerIndex];
+  if(!counter||!card)return;
+  counter.textContent=`${cardViewerIndex+1} / ${cardViewerList.length}`;
+  const sale=catalogSales().get(card.id);
+  if(!sale)return;
+  const count=document.createElement('span');
+  count.className='catalog-sales';count.textContent=catalogSalesText(sale);
+  count.title='С корректировкой — '+sale.revised+' из '+sale.total;
+  counter.append(count);
 }
 
 function cardViewerNav(dir){

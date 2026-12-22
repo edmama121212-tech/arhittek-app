@@ -77,7 +77,7 @@ function calculate(s,until,hooks={}){
     if(!id)return;
     if(manager(id)&&!construction(p)){
      const byMonth=new Map();
-     if(p.fee_plan&&typeof eachManagerAccrual==='function'){
+     if((p.fee_plan||p.payroll_from_card)&&typeof eachManagerAccrual==='function'){
       eachManagerAccrual([p],live,until,(_,r,employee,due)=>{
        if(employee!==id)return;
        const m=r.entry_date.slice(0,7);byMonth.set(m,round((byMonth.get(m)||0)+due));

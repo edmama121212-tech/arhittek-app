@@ -397,6 +397,10 @@ function renderAll(){
   renderEmployeeFilters();
   renderConstrStatusFilters();
   renderProjects();
+  if(isOwner()&&cardsData.length){
+    if(document.getElementById('cardViewerOverlay').style.display==='flex')updateCardViewerCounter();
+    else renderCardsList();
+  }
   renderConstruction();
   if(currentObjectId&&document.getElementById('view-object').classList.contains('active')){
     const project=state.projects.find(p=>p.id===currentObjectId);

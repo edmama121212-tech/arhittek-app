@@ -296,6 +296,7 @@ function openProjectSheet(id){
   }
 
   renderProjectNumberField();
+  projectSale.open(id?state.projects.find(p=>p.id===id):null);
   if(!id)void refreshProjectNumbers();
   overlay.classList.add('active');
   applyRole();
@@ -305,6 +306,7 @@ function openProjectSheet(id){
 
 
 function closeProjectSheet(event){
+  projectSale.reset();
   resetProjectNumberDraft();
   document.getElementById('projectSheetOverlay').classList.remove('active');
   document.getElementById('pf-category').disabled=false;
@@ -423,6 +425,7 @@ async function saveProject(services){
 
   // Actual completion is stamped by the server. end_date is the planned deadline.
 
+  if(!projectSale.prepare(payload,existingProject))return;
   if(services&&!services.prepare(payload,existingProject))return;
   if([payload.fee_percent,payload.co_fee_percent].some(v=>v!==null&&(!Number.isFinite(v)||v<0||v>100))||(!payload.fee_plan&&(Number(payload.fee_percent)||0)+(Number(payload.co_fee_percent)||0)>100)){showToast('Сумма долей должна быть от 0 до 100%');return;}
   if(payload.area!==null&&(!Number.isFinite(payload.area)||payload.area<0)){showToast('Площадь не может быть отрицательной');return;}

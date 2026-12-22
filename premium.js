@@ -591,7 +591,7 @@ function refresh(){
      const receivedLabel=$('pf-compensation-summary').querySelector('.project-person:not(.project-total)>strong');
      if(receivedLabel)receivedLabel.textContent='Начислено менеджеру';
      if(notes[0])notes[0].textContent='Менеджеру начисляется доля гонорара пропорционально оплате договора. Остальным — при завершении проекта.';
-     if(notes[1])notes[1].textContent='Выплату отмечайте отдельно в табеле.';
+     if(notes[1])notes[1].textContent='При сохранении условий табель пересчитает уже полученные оплаты. Записанные выплаты сохранятся.';
    }
  }
  services.decorate(p);
@@ -694,6 +694,7 @@ async function saveBasicProjectCard(){
 }
 const oldSave=saveProject;saveProject=async function(){
  if(!session?.isAdmin){await saveBasicProjectCard();return;}
+ if(!projectSale.complete()){selectTab('overview');projectSale.prompt();return;}
  const p=draft();
  if(p.employee_id&&p.employee_id===p.co_employee_id){selectTab('team');showToast('Один сотрудник выбран дважды. Оставьте его в одной строке.');return;}
  if(!isConstructionCategory(p.category_id)&&p.fee_base!=='m2'&&[[p.employee_id,p.fee_plan?.main?.amount??p.fee_percent],[p.co_employee_id,p.fee_plan?.co?.amount??p.co_fee_percent]].some(([id,rate])=>id&&rate>0&&findEmployee(id)?.is_salaried)){selectTab('team');showToast('Сотрудник на окладе: укажите 0% и добавьте его без проектной доплаты');return;}
@@ -2990,6 +2991,7 @@ window.__arhittekClearSavedRoute=()=>{try{sessionStorage.removeItem(ROUTE_KEY);}
   }
   function resetDirty(el){ if(el) el.dataset.dirty='0'; }
   function markDirtyFromEvent(e){
+    if(e.target.id==='pf-sale-search')return;
     if(e.target.matches('#kp-saved-search,#kp-project-search,#ct-history-search,#ct-project-search,#pf-kp-attach-select,#kp-show-company,#kp-show-card,#kp-show-account'))return;
     const el=overlayIds.map(id=>document.getElementById(id)).find(o=>o&&o.contains(e.target)&&visibleOverlay(o));
     if(el && !e.target.matches('button')) el.dataset.dirty='1';

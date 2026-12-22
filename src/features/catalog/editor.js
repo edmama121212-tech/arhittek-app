@@ -59,6 +59,7 @@ function applyCardsRole(){
 // ── Загрузка карточек из Supabase ──
 let cardsLoadPromise=null,catalogAccessGeneration=0;
 function clearPrivateCatalog(){
+  projectSale.reset();
   catalogAccessGeneration++;
   cardEditorGeneration++;
   shareListGeneration++;
@@ -341,7 +342,9 @@ function renderCardsList(){
   }
 
 
+  const sales=catalogSales();
   container.innerHTML = filtered.map(card => {
+    const sale=sales.get(card.id);
     const title = catalogListTitle(card);
     const preview = card.thumbnails?.[0] || card.images?.[0];
     return `
@@ -355,6 +358,7 @@ function renderCardsList(){
         <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
           <span style="font-size:10px;background:rgba(0,113,235,0.15);color:var(--blue);padding:2px 8px;border-radius:20px;font-weight:600;">${CatalogFloors.label(card)}</span>
           ${card.beds ? `<span style="font-size:10px;background:rgba(22,35,58,0.08);color:var(--text-dim);padding:2px 8px;border-radius:20px;">${card.beds} спал.</span>` : ''}
+          ${sale?'<span class="catalog-sales" title="С корректировкой — '+sale.revised+' из '+sale.total+'">'+catalogSalesText(sale)+'</span>':''}
         </div>
         <div class="catalog-list-price">${escapeHtml(CatalogFloors.priceText(card,{rounded:true}))}</div>
       </div>

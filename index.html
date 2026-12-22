@@ -31,7 +31,7 @@
 <script src="catalog-ocr.js"></script>
 <script src="catalog-pdf.js"></script>
 <link rel="stylesheet" href="catalog-pdf.css">
-<script src="project-budget.js?v=3156"></script>
+<script src="project-budget.js?v=3158"></script>
 <script src="financial-journal.js"></script>
 <script src="landscape-brief.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -598,7 +598,7 @@
 #view-kp .kp-saving-row{background:var(--green-soft);padding:9px 8px;gap:8px}
 #view-kp .kp-saving-row :is(.fl,.fv){font-size:15px;color:var(--green);font-weight:700}
 </style>
-<link rel="stylesheet" href="premium.css?v=3156">
+<link rel="stylesheet" href="premium.css?v=3158">
 <style id="employee-access-visibility">
 html[data-access="locked"] .view,html[data-access="locked"] .nav-btn,
 html:not([data-access="owner"]) #view-finance,html:not([data-access="owner"]) #view-timesheet,
@@ -1791,6 +1791,30 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       <div class="field">
         <label for="pf-status">Статус (этап работы)</label>
         <select id="pf-status"></select>
+      </div>
+    </div>
+
+    <div id="pf-sale" hidden>
+      <div class="field">
+        <label for="pf-sale-kind">Тип заказа</label>
+        <select id="pf-sale-kind">
+          <option value="">Без привязки к каталогу</option>
+          <option value="revision">Готовый проект с корректировкой</option>
+          <option value="ready">Готовый проект без корректировки</option>
+        </select>
+      </div>
+      <div id="pf-sale-picker" hidden>
+        <div id="pf-sale-current" hidden>
+          <span id="pf-sale-title"></span>
+          <button type="button" id="pf-sale-change" aria-controls="pf-sale-options">Заменить</button>
+        </div>
+        <div id="pf-sale-options">
+          <label for="pf-sale-search">Проект из каталога</label>
+          <input type="search" id="pf-sale-search" autocomplete="off" placeholder="Номер или название" aria-controls="pf-sale-results">
+          <div id="pf-sale-results" role="group" aria-label="Проекты из каталога"></div>
+        </div>
+        <p id="pf-sale-note" role="status"></p>
+        <button type="button" id="pf-sale-retry" hidden>Повторить загрузку</button>
       </div>
     </div>
 
@@ -4318,6 +4342,10 @@ function renderAll(){
   renderEmployeeFilters();
   renderConstrStatusFilters();
   renderProjects();
+  if(isOwner()&&cardsData.length){
+    if(document.getElementById('cardViewerOverlay').style.display==='flex')updateCardViewerCounter();
+    else renderCardsList();
+  }
   renderConstruction();
   if(currentObjectId&&document.getElementById('view-object').classList.contains('active')){
     const project=state.projects.find(p=>p.id===currentObjectId);
@@ -5215,6 +5243,137 @@ async function createProjectDraft(payload){
   if(existing)return existing;
   throw result.error||new Error('Не получено подтверждение создания проекта');
 }
+// Catalog sales are order metadata. Never put counts into the public card or PDF.
+function catalogSales(){
+  const sales=new Map();
+  if(!isOwner())return sales;
+  for(const p of state.projects||[]){
+    if(p.deleted_at||!p.catalog_card_id)continue;
+    const count=sales.get(p.catalog_card_id)||{total:0,revised:0};
+    count.total++;
+    if(p.catalog_with_revision)count.revised++;
+    sales.set(p.catalog_card_id,count);
+  }
+  return sales;
+}
+function catalogSalesText(sale){
+  if(!sale)return '';
+  const n=sale.total;
+  return n+' '+(n%100>=11&&n%100<=14?'продаж':n%10===1?'продажа':n%10>=2&&n%10<=4?'продажи':'продаж');
+}
+
+const projectSale=(()=>{
+  const el=id=>document.getElementById('pf-sale'+(id?'-'+id:''));
+  const category=document.getElementById('pf-category'),name=document.getElementById('pf-name');
+  const kind=el('kind'),search=el('search'),results=el('results'),change=el('change');
+  const enabled=()=>isOwner()&&projectNumberSeries(category.value)==='architecture';
+  const active=()=>enabled()&&!!kind.value;
+  let generation=0,selected='',options=null,loading=false,error=false,choosing=false,generated='';
+  const normalize=s=>String(s||'').trim().toLowerCase().replace(/ё/g,'е').replace(/№\s*/g,'');
+  const summary=card=>{
+    const area=CatalogFloors.catalogAreaText(card.total_area);
+    return [card.floors?card.floors+' эт.':'',area&&area!=='—'?area+' м²':''].filter(Boolean).join(' · ');
+  };
+  function defaultName(card){
+    const number=card&&catalogProjectNumber(card);
+    return card?'Готовый проект '+(number?'№'+number:catalogListTitle(card))+
+      (kind.value==='revision'?' с корректировкой':''):'';
+  }
+  function suggestName(){
+    if(name.value&&name.value!==generated)return;
+    generated=defaultName(active()&&options?.find(c=>c.id===selected));
+    name.value=generated;
+  }
+  function searchCards(){
+    results.replaceChildren();
+    if(!options||!choosing)return;
+    const terms=normalize(search.value).split(/\s+/).filter(Boolean);
+    const matches=options.filter(c=>terms.every(t=>normalize(catalogListTitle(c)).includes(t)));
+    for(const card of matches){
+      const button=document.createElement('button'),title=document.createElement('span'),details=document.createElement('small');
+      button.type='button';button.dataset.saleCard=card.id;
+      title.textContent=catalogListTitle(card);details.textContent=summary(card);button.append(title,details);
+      results.append(button);
+    }
+    results.scrollTop=0;
+    el('note').textContent=matches.length?'Выберите дом. Один сохранённый заказ считается одной продажей.':
+      options.length?'Совпадений нет. Проверьте номер или название.':'В каталоге пока нет проектов.';
+  }
+  function render(){
+    el('').hidden=!enabled();el('picker').hidden=!active();
+    if(!active())return;
+    const card=options?.find(c=>c.id===selected);
+    el('current').hidden=!selected;
+    el('title').textContent=card?catalogListTitle(card):options?'Проект в архиве':'Привязанный проект';
+    el('options').hidden=!choosing;
+    change.textContent=choosing?'Отмена':'Заменить';
+    change.setAttribute('aria-expanded',String(choosing));
+    search.disabled=!options;
+    el('retry').hidden=!error;
+    el('note').textContent=error?'Не удалось загрузить каталог. Сохранённая привязка не изменена.':
+      loading?'Загружаем каталог…':card?'Один заказ считается одной продажей.':
+      'Выберите другой дом или оставьте текущую привязку.';
+    searchCards();
+  }
+  async function load(){
+    if(!active()||loading||options)return;
+    const ticket=++generation,token=session?.token;
+    loading=true;error=false;render();
+    try{
+      const data=await fetchAllRows(()=>sb.from('project_cards')
+        .select('id,project_number,title,total_area,floors',{count:'exact'}).is('deleted_at',null).order('id'));
+      if(ticket!==generation||token!==session?.token||!isOwner())return;
+      if(data.error)throw data.error;
+      options=(data.data||[]).slice().sort(CatalogFloors.compareCards(studioPrefs.catalogOrder));
+      if(selected&&name.value===defaultName(options.find(c=>c.id===selected)))generated=name.value;
+    }catch(e){if(ticket===generation)error=true;}
+    finally{
+      if(ticket===generation&&token===session?.token&&isOwner()){loading=false;render();}
+    }
+  }
+  function reset(){
+    generation++;options=null;loading=error=choosing=false;
+    selected=generated=search.value=kind.value='';
+    el('').hidden=true;el('picker').hidden=true;el('title').textContent='';results.replaceChildren();
+  }
+  function open(p){
+    reset();
+    if(p?.catalog_card_id&&isOwner()){
+      selected=p.catalog_card_id;kind.value=p.catalog_with_revision?'revision':'ready';
+    }
+    render();void load();
+  }
+  function update(){
+    choosing=!selected;search.value='';suggestName();render();void load();
+  }
+  category.addEventListener('change',update);
+  kind.addEventListener('change',update);
+  search.addEventListener('input',searchCards);
+  change.onclick=()=>{
+    choosing=!choosing;search.value='';render();if(choosing)search.focus();
+  };
+  el('retry').onclick=load;
+  results.onclick=event=>{
+    const id=event.target.closest('button')?.dataset.saleCard;
+    if(!active()||!options?.some(c=>c.id===id))return;
+    selected=id;kind.dispatchEvent(new Event('change',{bubbles:true}));change.focus();
+  };
+  function complete(){return !active()||!!selected;}
+  function prompt(){
+    showToast('Выберите готовый проект из каталога');
+    (error?el('retry'):search.disabled?kind:search).focus();
+  }
+  function prepare(payload,previous){
+    if(!complete()){prompt();return false;}
+    if(!isOwner())return true;
+    if(active()||previous?.catalog_card_id){
+      payload.catalog_card_id=active()?selected:null;
+      payload.catalog_with_revision=active()&&kind.value==='revision';
+    }
+    return true;
+  }
+  return {open,reset,prepare,complete,prompt};
+})();
 // ============================================================
 // PROJECTS VIEW
 // ============================================================
@@ -5719,6 +5878,7 @@ function openProjectSheet(id){
   }
 
   renderProjectNumberField();
+  projectSale.open(id?state.projects.find(p=>p.id===id):null);
   if(!id)void refreshProjectNumbers();
   overlay.classList.add('active');
   applyRole();
@@ -5728,6 +5888,7 @@ function openProjectSheet(id){
 
 
 function closeProjectSheet(event){
+  projectSale.reset();
   resetProjectNumberDraft();
   document.getElementById('projectSheetOverlay').classList.remove('active');
   document.getElementById('pf-category').disabled=false;
@@ -5846,6 +6007,7 @@ async function saveProject(services){
 
   // Actual completion is stamped by the server. end_date is the planned deadline.
 
+  if(!projectSale.prepare(payload,existingProject))return;
   if(services&&!services.prepare(payload,existingProject))return;
   if([payload.fee_percent,payload.co_fee_percent].some(v=>v!==null&&(!Number.isFinite(v)||v<0||v>100))||(!payload.fee_plan&&(Number(payload.fee_percent)||0)+(Number(payload.co_fee_percent)||0)>100)){showToast('Сумма долей должна быть от 0 до 100%');return;}
   if(payload.area!==null&&(!Number.isFinite(payload.area)||payload.area<0)){showToast('Площадь не может быть отрицательной');return;}
@@ -6195,11 +6357,8 @@ function payrollReceiptTime(row){
     timestamp:payrollDayEnd(row.entry_date);
 }
 
-function projectPayrollVersions(p){
-  return (state.salaryHistory?.project_versions||[]).filter(v=>v.project_id===p.id);
-}
-
-function projectPayrollContext(p,timestamp,versions=projectPayrollVersions(p)){
+function projectPayrollContext(p,timestamp){
+  const versions=(state.salaryHistory?.project_versions||[]).filter(v=>v.project_id===p.id);
   // Seeded terms preserve the last known calculation for dates before this feature.
   const version=versions.findLast(v=>Date.parse(v.at)<=timestamp)||versions[0];
   if(!version)return {project:p,role:projectEmployeeRole};
@@ -6210,26 +6369,13 @@ function projectPayrollContext(p,timestamp,versions=projectPayrollVersions(p)){
   return {project:{...p,fee_plan:null,...terms},role};
 }
 
-function managerReceiptContext(p,row){
-  const at=payrollReceiptTime(row),versions=projectPayrollVersions(p);
-  const {project,role}=projectPayrollContext(p,at,versions);
-  const slots=projectManagerSlots(project,role);
-  const original={project,slots};
-  if(slots.length||row.type!=='advance'||project.fee_base==='m2'||isConstructionProject(project))return original;
-
-  // An advance can be entered before the team is set up. Only fill a vacant
-  // slot from that Moscow day's service split. Never transfer an existing fee.
-  const end=payrollDayEnd(row.entry_date);
-  if(!versions.some(v=>Date.parse(v.at)>at&&Date.parse(v.at)<=end))return original;
-  const saved=projectPayrollContext(p,end,versions),terms=saved.project;
-  if(!terms.fee_plan||terms.category_id!==project.category_id||terms.price!==project.price)return original;
-  const added=projectManagerSlots(terms,saved.role).filter(([id,rate])=>{
-    const main=id===terms.employee_id,field=main?'employee_id':'co_employee_id';
-    const rule=terms.fee_plan[main?'main':'co'];
-    if(project[field]||rule?.kind!=='service'||!(rate>0))return false;
-    return !versions.some(v=>Date.parse(v.at)>at&&Date.parse(v.at)<=end&&v.terms[field]&&v.terms[field]!==id);
-  });
-  return {project:terms,slots:added};
+// Reprice all receipts from saved contract terms, keeping the original earning
+// months and the actual payment ledger. Untouched legacy contracts keep snapshots.
+function projectAccrualContext(p,timestamp){
+  if((p.payroll_from_card||p.fee_plan)&&p.fee_base!=='m2'&&!isConstructionProject(p)){
+    return {project:p,role:projectEmployeeRole};
+  }
+  return projectPayrollContext(p,timestamp);
 }
 
 function eachManagerAccrual(projects,ledger,through,visit,from=''){
@@ -6244,8 +6390,8 @@ function eachManagerAccrual(projects,ledger,through,visit,from=''){
     const after=before+Math.round(amount*100);
     received.set(project.id,after);
     if(row.entry_date<from)continue;
-    const {project:terms,slots}=managerReceiptContext(project,row);
-    for(const [id,rate] of slots){
+    const {project:terms,role}=projectAccrualContext(project,payrollReceiptTime(row));
+    for(const [id,rate] of projectManagerSlots(terms,role)){
       const key=id===terms.employee_id?'main':'co';
       const due=terms.fee_plan?.[key]
         ? managerFeeToDate(terms,id,rate,after/100)-managerFeeToDate(terms,id,rate,before/100)
@@ -6256,7 +6402,7 @@ function eachManagerAccrual(projects,ledger,through,visit,from=''){
 }
 
 function completedPayrollContext(p){
-  return projectPayrollContext(p,p.completed_at?Date.parse(p.completed_at):payrollDayEnd(timesheetProjectRefDate(p)));
+  return projectAccrualContext(p,p.completed_at?Date.parse(p.completed_at):payrollDayEnd(timesheetProjectRefDate(p)));
 }
 
 function financeDeptOf(p){
@@ -13013,6 +13159,7 @@ function applyCardsRole(){
 // ── Загрузка карточек из Supabase ──
 let cardsLoadPromise=null,catalogAccessGeneration=0;
 function clearPrivateCatalog(){
+  projectSale.reset();
   catalogAccessGeneration++;
   cardEditorGeneration++;
   shareListGeneration++;
@@ -13295,7 +13442,9 @@ function renderCardsList(){
   }
 
 
+  const sales=catalogSales();
   container.innerHTML = filtered.map(card => {
+    const sale=sales.get(card.id);
     const title = catalogListTitle(card);
     const preview = card.thumbnails?.[0] || card.images?.[0];
     return `
@@ -13309,6 +13458,7 @@ function renderCardsList(){
         <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
           <span style="font-size:10px;background:rgba(0,113,235,0.15);color:var(--blue);padding:2px 8px;border-radius:20px;font-weight:600;">${CatalogFloors.label(card)}</span>
           ${card.beds ? `<span style="font-size:10px;background:rgba(22,35,58,0.08);color:var(--text-dim);padding:2px 8px;border-radius:20px;">${card.beds} спал.</span>` : ''}
+          ${sale?'<span class="catalog-sales" title="С корректировкой — '+sale.revised+' из '+sale.total+'">'+catalogSalesText(sale)+'</span>':''}
         </div>
         <div class="catalog-list-price">${escapeHtml(CatalogFloors.priceText(card,{rounded:true}))}</div>
       </div>
@@ -14120,8 +14270,7 @@ function openCardViewerAt(index){
     frame.removeAttribute?.('data-image-open');
     frame.srcdoc = buildCardHTML(card);
   }
-  const counter = document.getElementById('cardViewerCounter');
-  if(counter) counter.textContent = `${cardViewerIndex+1} / ${cardViewerList.length}`;
+  updateCardViewerCounter();
   // Кнопки листания — прячем на краях
   const prev = document.getElementById('cardViewerPrev');
   const next = document.getElementById('cardViewerNext');
@@ -14134,6 +14283,18 @@ function openCardViewerAt(index){
   if(pdfBtn) pdfBtn.style.display = canExportCatalogPdf() ? '' : 'none';
   const overlay = document.getElementById('cardViewerOverlay');
   if(overlay) overlay.style.display = 'flex';
+}
+
+function updateCardViewerCounter(){
+  const counter=document.getElementById('cardViewerCounter'),card=cardViewerList[cardViewerIndex];
+  if(!counter||!card)return;
+  counter.textContent=`${cardViewerIndex+1} / ${cardViewerList.length}`;
+  const sale=catalogSales().get(card.id);
+  if(!sale)return;
+  const count=document.createElement('span');
+  count.className='catalog-sales';count.textContent=catalogSalesText(sale);
+  count.title='С корректировкой — '+sale.revised+' из '+sale.total;
+  counter.append(count);
 }
 
 function cardViewerNav(dir){
@@ -15227,7 +15388,7 @@ window.addEventListener('arhittek-data-ready',()=>{
 
 <script src="contract-pricing.js"></script>
 <script src="contract-customer.js"></script>
-<script src="premium.js?v=3156"></script>
+<script src="premium.js?v=3158"></script>
 <script src="cash-finance.js?v=3156"></script>
 <script src="app-refresh.js"></script>
 <script src="construction-finance.js"></script>

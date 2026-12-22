@@ -174,14 +174,24 @@ const root=path.resolve(__dirname,'..'),engine=process.env.TEST_BROWSER||'chromi
       state.ledger=[receipt,{...receipt,id:'b',type:'final_payment',entry_date:'2026-12-20',created_at:'2026-12-20T09:00:00Z'}];
       const full=earned().seller?.items.map(i=>i.amount);
       state.ledger=[receipt];
-      state.salaryHistory.project_versions=[versions[0],version('21:00:00',split)];
+      state.salaryHistory.project_versions=[versions[0],{...versions[2],at:'2027-01-03T11:00:00Z'}];
       const nextDay=earned().seller?.earned||0;
+      project.co_fee_percent=20;
+      const newRate=earned().seller.earned;
+      project.fee_plan={...project.fee_plan,co:fixed.fee_plan.co};project.co_fee_percent=0;
+      const fixedOnly=earned().seller.earned;
+      project.fee_plan=null;project.payroll_from_card=true;project.co_fee_percent=15;
+      const merged=earned().seller.earned;
+      project.co_employee_id=null;project.co_fee_percent=0;
+      const removed=earned().seller?.earned||0;
+      project.co_employee_id='seller';project.co_fee_percent=15;
       state.salaryHistory.project_versions=[version('08:00:00',{...assigned,co_employee_id:'first',co_fee_percent:10}),versions[2]];
+      const reassigned=earned();
+      project.payroll_from_card=false;
       const original=earned();
-      state.salaryHistory.project_versions=versions.slice(0,2);
-      const fixedOnly=earned().seller?.earned||0;
-      return {totals:[payment.due,payment.actualPaid,payment.remaining],row,due,full,nextDay,
-        reassigned:[original.first?.earned||0,original.seller?.earned||0],fixedOnly};
+      return {totals:[payment.due,payment.actualPaid,payment.remaining],row,due,full,nextDay,newRate,merged,removed,
+        reassigned:[reassigned.first?.earned||0,reassigned.seller?.earned||0],
+        legacy:[original.first?.earned||0,original.seller?.earned||0],fixedOnly};
     }finally{Object.assign(state,saved);delete timesheetExpanded.seller;month.value=previous;}
   },p);
   assert.deepEqual(late.totals,[12375,10500,1875]);
@@ -190,7 +200,8 @@ const root=path.resolve(__dirname,'..'),engine=process.env.TEST_BROWSER||'chromi
   assert.match(late.row,/Проектсразбивкой.*Готовыйпроект.*15\.12\.2026.*Начислено1875₽/);
   assert.deepEqual(late.due,[1875]);
   assert.deepEqual(late.full,[1875,1875]);
-  assert.deepEqual([late.nextDay,late.reassigned,late.fixedOnly],[0,[1750,0],0]);
+  assert.deepEqual([late.nextDay,late.newRate,late.fixedOnly,late.merged,late.removed],[1875,2500,12500,2625,0]);
+  assert.deepEqual([late.reassigned,late.legacy],[[0,2625],[1750,0]]);
   await page.evaluate(()=>{closeProjectSheet();openProjectSheet();});
   await select('pf-category','arch');await click('project-tab-money');
   assert.equal(await el('pf-price').inputValue(),'');assert.equal(await el('pf-price').isEditable(),true);
@@ -207,7 +218,8 @@ const root=path.resolve(__dirname,'..'),engine=process.env.TEST_BROWSER||'chromi
   assert.ok(!await el('pf-split-price').isVisible());
   await click('project-tab-overview');await select('pf-category','build');await click('project-tab-money');
   assert.ok(!await el('pf-split-price').isVisible());
+  await require('./project-sales-ui.cjs')({page,el,click,fill,select,screenshot});
   assert.deepEqual(errors,[]);
-  console.log(engine,'contract services, five widths, save and cancel, payroll and legacy terms OK');
+  console.log(engine,'contract services, five widths, save and cancel, recalculation, legacy terms and catalog sales OK');
  }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

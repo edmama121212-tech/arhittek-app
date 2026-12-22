@@ -48,6 +48,7 @@
       "src/features/finance/overview-periods.js",
       "src/features/finance/profit-loss.js",
       "src/features/projects/numbering.js",
+      "src/features/projects/catalog-sales.js",
       "src/features/projects/list.js",
       "src/features/projects/editor.js",
       "src/features/finance/project-balance.js",
@@ -120,6 +121,7 @@
     "premium.css": [
       "src/app/premium.css",
       "src/features/projects/contract-services.css",
+      "src/features/projects/catalog-sales.css",
       "src/features/settings/studio.css",
       "src/app/styles/switches.css",
       "src/features/finance/finance-chat.css"
