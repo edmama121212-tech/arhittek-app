@@ -29,6 +29,37 @@
     if(result.error)throw new Error('Не удалось проверить сохранение накладной. Повторите после восстановления связи.');
     return result.data;
   }
+  async function cancelInvoice(button){
+    const form=button.closest('.add-invoice-form'),projectId=currentObjectId;
+    if(!form?.isConnected||saving.has(projectId)||!canAccessConstructionProject(projectId))return;
+    const key=keyFor(projectId),draft=readPending(key);
+    if((draft||form.dataset.dirty==='1')&&!confirm('Отменить заполнение? Несохранённые изменения будут потеряны.'))return;
+    const actor={employeeId:session.employeeId,token:session.token,isAdmin:!!session.isAdmin};
+    const current=()=>form.isConnected&&currentObjectId===projectId&&canAccessConstructionProject(projectId,actor);
+    const kind=document.getElementById('inv-type-obj').value;
+    saving.add(projectId);
+    button.disabled=true;
+    try{
+      // A lost response is not a failed insert. Never delete or reverse a confirmed row.
+      if(draft){
+        const row=await existing(draft);
+        if(!current())return;
+        if(row){
+          await loadAll();
+          if(!current())return;
+          showToast('Запись уже была сохранена. Отменены только несохранённые изменения.');
+        }
+        forget(key);
+      }
+      switchObjTab(kind==='Работа'?'works':'materials');
+      document.querySelector('#objTabs [aria-pressed="true"]')?.focus();
+    }catch(_){
+      if(current())showToast('Не удалось проверить сохранение. Черновик оставлен до восстановления связи.');
+    }finally{
+      saving.delete(projectId);
+      button.disabled=false;
+    }
+  }
   async function addInvoice(projectId) {
     if(saving.has(projectId))return;
     if(!canAccessConstructionProject(projectId)){showToast('Нет доступа к этому объекту');return;}
@@ -66,6 +97,9 @@
       document.getElementById('inv-payment-date-'+suffix)?.focus();
       return;
     }
+    if(window.InvoiceEntry?.skipScan(false)===false)return;
+    const cancel=document.querySelector('.add-invoice-form [data-invoice-cancel]');
+    if(cancel)cancel.disabled=true;
     let persisted=false;
     let restoredOriginal=false;
     let paymentChanged=false;
@@ -122,6 +156,7 @@
           Object.entries(edited).forEach(([field,value])=>{const input=document.getElementById('invSheet-'+field);if(input)input.value=value||'';});
           window.ARHITTEKEstimate?.refreshDefaults?.();
           const paid=document.getElementById('invSheet-paid-client');if(paid)paid.checked=payload.paid_by_client;
+          window.InvoiceEntry?.refresh(true);
         }
       }
       if(paymentChanged){
@@ -134,7 +169,7 @@
     }catch(error){
       console.error(error);
       showToast(persisted?'Накладная сохранена. Не удалось обновить объект — обновите страницу':error.message||'Ошибка сохранения');
-    }finally{saving.delete(projectId);}
+    }finally{saving.delete(projectId);if(cancel)cancel.disabled=false;}
   }
 
   function restoreInvoiceDraft(){
@@ -175,16 +210,28 @@
     if(draft.fileName && status && attachment && !attachment.files.length && attachment.dataset.discardAttachment!=='1' && !status.childNodes.length){
       const remove=document.createElement('button');
       remove.type='button';remove.textContent='Убрать';
-      remove.onclick=()=>{attachment.dataset.discardAttachment='1';status.replaceChildren();};
+      attachment.dataset.restored=draft.payload.photo_url?'saved':'missing';
+      remove.onclick=()=>{
+        attachment.dataset.discardAttachment='1';
+        delete attachment.dataset.restored;
+        status.replaceChildren();
+        window.InvoiceEntry?.refresh();
+      };
       status.append(document.createTextNode(draft.fileName+(draft.payload.photo_url?' · ':' · Выберите файл повторно · ')),remove);
     }
+    window.InvoiceEntry?.refresh();
     const anchor=document.getElementById('inv-num-'+suffix);
     if(anchor&&!document.getElementById('invoice-pending-notice')){
       const note=document.createElement('p');note.id='invoice-pending-notice';note.className='note';note.setAttribute('role','status');note.textContent='Предыдущая попытка сохранения не подтверждена. Нажмите «Добавить», чтобы проверить её; повторная накладная не создастся.';anchor.before(note);
     }
   }
   const renderTabs=window.renderObjTabContent;
-  window.renderObjTabContent=function(){const result=renderTabs.apply(this,arguments);restoreInvoiceDraft();return result;};
+  window.renderObjTabContent=function(){
+    window.InvoiceEntry?.unmount(false);
+    const result=renderTabs.apply(this,arguments);
+    restoreInvoiceDraft();
+    return result;
+  };
 
   // The owner publishes the existing card for the customer's account.
   let portalGeneration=0;
@@ -679,6 +726,8 @@
   const signed=new Map(), signing=new Map();
   let documentGeneration=0;
   function clear(){
+    window.InvoiceEntry?.unmount(false);
+    window.InvoiceEntry?.unmount(true);
     documentGeneration++;
     signed.clear();
     signing.clear();
@@ -729,5 +778,5 @@
     if(record.type==='attributes')secureImage(record.target);else record.addedNodes.forEach(scan);
   })).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});
   document.querySelectorAll('img[src]').forEach(secureImage);
-  window.ARHITTEKConstructionOperations={addInvoice,imageUrl,privatePath,restoreInvoiceDraft,clear};
+  window.ARHITTEKConstructionOperations={addInvoice,cancelInvoice,imageUrl,privatePath,restoreInvoiceDraft,clear};
 })();

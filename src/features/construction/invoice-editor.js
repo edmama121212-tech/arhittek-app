@@ -20,6 +20,7 @@ function syncInvoiceSheetActions(){
   overlay.querySelector('button[onclick="saveInvoiceSheet()"]').disabled=busy;
   overlay.querySelector('button[onclick="deleteInvoiceSheet()"]').disabled=busy;
   document.getElementById('invSheet-payment').disabled=busy;
+  overlay.querySelector('[data-invoice-cancel]').disabled=busy;
 }
 
 function openInvoiceSheet(invId){
@@ -68,9 +69,11 @@ function openInvoiceSheet(invId){
   overlay.querySelector('button[onclick="closeInvoiceSheet()"]').classList.add('sheet-close');
   syncInvoiceSheetActions();
   overlay.style.display = 'flex';
+  window.InvoiceEntry?.mount(document.getElementById('invoiceSheet'),inv.project_id,inv);
 }
 
 function closeInvoiceSheet(){
+  window.InvoiceEntry?.unmount(true);
   const overlay=document.getElementById('invoiceSheetOverlay');
   overlay.style.display='none';
   overlay.dataset.dirty='0';
@@ -122,6 +125,7 @@ function removeSavedInvoiceAttachment(){
   invSheetRemoveAttachment=true;
   document.getElementById('invoiceSheetOverlay').dataset.dirty='1';
   restoreInvoiceAttachment();
+  window.InvoiceEntry?.refresh(true);
 }
 function onInvSheetPhotoChange(input){
   onInvoicePhotoPicked(input,'invSheet-photo-name');
@@ -157,6 +161,7 @@ async function saveInvoiceSheet(){
   if(!invoice_date){ showToast('Укажите дату накладной'); return; }
   const estimateChoice=window.ARHITTEKEstimate?.choice(inv.project_id,inv.id);
   if(estimateChoice===false)return;
+  if(window.InvoiceEntry?.skipScan(true)===false)return;
 
   invoiceSheetWritesInFlight.add(invoiceId);
   setInvoiceDeleteStatus('');

@@ -193,9 +193,12 @@
       "src/features/construction/estimate-ui.js"
     ],
     "construction-estimate.css": [
-      "src/features/construction/estimate.css"
+      "src/features/construction/estimate.css",
+      "src/features/construction/invoice-entry.css"
     ],
     "construction-operations.js": [
+      "src/features/construction/invoice-scan.js",
+      "src/features/construction/invoice-entry.js",
       "src/features/construction/customer-unread.js",
       "src/features/construction/construction-operations.js",
       "src/features/construction/construction-attachments.js",

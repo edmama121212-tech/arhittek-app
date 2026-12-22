@@ -2055,6 +2055,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       <button type="button" aria-label="Закрыть накладную" class="sheet-close" onclick="closeInvoiceSheet()" style="background:none;border:none;color:var(--text-dim);font-size:22px;cursor:pointer;">✕</button>
     </div>
 
+    <div data-invoice-progress role="status"></div>
     <!-- Фото накладной -->
     <div id="invSheet-photo-wrap" style="margin-bottom:14px;display:none;">
       <button type="button" id="invSheet-pdf-link" onclick="openInvoicePdf()" style="display:none;">Открыть PDF</button>
@@ -2066,18 +2067,18 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
 
     <div class="field-row">
       <div class="field">
-        <label>Номер накладной</label>
+        <label for="invSheet-number">Номер накладной</label>
         <input type="text" id="invSheet-number" placeholder="напр. БИ 14.04.26">
       </div>
       <div class="field">
-        <label>Дата накладной</label>
+        <label for="invSheet-date">Дата накладной</label>
         <input type="date" id="invSheet-date">
       </div>
     </div>
 
     <div class="field-row">
       <div class="field">
-        <label>Тип</label>
+        <label for="invSheet-type">Тип</label>
         <select id="invSheet-type">
           <option value="Материал">Материал</option>
           <option value="Работа">Работа</option>
@@ -2087,19 +2088,19 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
         </select>
       </div>
       <div class="field">
-        <label>Сумма, ₽</label>
+        <label for="invSheet-amount">Сумма, ₽</label>
         <input type="number" id="invSheet-amount" min="0.01" step="0.01" placeholder="0">
       </div>
     </div>
 
     <div class="field" id="ecEditInvoice" hidden></div>
     <div class="field">
-      <label>Категория</label>
+      <label for="invSheet-category">Категория</label>
       <input type="text" id="invSheet-category" placeholder="например: Кирпич">
     </div>
 
     <div class="field">
-      <label>Описание</label>
+      <label for="invSheet-desc">Описание</label>
       <textarea rows="3" id="invSheet-desc" placeholder="что куплено / какая работа"></textarea>
     </div>
 
@@ -2111,7 +2112,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
     <p class="note">Прямая оплата учитывается в стоимости работ и материалов. Списание из бюджета объекта — 0 ₽.</p>
 
     <div class="field">
-      <label>Документы и фотографии</label>
+      <label for="invSheet-photo-input">Документы и фотографии</label>
       <label for="invSheet-photo-input" class="photo-upload-label" style="display:block;text-align:center;padding:24px;margin-bottom:8px;border:1px dashed var(--blue);border-radius:8px;" ondragover="event.preventDefault();event.stopPropagation();this.style.background='rgba(40,88,161,.12)'" ondragleave="this.style.background=''" ondrop="this.style.background='';invoiceDocumentDrop(event,'invSheet-photo-input')">Перетащите документ сюда или нажмите для выбора<br>PDF, JPG, JPEG, PNG · до 25 МБ</label>
       <div style="display:flex;gap:8px;margin-bottom:6px;">
         <label class="photo-upload-label" style="flex:1;margin:0;" for="invSheet-photo-input">📁 Выбрать файл</label>
@@ -2120,11 +2121,13 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       <input type="file" id="invSheet-photo-input" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" style="display:none;" onchange="onInvSheetPhotoChange(this)">
       <input type="file" id="invSheet-camera-input" accept="image/*" capture="environment" style="display:none;" onchange="handleInvoicePhotoCapture(this,'invSheet-photo-input')">
       <span id="invSheet-photo-name" style="font-size:11px;color:var(--text-dim);"></span>
+      <div class="invoice-scan-note" role="status"></div>
     </div>
 
     <p class="note" id="invSheet-delete-status" role="status" hidden></p>
     <button type="button" class="btn btn-secondary" id="invSheet-payment" hidden>Записать расход из бюджета</button>
-    <div class="sheet-actions">
+    <div class="sheet-actions invoice-entry-actions">
+      <button type="button" class="btn btn-secondary" data-invoice-cancel onclick="document.querySelector('#invoiceSheet .sheet-close').click()">Отмена</button>
       <button type="button" class="btn btn-primary" onclick="saveInvoiceSheet()">💾 Сохранить</button>
       <button type="button" class="btn btn-danger" aria-describedby="invSheet-delete-status" onclick="deleteInvoiceSheet()">🗑 Удалить</button>
     </div>
@@ -9108,7 +9111,7 @@ function renderObjTabContent(){
     objSearch.materials = '';
     el.innerHTML = `
       <div class="field" style="margin:4px 0 8px;">
-        <input type="text" id="objSearchInput" placeholder="🔍 Поиск: номер / цена / дата" oninput="onObjSearchInput('materials', this.value)">
+        <input type="text" id="objSearchInput" placeholder="Материал, номер, цена или дата" oninput="onObjSearchInput('materials', this.value)">
       </div>
       <div class="card" style="margin-top:4px;"><div id="objInvList"></div></div>`;
     renderObjInvoiceList('materials');
@@ -9117,7 +9120,7 @@ function renderObjTabContent(){
     objSearch.works = '';
     el.innerHTML = `
       <div class="field" style="margin:4px 0 8px;">
-        <input type="text" id="objSearchInput" placeholder="🔍 Поиск: запись / цена / дата" oninput="onObjSearchInput('works', this.value)">
+        <input type="text" id="objSearchInput" placeholder="Работа, номер, цена или дата" oninput="onObjSearchInput('works', this.value)">
       </div>
       <div class="card" style="margin-top:4px;"><div id="objInvList"></div></div>`;
     renderObjInvoiceList('works');
@@ -9126,6 +9129,7 @@ function renderObjTabContent(){
     const categories = [...new Set(projInvoices.map(i=>i.category).filter(Boolean))];
     el.innerHTML = `<div class="card" style="margin-top:4px;">
       <div class="add-invoice-form">
+        <div data-invoice-progress role="status"></div>
         <label for="inv-num-obj">Номер накладной</label>
         <input type="text" id="inv-num-obj" placeholder="например: БИ 14.04.26">
         <label for="inv-date-obj">Дата накладной</label>
@@ -9165,7 +9169,7 @@ function renderObjTabContent(){
             <p class="note" id="inv-payment-date-note-obj"></p>
           </div>
         </div>`:''}
-        <label>Документы и фотографии (необязательно)</label>
+        <label for="inv-photo-obj">Документы и фотографии (необязательно)</label>
         <label for="inv-photo-obj" class="photo-upload-label" style="display:block;text-align:center;padding:24px;margin-bottom:8px;border:1px dashed var(--blue);border-radius:8px;" ondragover="event.preventDefault();event.stopPropagation();this.style.background='rgba(40,88,161,.12)'" ondragleave="this.style.background=''" ondrop="this.style.background='';invoiceDocumentDrop(event,'inv-photo-obj')">Перетащите документ сюда или нажмите для выбора<br>PDF, JPG, JPEG, PNG · до 25 МБ</label>
         <div style="display:flex; gap:8px; margin-bottom:6px;">
           <label class="photo-upload-label" tabindex="0" role="button" data-key-activate style="flex:1; margin:0;" for="inv-photo-obj">📁 Выбрать файл</label>
@@ -9174,7 +9178,11 @@ function renderObjTabContent(){
         <input type="file" id="inv-photo-obj" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" style="display:none;" onchange="onInvoicePhotoPicked(this,'inv-photo-status-obj')">
         <input type="file" id="inv-camera-obj" accept="image/*" capture="environment" style="display:none;" onchange="handleInvoicePhotoCapture(this,'inv-photo-obj')">
         <div id="inv-photo-status-obj" style="font-size:11px; color:var(--text-dim); margin-bottom:8px;"></div>
-        <button class="btn btn-primary" onclick="addInvoiceFromView()">Добавить запись</button>
+        <div class="invoice-scan-note" role="status"></div>
+        <div class="invoice-entry-actions">
+          <button type="button" class="btn btn-secondary" data-invoice-cancel onclick="ARHITTEKConstructionOperations.cancelInvoice(this)">Отмена</button>
+          <button type="button" class="btn btn-primary" onclick="addInvoiceFromView()">Добавить запись</button>
+        </div>
       </div>
     </div>`;
     window.ARHITTEKEstimate?.field();
@@ -9191,6 +9199,7 @@ function renderObjTabContent(){
       payment.addEventListener('change',markManual);
       syncConstructionInvoicePaymentDate();
     }
+    window.InvoiceEntry?.mount(el.querySelector('.add-invoice-form'),currentObjectId);
   }
   else if(activeObjTab === 'photos'){
     const photoMap=new Map();
@@ -9416,6 +9425,7 @@ function syncInvoiceSheetActions(){
   overlay.querySelector('button[onclick="saveInvoiceSheet()"]').disabled=busy;
   overlay.querySelector('button[onclick="deleteInvoiceSheet()"]').disabled=busy;
   document.getElementById('invSheet-payment').disabled=busy;
+  overlay.querySelector('[data-invoice-cancel]').disabled=busy;
 }
 
 function openInvoiceSheet(invId){
@@ -9464,9 +9474,11 @@ function openInvoiceSheet(invId){
   overlay.querySelector('button[onclick="closeInvoiceSheet()"]').classList.add('sheet-close');
   syncInvoiceSheetActions();
   overlay.style.display = 'flex';
+  window.InvoiceEntry?.mount(document.getElementById('invoiceSheet'),inv.project_id,inv);
 }
 
 function closeInvoiceSheet(){
+  window.InvoiceEntry?.unmount(true);
   const overlay=document.getElementById('invoiceSheetOverlay');
   overlay.style.display='none';
   overlay.dataset.dirty='0';
@@ -9518,6 +9530,7 @@ function removeSavedInvoiceAttachment(){
   invSheetRemoveAttachment=true;
   document.getElementById('invoiceSheetOverlay').dataset.dirty='1';
   restoreInvoiceAttachment();
+  window.InvoiceEntry?.refresh(true);
 }
 function onInvSheetPhotoChange(input){
   onInvoicePhotoPicked(input,'invSheet-photo-name');
@@ -9553,6 +9566,7 @@ async function saveInvoiceSheet(){
   if(!invoice_date){ showToast('Укажите дату накладной'); return; }
   const estimateChoice=window.ARHITTEKEstimate?.choice(inv.project_id,inv.id);
   if(estimateChoice===false)return;
+  if(window.InvoiceEntry?.skipScan(true)===false)return;
 
   invoiceSheetWritesInFlight.add(invoiceId);
   setInvoiceDeleteStatus('');
@@ -15104,9 +15118,9 @@ window.addEventListener('arhittek-data-ready',()=>{
 <script src="app-refresh.js"></script>
 <script src="construction-finance.js"></script>
 <script src="construction-workflow.js"></script>
-<link rel="stylesheet" href="construction-estimate.css?v=3153">
+<link rel="stylesheet" href="construction-estimate.css?v=3154">
 <script src="construction-estimate.js?v=3153"></script>
-<script src="construction-operations.js?v=3153"></script>
+<script src="construction-operations.js?v=3154"></script>
 
 <script src="employee-access.js"></script>
 <script src="finance-workspace.js"></script>

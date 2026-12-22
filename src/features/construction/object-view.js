@@ -362,7 +362,7 @@ function renderObjTabContent(){
     objSearch.materials = '';
     el.innerHTML = `
       <div class="field" style="margin:4px 0 8px;">
-        <input type="text" id="objSearchInput" placeholder="🔍 Поиск: номер / цена / дата" oninput="onObjSearchInput('materials', this.value)">
+        <input type="text" id="objSearchInput" placeholder="Материал, номер, цена или дата" oninput="onObjSearchInput('materials', this.value)">
       </div>
       <div class="card" style="margin-top:4px;"><div id="objInvList"></div></div>`;
     renderObjInvoiceList('materials');
@@ -371,7 +371,7 @@ function renderObjTabContent(){
     objSearch.works = '';
     el.innerHTML = `
       <div class="field" style="margin:4px 0 8px;">
-        <input type="text" id="objSearchInput" placeholder="🔍 Поиск: запись / цена / дата" oninput="onObjSearchInput('works', this.value)">
+        <input type="text" id="objSearchInput" placeholder="Работа, номер, цена или дата" oninput="onObjSearchInput('works', this.value)">
       </div>
       <div class="card" style="margin-top:4px;"><div id="objInvList"></div></div>`;
     renderObjInvoiceList('works');
@@ -380,6 +380,7 @@ function renderObjTabContent(){
     const categories = [...new Set(projInvoices.map(i=>i.category).filter(Boolean))];
     el.innerHTML = `<div class="card" style="margin-top:4px;">
       <div class="add-invoice-form">
+        <div data-invoice-progress role="status"></div>
         <label for="inv-num-obj">Номер накладной</label>
         <input type="text" id="inv-num-obj" placeholder="например: БИ 14.04.26">
         <label for="inv-date-obj">Дата накладной</label>
@@ -419,7 +420,7 @@ function renderObjTabContent(){
             <p class="note" id="inv-payment-date-note-obj"></p>
           </div>
         </div>`:''}
-        <label>Документы и фотографии (необязательно)</label>
+        <label for="inv-photo-obj">Документы и фотографии (необязательно)</label>
         <label for="inv-photo-obj" class="photo-upload-label" style="display:block;text-align:center;padding:24px;margin-bottom:8px;border:1px dashed var(--blue);border-radius:8px;" ondragover="event.preventDefault();event.stopPropagation();this.style.background='rgba(40,88,161,.12)'" ondragleave="this.style.background=''" ondrop="this.style.background='';invoiceDocumentDrop(event,'inv-photo-obj')">Перетащите документ сюда или нажмите для выбора<br>PDF, JPG, JPEG, PNG · до 25 МБ</label>
         <div style="display:flex; gap:8px; margin-bottom:6px;">
           <label class="photo-upload-label" tabindex="0" role="button" data-key-activate style="flex:1; margin:0;" for="inv-photo-obj">📁 Выбрать файл</label>
@@ -428,7 +429,11 @@ function renderObjTabContent(){
         <input type="file" id="inv-photo-obj" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" style="display:none;" onchange="onInvoicePhotoPicked(this,'inv-photo-status-obj')">
         <input type="file" id="inv-camera-obj" accept="image/*" capture="environment" style="display:none;" onchange="handleInvoicePhotoCapture(this,'inv-photo-obj')">
         <div id="inv-photo-status-obj" style="font-size:11px; color:var(--text-dim); margin-bottom:8px;"></div>
-        <button class="btn btn-primary" onclick="addInvoiceFromView()">Добавить запись</button>
+        <div class="invoice-scan-note" role="status"></div>
+        <div class="invoice-entry-actions">
+          <button type="button" class="btn btn-secondary" data-invoice-cancel onclick="ARHITTEKConstructionOperations.cancelInvoice(this)">Отмена</button>
+          <button type="button" class="btn btn-primary" onclick="addInvoiceFromView()">Добавить запись</button>
+        </div>
       </div>
     </div>`;
     window.ARHITTEKEstimate?.field();
@@ -445,6 +450,7 @@ function renderObjTabContent(){
       payment.addEventListener('change',markManual);
       syncConstructionInvoicePaymentDate();
     }
+    window.InvoiceEntry?.mount(el.querySelector('.add-invoice-form'),currentObjectId);
   }
   else if(activeObjTab === 'photos'){
     const photoMap=new Map();
