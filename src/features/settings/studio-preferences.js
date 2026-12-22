@@ -61,6 +61,7 @@ function resetStudioPreferences(){
   studioDirty.clear();
   studioPending.clear();
   studioPrefs = {...studioDefaults};
+  resetConstructionStages();
   paintStudioTheme();
   paintStudioControls();
   studioStatus('');
@@ -71,6 +72,7 @@ function acceptStudioPreferences(data){
   const changed = studioRevision !== data.revision;
   studioRevision = data.revision;
   studioPrefs = {...studioDefaults, ...data.prefs};
+  if(changed) paintConstructionStages();
   paintStudioTheme();
   paintStudioControls();
   if(changed && hasVerifiedAccess()){

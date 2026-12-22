@@ -68,12 +68,28 @@
       </div>
       <button class='btn btn-secondary' id='addCategoryBtn'>+ Добавить категорию</button>
 </div></details>
-<details class="studio-group" id="studio-construction"><summary><span><strong>Строительные объекты</strong><small>Список объектов, вкладки и наценка</small></span></summary><div class="studio-group-body">
+<details class="studio-group" id="studio-construction"><summary><span><strong>Строительные объекты</strong><small>Вкладки, наценка, этапы и подэтапы</small></span></summary><div class="studio-group-body">
 <div class="studio-option"><label for="pref-objectTab">При открытии объекта</label><select id="pref-objectTab" data-studio-key="objectTab"><option value="materials">Материалы</option><option value="works">Работы</option><option value="photos">Фото</option></select></div>
 <div class="studio-option"><label for="pref-objectCompleted">Завершённые объекты в общем списке</label><input type="checkbox" role="switch" id="pref-objectCompleted" data-studio-key="objectCompleted"></div>
 <div class="studio-option"><label for="pref-objectAddress">Адрес в списке объектов</label><input type="checkbox" role="switch" id="pref-objectAddress" data-studio-key="objectAddress"></div>
 <div class="studio-option"><label for="pref-objectCosts">Подробные расходы в списке владельца</label><input type="checkbox" role="switch" id="pref-objectCosts" data-studio-key="objectCosts"></div>
 <div class="studio-option"><label for="pref-objectMarkup">Наценка для новых объектов, %<small>Ставка подставляется в карточку нового строительного объекта.</small></label><span class="studio-entry"><input type="number" id="pref-objectMarkup" data-studio-key="objectMarkup" min="0" max="100" step="0.01" required inputmode="decimal" aria-label="Наценка для новых объектов, %"><button type="button" data-save-pref="objectMarkup" aria-label="Сохранить: Наценка для новых объектов, %">Сохранить</button></span></div>
+<section id="cs-editor" aria-labelledby="cs-title" hidden>
+  <h2 id="cs-title">Этапы и подэтапы</h2>
+  <p>Общий список для накладных и работ. В объектах со сметой доступны только этапы из неё.</p>
+  <form id="cs-form">
+    <label for="cs-parent">Куда добавить</label>
+    <select id="cs-parent" disabled><option value="">Новый этап</option></select>
+    <small id="cs-selection" class="cs-selection"></small>
+    <label for="cs-name">Название</label>
+    <div class="cs-entry">
+      <input id="cs-name" type="text" maxlength="100" placeholder="Например, Фасады" autocomplete="off" disabled>
+      <button id="cs-add" type="submit" class="btn btn-primary" disabled>Добавить этап</button>
+    </div>
+  </form>
+  <div id="cs-status" role="status" aria-live="polite"></div>
+  <div id="cs-list"></div>
+</section>
 </div></details>
 <details class="studio-group" id="studio-catalog"><summary><span><strong>Каталог</strong><small>Карточки, клиентские ссылки, WhatsApp и цены</small></span></summary><div class="studio-group-body">
 <div class="studio-option"><label for="pref-catalogStats">Сводка по этажности и стилю в приложении</label><input type="checkbox" role="switch" id="pref-catalogStats" data-studio-key="catalogStats"></div>

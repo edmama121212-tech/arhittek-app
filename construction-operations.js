@@ -322,6 +322,7 @@
           openInvoiceSheet(row.id);
           const edited={number:payload.number,date:payload.invoice_date,type:payload.item_type,amount:payload.amount,category:payload.category,desc:payload.description};
           Object.entries(edited).forEach(([field,value])=>{const input=document.getElementById('invSheet-'+field);if(input)input.value=value||'';});
+          window.ARHITTEKEstimate?.refreshDefaults?.();
           const paid=document.getElementById('invSheet-paid-client');if(paid)paid.checked=payload.paid_by_client;
         }
       }
@@ -345,7 +346,16 @@
     const map={num:'number',date:'invoice_date',cat:'category',type:'item_type',desc:'description',amount:'amount'};
     for(const [field,key]of Object.entries(map)){
       const input=document.getElementById('inv-'+field+'-'+suffix);
-      if(input&&!input.dataset.invoiceDraftRestored){input.value=draft.payload[key]??'';input.dataset.invoiceDraftRestored='1';}
+      if(input&&!input.dataset.invoiceDraftRestored){
+        const value=draft.payload[key]??'';
+        // The estimate lookup may finish after restoration. Keep the saved label
+        // selectable until the complete list arrives, including manual categories.
+        if(field==='cat'&&value&&input.tagName==='SELECT'&&!input.hidden&&
+           !Array.from(input.options).some(option=>option.value===value)){
+          input.add(new Option(value,value));
+        }
+        input.value=value;input.dataset.invoiceDraftRestored='1';
+      }
     }
     const paid=document.getElementById('inv-paid-client-'+suffix);if(paid)paid.checked=!!draft.payload.paid_by_client;
     const stage=document.getElementById('inv-estimate-'+suffix);

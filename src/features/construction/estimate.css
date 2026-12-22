@@ -71,6 +71,28 @@
 #estimateDialog .ec-check{display:flex;align-items:center;gap:9px;min-height:38px;font-size:14px;color:var(--ec-ink)}
 #estimateDialog .ec-check input{flex:none;width:18px;height:18px;accent-color:var(--ec-blue)}
 #ecNewInvoice,#ecEditInvoice{min-width:0;max-width:100%}
+#inv-cat-obj,#invSheet-default-stage{max-width:100%;min-width:0;box-sizing:border-box;text-overflow:ellipsis}
+#cs-parent,#inv-cat-obj,#invSheet-default-stage,#inv-estimate-obj,#invSheet-estimate{overflow:hidden!important;contain:paint}
+.cs-selection{display:none}
+@media(max-width:540px){.cs-selection:not(:empty){display:block;font-size:.84rem;line-height:1.4;color:var(--text-dim);overflow-wrap:anywhere;margin:2px 0 0}}
+#invoiceSheetOverlay .field[hidden]{display:none!important}
+#objInvList .inv-type-badge{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#cs-editor{border-top:1px solid var(--line);padding:16px 0 6px;min-width:0;overflow-wrap:anywhere;color:var(--text)}
+#cs-editor h2{margin:0;font-weight:650;line-height:1.35;font-size:1.05rem}
+#cs-editor p,#cs-status{font-size:.89rem;line-height:1.45;margin:5px 0 12px;color:var(--text-dim)}
+#cs-status:not(:empty){color:var(--blue);margin-top:10px}
+#cs-form{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+#cs-form label{margin:3px 0 0;font-weight:550;font-size:.88rem}
+#cs-form .cs-entry{display:flex;gap:8px;align-items:stretch}
+#cs-form :is(input,select){width:100%;max-width:100%;min-width:0;min-height:44px;font:inherit;font-size:16px;color:var(--text);background:var(--bg-soft);border:1px solid var(--line-strong);border-radius:9px;padding:8px 10px;text-overflow:ellipsis;box-sizing:border-box;margin:0}
+#cs-form button{margin:0;min-height:44px;width:auto;flex:none;padding:8px 14px;font-size:.9rem}
+#cs-list details{border-top:1px solid var(--line);padding:2px 0}
+#cs-list summary{gap:9px;justify-content:flex-start;padding:8px 4px;min-height:44px;font-size:.94rem;font-weight:550;line-height:1.4}
+#cs-list summary span{flex:none;color:var(--text-dim);margin-left:auto;font-size:.82rem;font-weight:400}
+#cs-list details:not([open]) summary::after{transform:rotate(-45deg)}
+#cs-list details div{font-size:.9rem;line-height:1.45;padding:4px 12px}
+#cs-list button{margin:7px 8px 9px;min-height:40px}
+@media(max-width:540px){#cs-form .cs-entry{flex-direction:column}}
 .ec-hint:not(:empty){margin-top:6px}
 #objInvList .ec-badge{max-width:100%;white-space:normal;overflow-wrap:anywhere;color:#2458a6;background:#eef4fc}
 @media(max-width:450px){#estimateControl{padding:11px}#estimateDialog .ec-pair{grid-template-columns:1fr}#estimateDialog .ec-content{padding:10px 12px}}

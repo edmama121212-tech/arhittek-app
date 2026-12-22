@@ -41,6 +41,7 @@
       "src/features/projects/stages.js",
       "src/features/projects/tasks.js",
       "src/features/settings/studio-preferences.js",
+      "src/features/settings/construction-stages.js",
       "src/app/data-loading.js",
       "src/features/overview/construction-summary.js",
       "src/features/overview/departments.js",

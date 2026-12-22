@@ -77,6 +77,8 @@ function closeInvoiceSheet(){
   invoiceFormGeneration++;
   invSheetCurrentId = null;
   document.getElementById('ecEditInvoice')?.replaceChildren();
+  document.getElementById('cs-edit')?.remove();
+  document.getElementById('invSheet-category').oninput=null;
   invSheetNewPhotoBlob = null;
   invSheetRemoveAttachment = false;
   for(const field of overlay.querySelectorAll('input,textarea')){
@@ -345,15 +347,17 @@ async function exportConstrPdf(projectId){
     });
 
     Object.entries(catGroups).sort((a,b)=>b[1].reduce((s,x)=>s+Number(x.amount),0)-a[1].reduce((s,x)=>s+Number(x.amount),0)).forEach(([catName, invItems])=>{
-      if(y > 268){ doc.addPage(); y = 20; }
       const catTotal = invItems.reduce((s,i)=>s+Number(i.amount),0);
-
-      doc.setFillColor(230,238,248);
-      doc.rect(margin, y-4, contentWidth, 7, 'F');
       doc.setFont('Roboto','bold'); doc.setFontSize(9);
-      doc.text(catName.toUpperCase(), margin+2, y);
-      doc.text(`${fmt(catTotal)} руб.`, pageWidth-margin, y, {align:'right'});
-      y += 6;
+      const totalText = `${fmt(catTotal)} руб.`;
+      const lines = doc.splitTextToSize(catName.toUpperCase(), contentWidth-doc.getTextWidth(totalText)-8);
+      const extra = Math.max(0,lines.length-1)*4;
+      if(y+extra > 268){ doc.addPage(); y = 20; }
+      doc.setFillColor(230,238,248);
+      doc.rect(margin, y-4, contentWidth, 7+extra, 'F');
+      doc.text(lines, margin+2, y);
+      doc.text(totalText, pageWidth-margin, y, {align:'right'});
+      y += 6+extra;
 
       doc.setFont('Roboto','normal'); doc.setFontSize(8);
       invItems.forEach(inv=>{

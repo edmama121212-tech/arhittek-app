@@ -897,12 +897,28 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       </div>
       <button class='btn btn-secondary' id='addCategoryBtn'>+ Добавить категорию</button>
 </div></details>
-<details class="studio-group" id="studio-construction"><summary><span><strong>Строительные объекты</strong><small>Список объектов, вкладки и наценка</small></span></summary><div class="studio-group-body">
+<details class="studio-group" id="studio-construction"><summary><span><strong>Строительные объекты</strong><small>Вкладки, наценка, этапы и подэтапы</small></span></summary><div class="studio-group-body">
 <div class="studio-option"><label for="pref-objectTab">При открытии объекта</label><select id="pref-objectTab" data-studio-key="objectTab"><option value="materials">Материалы</option><option value="works">Работы</option><option value="photos">Фото</option></select></div>
 <div class="studio-option"><label for="pref-objectCompleted">Завершённые объекты в общем списке</label><input type="checkbox" role="switch" id="pref-objectCompleted" data-studio-key="objectCompleted"></div>
 <div class="studio-option"><label for="pref-objectAddress">Адрес в списке объектов</label><input type="checkbox" role="switch" id="pref-objectAddress" data-studio-key="objectAddress"></div>
 <div class="studio-option"><label for="pref-objectCosts">Подробные расходы в списке владельца</label><input type="checkbox" role="switch" id="pref-objectCosts" data-studio-key="objectCosts"></div>
 <div class="studio-option"><label for="pref-objectMarkup">Наценка для новых объектов, %<small>Ставка подставляется в карточку нового строительного объекта.</small></label><span class="studio-entry"><input type="number" id="pref-objectMarkup" data-studio-key="objectMarkup" min="0" max="100" step="0.01" required inputmode="decimal" aria-label="Наценка для новых объектов, %"><button type="button" data-save-pref="objectMarkup" aria-label="Сохранить: Наценка для новых объектов, %">Сохранить</button></span></div>
+<section id="cs-editor" aria-labelledby="cs-title" hidden>
+  <h2 id="cs-title">Этапы и подэтапы</h2>
+  <p>Общий список для накладных и работ. В объектах со сметой доступны только этапы из неё.</p>
+  <form id="cs-form">
+    <label for="cs-parent">Куда добавить</label>
+    <select id="cs-parent" disabled><option value="">Новый этап</option></select>
+    <small id="cs-selection" class="cs-selection"></small>
+    <label for="cs-name">Название</label>
+    <div class="cs-entry">
+      <input id="cs-name" type="text" maxlength="100" placeholder="Например, Фасады" autocomplete="off" disabled>
+      <button id="cs-add" type="submit" class="btn btn-primary" disabled>Добавить этап</button>
+    </div>
+  </form>
+  <div id="cs-status" role="status" aria-live="polite"></div>
+  <div id="cs-list"></div>
+</section>
 </div></details>
 <details class="studio-group" id="studio-catalog"><summary><span><strong>Каталог</strong><small>Карточки, клиентские ссылки, WhatsApp и цены</small></span></summary><div class="studio-group-body">
 <div class="studio-option"><label for="pref-catalogStats">Сводка по этажности и стилю в приложении</label><input type="checkbox" role="switch" id="pref-catalogStats" data-studio-key="catalogStats"></div>
@@ -3635,6 +3651,7 @@ function resetStudioPreferences(){
   studioDirty.clear();
   studioPending.clear();
   studioPrefs = {...studioDefaults};
+  resetConstructionStages();
   paintStudioTheme();
   paintStudioControls();
   studioStatus('');
@@ -3645,6 +3662,7 @@ function acceptStudioPreferences(data){
   const changed = studioRevision !== data.revision;
   studioRevision = data.revision;
   studioPrefs = {...studioDefaults, ...data.prefs};
+  if(changed) paintConstructionStages();
   paintStudioTheme();
   paintStudioControls();
   if(changed && hasVerifiedAccess()){
@@ -3761,6 +3779,134 @@ studioSearch.addEventListener('input',()=>{
   document.getElementById('studio-empty').hidden = matches > 0;
 });
 paintStudioTheme();
+
+// The shared directory contains names only. A document keeps its readable label
+// even when a standalone stage later acquires its first child.
+function constructionStageGroups(){
+  return Array.isArray(studioPrefs.constructionStages) ? studioPrefs.constructionStages : [];
+}
+const stageEditor = document.getElementById('cs-editor');
+const stageParent = document.getElementById('cs-parent');
+const stageName = document.getElementById('cs-name');
+const stageSubmit = document.getElementById('cs-add');
+const stageFeedback = document.getElementById('cs-status');
+const stageDirectory = document.getElementById('cs-list');
+let stageSaving = false;
+
+function resetConstructionStages(){
+  stageSaving = false;
+  stageEditor.hidden = true;
+  stageName.value = stageFeedback.textContent = '';
+  document.getElementById('cs-selection').textContent = '';
+  stageParent.replaceChildren(stageParent.options[0]);
+  stageDirectory.replaceChildren();
+  stageParent.disabled = stageName.disabled = stageSubmit.disabled = true;
+}
+function stageEditorMode(){
+  const child = !!stageParent.value;
+  const selected = stageParent.selectedOptions[0]?.textContent || '';
+  document.getElementById('cs-selection').textContent = selected.length>23 ? selected : '';
+  stageName.placeholder = child ? 'Название подэтапа' : 'Например, Фасады';
+  stageSubmit.textContent = stageSaving ? 'Сохранение…' : child ? 'Добавить подэтап' : 'Добавить этап';
+  stageParent.disabled = stageName.disabled = stageSubmit.disabled = stageSaving || !isOwner() || !constructionStageGroups().length;
+}
+function paintConstructionStages(){
+  const groups = constructionStageGroups();
+  if(!isOwner() || !groups.length) resetConstructionStages();
+  else {
+    stageEditor.hidden = false;
+    const selected = stageParent.value;
+    const open = new Set([...stageDirectory.querySelectorAll('details[open]')].map(d=>d.dataset.number));
+    stageParent.replaceChildren(stageParent.options[0]);
+    const parents = document.createElement('optgroup');
+    parents.label = 'Подэтап в разделе';
+    stageParent.append(parents);
+    const list = document.createDocumentFragment();
+    groups.forEach(({name,items},index)=>{
+      const number = String(index+1);
+      const title = number + '. ' + name;
+      parents.append(new Option(title,number));
+      const section = document.createElement('details');
+      section.dataset.number = number;
+      section.open = open.has(number);
+      const summary = document.createElement('summary');
+      const count = document.createElement('span');
+      count.textContent = String(items.length);
+      summary.append(title,count);
+      section.append(summary);
+      items.forEach((item,i)=>{
+        const row = document.createElement('div');
+        row.textContent = number+'.'+(i+1)+' · '+item;
+        section.append(row);
+      });
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'ec-link';
+      add.textContent = '+ Добавить подэтап';
+      add.setAttribute('aria-label','Добавить подэтап в раздел «'+name+'»');
+      add.onclick = ()=>{
+        if(stageParent.disabled) return;
+        stageParent.value = number;
+        stageParent.dispatchEvent(new Event('change'));
+        stageName.focus();
+        stageName.scrollIntoView({block:'center'});
+      };
+      section.append(add);
+      list.append(section);
+    });
+    stageParent.value = selected;
+    stageDirectory.replaceChildren(list);
+    stageEditorMode();
+  }
+  window.ARHITTEKEstimate?.refreshDefaults?.();
+}
+stageParent.onchange = ()=>{
+  stageFeedback.textContent = '';
+  stageEditorMode();
+};
+stageName.oninput = ()=>{stageFeedback.textContent = '';};
+document.getElementById('cs-form').onsubmit = async event=>{
+  event.preventDefault();
+  if(stageSaving || !isOwner() || studioRevision < 0 || stageParent.disabled) return;
+  const name = stageName.value.trim().replace(/\s+/gu,' ');
+  const parent = Number(stageParent.value) || null;
+  const groups = constructionStageGroups();
+  const names = parent ? groups[parent-1]?.items : groups.map(g=>g.name);
+  if(!name || !names){
+    stageFeedback.textContent = 'Введите название.';
+    stageName.focus();
+    return;
+  }
+  const matches = text=>text.toLocaleLowerCase('ru')===name.toLocaleLowerCase('ru');
+  if(names.some(matches)){
+    stageFeedback.textContent = parent ? 'Такой подэтап уже есть в этом разделе.' : 'Такой этап уже есть в списке.';
+    stageName.select();
+    return;
+  }
+  const token = session.token;
+  stageSaving = true;
+  stageEditorMode();
+  stageFeedback.textContent = 'Сохранение…';
+  try {
+    const {data,error} = await sb.rpc('add_construction_stage',{p_parent:parent,p_name:name});
+    if(!isOwner() || session.token!==token || studioActor!==token) return;
+    if(error) throw error;
+    acceptStudioPreferences(data);
+    const saved = constructionStageGroups();
+    const group = parent || saved.findIndex(g=>matches(g.name))+1;
+    const index = parent ? saved[group-1]?.items.findIndex(matches) : 0;
+    if(!group || !(index>=0)) throw Error('Нет подтверждения');
+    const number = parent ? group+'.'+(index+1) : group;
+    stageFeedback.textContent = (parent ? 'Добавлен подэтап ' : 'Добавлен этап ')+number+' · '+name;
+    stageName.value = '';
+    stageDirectory.querySelector('[data-number="'+group+'"]').open = true;
+  } catch(error) {
+    if(studioActor===token) stageFeedback.textContent = error?.code==='42501' ?
+      'Добавлять этапы может только владелец.' : 'Не удалось подтвердить сохранение. Повторите попытку.';
+  } finally {
+    if(studioActor===token){stageSaving = false;stageEditorMode();}
+  }
+};
 // ============================================================
 // DATA LOADING
 // ============================================================
@@ -9327,6 +9473,8 @@ function closeInvoiceSheet(){
   invoiceFormGeneration++;
   invSheetCurrentId = null;
   document.getElementById('ecEditInvoice')?.replaceChildren();
+  document.getElementById('cs-edit')?.remove();
+  document.getElementById('invSheet-category').oninput=null;
   invSheetNewPhotoBlob = null;
   invSheetRemoveAttachment = false;
   for(const field of overlay.querySelectorAll('input,textarea')){
@@ -9595,15 +9743,17 @@ async function exportConstrPdf(projectId){
     });
 
     Object.entries(catGroups).sort((a,b)=>b[1].reduce((s,x)=>s+Number(x.amount),0)-a[1].reduce((s,x)=>s+Number(x.amount),0)).forEach(([catName, invItems])=>{
-      if(y > 268){ doc.addPage(); y = 20; }
       const catTotal = invItems.reduce((s,i)=>s+Number(i.amount),0);
-
-      doc.setFillColor(230,238,248);
-      doc.rect(margin, y-4, contentWidth, 7, 'F');
       doc.setFont('Roboto','bold'); doc.setFontSize(9);
-      doc.text(catName.toUpperCase(), margin+2, y);
-      doc.text(`${fmt(catTotal)} руб.`, pageWidth-margin, y, {align:'right'});
-      y += 6;
+      const totalText = `${fmt(catTotal)} руб.`;
+      const lines = doc.splitTextToSize(catName.toUpperCase(), contentWidth-doc.getTextWidth(totalText)-8);
+      const extra = Math.max(0,lines.length-1)*4;
+      if(y+extra > 268){ doc.addPage(); y = 20; }
+      doc.setFillColor(230,238,248);
+      doc.rect(margin, y-4, contentWidth, 7+extra, 'F');
+      doc.text(lines, margin+2, y);
+      doc.text(totalText, pageWidth-margin, y, {align:'right'});
+      y += 6+extra;
 
       doc.setFont('Roboto','normal'); doc.setFontSize(8);
       invItems.forEach(inv=>{
@@ -14954,9 +15104,9 @@ window.addEventListener('arhittek-data-ready',()=>{
 <script src="app-refresh.js"></script>
 <script src="construction-finance.js"></script>
 <script src="construction-workflow.js"></script>
-<link rel="stylesheet" href="construction-estimate.css?v=3151">
-<script src="construction-estimate.js?v=3151"></script>
-<script src="construction-operations.js?v=3151"></script>
+<link rel="stylesheet" href="construction-estimate.css?v=3153">
+<script src="construction-estimate.js?v=3153"></script>
+<script src="construction-operations.js?v=3153"></script>
 
 <script src="employee-access.js"></script>
 <script src="finance-workspace.js"></script>

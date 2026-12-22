@@ -1,4 +1,4 @@
-// The only saved state is an object-specific estimate in Supabase. Never post expenses here.
+// Estimates are object-specific. Shared labels never create estimates or budget entries.
 ;(()=>{
   'use strict';
   if(typeof document==='undefined')return;
@@ -24,6 +24,7 @@
   }
   function clear(){
     active=null;close();
+    $('cs-edit')?.remove();
     for(const id of ['estimateControl','ecNewInvoice','ecEditInvoice'])$(id)?.replaceChildren();
   }
   async function read(c){
@@ -127,7 +128,83 @@
     return [...groups].map(([name,items])=>'<optgroup label="'+esc(name)+'">'+items.map(r=>
       '<option value="'+esc(r.id)+'" '+(r.id===selected?'selected':'')+'>'+esc(r.id+' · '+r.name)+'</option>').join('')+'</optgroup>').join('');
   }
-  // An invoice can only be assigned to an existing leaf. The server verifies the
+  // Without an estimate, keep the full printable label in the existing category.
+  // The invoice, payment, draft and PDF paths then carry it without a second write.
+  function defaultField(c,host,cat,editing){
+    const groups=constructionStageGroups();
+    host.replaceChildren();host.hidden=true;host._updateHint=null;
+    if(!cat||!groups.length)return;
+    const selected=cat.value;
+    const select=editing?document.createElement('select'):cat;
+    select.replaceChildren(new Option('Выберите этап',''));
+    const labels=new Set();
+    groups.forEach(({name,items},index)=>{
+      const section=document.createElement('optgroup');
+      section.label=name;
+      const add=label=>{labels.add(label);section.append(new Option(label,label));};
+      if(items.length)items.forEach((text,i)=>add((index+1)+'.'+(i+1)+' · '+text));
+      else add((index+1)+' · '+name);
+      select.append(section);
+    });
+    const previous=document.createElement('optgroup');
+    previous.label='Категории объекта';
+    const legacy=new Set(state.invoices.filter(i=>i.project_id===c.id&&!i.deleted_at).map(i=>i.category));
+    if(!editing)legacy.add(selected);
+    for(const text of legacy){
+      if(text&&text!=='__other__'&&!labels.has(text))previous.append(new Option(text,text));
+    }
+    if(previous.childElementCount)select.append(previous);
+    select.append(new Option('Другое…','__other__'));
+    select.value=selected;
+    const selection=document.createElement('small');
+    selection.className='cs-selection';
+    const showLabel=()=>{
+      const label=select.value;
+      select.title=label==='__other__'?'':label;
+      selection.textContent=label.length>23?label:'';
+    };
+    select.oninput=showLabel;
+    showLabel();
+    if(!editing){
+      $('cs-invoice-selection')?.remove();
+      selection.id='cs-invoice-selection';
+      cat.after(selection);
+      const label=document.querySelector('label[for="inv-cat-obj"]');
+      if(label)label.textContent='Этап';
+      return;
+    }
+    const label=document.createElement('label');
+    label.htmlFor=select.id='invSheet-default-stage';
+    label.textContent='Этап';
+    // Keep optional labels outside the required estimate field.
+    const picker=document.createElement('div');
+    picker.id='cs-edit';picker.className='field';
+    picker.append(label,select,selection);
+    host.after(picker);
+    const manual=cat.closest('.field');
+    if(selected&&!select.value)select.value='__other__';
+    let customValue=labels.has(selected)?'':selected;
+    manual.hidden=select.value!=='__other__';
+    label.setAttribute('data-optional','');
+    const mark=()=>{label.dataset.filled=cat.value.trim()?'yes':'no';};
+    mark();
+    cat.oninput=mark;
+    select.onchange=()=>{
+      const custom=select.value==='__other__';
+      if(!manual.hidden)customValue=cat.value;
+      manual.hidden=!custom;
+      cat.value=custom?customValue:select.value;
+      cat.dispatchEvent(new Event('input',{bubbles:true}));
+      if(custom)cat.focus();
+    };
+  }
+  function refreshDefaults(){
+    const c=active;
+    if(!access(c)||c.failed||c.doc?.rows.length!==0)return;
+    field();
+    if(typeof invSheetCurrentId!=='undefined'&&invSheetCurrentId)field(state.invoices.find(i=>i.id===invSheetCurrentId));
+  }
+  // An invoice with an estimate can only be assigned to an existing leaf. The server verifies the
   // same selection in the transaction that creates the document and its payment.
   async function field(invoice){
     const editing=!!invoice,host=$(editing?'ecEditInvoice':'ecNewInvoice'),c=active;
@@ -139,13 +216,18 @@
     if(add)add.disabled=!c.doc||c.failed;
     host.dataset.invoice=ident;host.dataset.project=c.id;host.hidden=false;
     const seq=host.dataset.serial=String(Number(host.dataset.serial||0)+1);
+    const cat=$(editing?'invSheet-category':'inv-cat-obj');
+    if(editing){
+      $('cs-edit')?.remove();
+      if(cat)cat.oninput=null;
+    }
+    if(cat)cat.disabled=!c.doc||c.failed;
     if(!c.doc||c.failed){
       host.innerHTML=c.failed?'<button type="button" class="ec-link">Повторить загрузку этапов</button>':'Загрузка этапов…';
       if(c.failed)host.querySelector('button').onclick=()=>load(c);
       return;
     }
     const rows=c.doc.rows;
-    const cat=$(editing?'invSheet-category':'inv-cat-obj');
     if(cat){
       if(editing){
         cat.readOnly=!!rows.length;
@@ -155,10 +237,13 @@
         cat.style.display=rows.length?'none':'';
         const label=document.querySelector('label[for="inv-cat-obj"]');
         if(label)label.hidden=!!rows.length;
-        if(rows.length){cat.value='';$('inv-cat-obj-custom').style.display='none';}
+        if(rows.length){
+          cat.value='';$('inv-cat-obj-custom').style.display='none';
+          $('cs-invoice-selection')?.remove();
+        }
       }
     }
-    if(!rows.length){host.hidden=true;host.replaceChildren();host._updateHint=null;return;}
+    if(!rows.length){defaultField(c,host,cat,editing);return;}
     let current={};
     if(editing){
       if(c.owner){
@@ -429,5 +514,5 @@
     }
   }
   window.addEventListener('arhittek-data-ready',()=>{if(active&&!access(active))clear();});
-  window.ARHITTEKEstimate={mount,clear,field,choice,schedule,badge};
+  window.ARHITTEKEstimate={mount,clear,field,choice,schedule,badge,refreshDefaults};
 })();

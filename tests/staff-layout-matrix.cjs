@@ -18,6 +18,10 @@ const profiles = [
 ];
 
 function seed() {
+  localStorage.setItem('mock_studio_preferences', JSON.stringify({revision:1,prefs:{constructionStages:[
+    {name:'Подготовка',items:['Защита поверхностей']},
+    {name:'Электрика, освещение и тёплый пол',items:['Испытание системы тёплого пола перед монтажом покрытия']}
+  ]}}));
   const date = '2026-11-07';
   const timestamp = date + 'T10:00:00Z';
   const project = (id, name, category_id, employee_id, extra = {}) => ({
@@ -698,7 +702,12 @@ async function auditProfile(browser, engine, profile, report) {
         await assertFits(view, width);
         if (name === 'settings') {
           for (const group of await view.locator('.studio-group').all()) {
-            if (!await group.evaluate(element => element.open)) await group.locator('summary').click();
+            if (!await group.evaluate(element => element.open)) await group.locator(':scope > summary').click();
+            if (await group.locator('#cs-list').count()) {
+              await group.locator('#cs-list summary').last().click();
+              await group.locator('#cs-parent').selectOption('2');
+              await assertFits(group.locator('#cs-form'), width);
+            }
             await assertFits(group, width);
           }
         }
