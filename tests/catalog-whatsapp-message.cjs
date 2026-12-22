@@ -68,4 +68,11 @@ for (const medium of ['comment', 'messenger']) {
 assert.equal(message('13525', 'Двухэтажный дом', '?t=sample', {source:'facebook'}), projectText + facebookNote);
 assert.equal(message('13525', 'Двухэтажный дом', '?t=sample&utm_source=instagram', {source:'facebook'}), projectText + facebookNote);
 assert.equal(message('13525', 'Двухэтажный дом', '?t=sample&utm_source=facebook', {source:null}), projectText);
-console.log('Catalog WhatsApp messages passed for Facebook, Instagram and direct links');
+const siteQuery = '?t=sample&utm_source=site&utm_medium=catalog';
+const siteText = 'Здравствуйте! Я с сайта arhittek.ru. Меня заинтересовал проект №13525 — Двухэтажный дом из каталога ARHITTEK.';
+assert.equal(message('13525', 'Проект №13525 — Двухэтажный дом', siteQuery, {source:null}), siteText);
+assert.equal(message('13525', 'Двухэтажный дом', siteQuery), siteText);
+assert.equal(message('', '', siteQuery, {source:null}), 'Здравствуйте! Я с сайта arhittek.ru. Пишу из каталога ARHITTEK.');
+assert.equal(message('13525', 'Двухэтажный дом', siteQuery, {source:'facebook'}), projectText + facebookNote);
+assert.equal(message('13525', 'Двухэтажный дом', '?utm_source=unknown', {source:null}), projectText);
+console.log('Catalog WhatsApp messages passed for website, Facebook, Instagram and direct links');

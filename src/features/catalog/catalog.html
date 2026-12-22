@@ -196,6 +196,15 @@ let linkMeta = null;
 let individualDesignRate = null;
 let refreshingPrices = false;
 let priceRefreshTimer;
+let lastFullCatalogAt = 0;
+const siteCampaign = new URLSearchParams(location.search).get('utm_source') === 'site';
+
+async function loadCatalogRates(){
+  const {data,error}=await sb.from('catalog_pricing')
+    .select('rate_under_100,rate_100_to_400,rate_over_400,minimum_project_price')
+    .eq('id',1).maybeSingle();
+  if(!error && data) CatalogFloors.setRates(data);
+}
 
 function escapeHtml(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
@@ -221,12 +230,9 @@ async function init(){
     allCards = payload.cards;
     individualDesignRate = payload.individual_design_rate;
     await loadCatalogDisplay();
-    // Public tariff numbers contain no private data and are read only after
-    // the 48-hour link has passed server-side validation.
-    const {data:catalogRates,error:catalogRateError}=await sb.from('catalog_pricing')
-      .select('rate_under_100,rate_100_to_400,rate_over_400,minimum_project_price')
-      .eq('id',1).maybeSingle();
-    if(!catalogRateError&&catalogRates)CatalogFloors.setRates(catalogRates);
+    // Load public rates only after server-side validation of the share link.
+    await loadCatalogRates();
+    lastFullCatalogAt = Date.now();
 
     if((linkMeta.floors_filter && linkMeta.floors_filter !== 'all') || linkMeta.project_id){
       floorFilter = linkMeta.floors_filter || 'all';
@@ -235,7 +241,7 @@ async function init(){
     renderFeed();
     document.getElementById('catFilters').hidden = !!linkMeta.project_id || floorFilter !== 'all';
 
-    // Only price fields are refreshed while the page is visible. Facade and floor images stay loaded.
+    // The usual minute check only transfers IDs, areas and prices.
     priceRefreshTimer = window.setInterval(refreshCatalogPrices, 60000);
     document.addEventListener('visibilitychange', refreshCatalogPrices);
 
@@ -261,23 +267,70 @@ function watchCatalogExpiry(){
   window.setTimeout(watchCatalogExpiry,Math.min(remaining,2147483647));
 }
 
-async function refreshCatalogPrices(){
+// Price changes use the existing DOM. On other updates retain the visible project
+// and its floor, and let an open image or tour finish before replacing the feed.
+function refreshSiteFeed(){
+  if(!linkMeta) return;
+  const dialog = document.querySelector('dialog[open]');
+  if(dialog){
+    dialog.addEventListener('close', refreshSiteFeed, {once:true});
+    return;
+  }
+  const cards = [...document.querySelectorAll('#catFeed .card[data-id]')];
+  const anchor = cards.find(el=>el.getBoundingClientRect().bottom > 0);
+  const top = anchor?.getBoundingClientRect().top;
+  const tab = anchor?.querySelector('.tab.active')?.getAttribute('aria-controls')?.replace(/_\d+$/, '');
+  renderFeed();
+  if(!anchor) return;
+  const current = [...document.querySelectorAll('#catFeed .card[data-id]')].find(el=>el.dataset.id === anchor.dataset.id);
+  if(!current) return;
+  if(tab && tab !== 'facade') [...current.querySelectorAll('.tab')].find(el=>el.getAttribute('aria-controls')?.replace(/_\d+$/, '') === tab)?.click();
+  if(top < 0 || window.scrollY > 0) window.scrollBy(0, current.getBoundingClientRect().top - top);
+}
+
+function cardContentChanged(before, after){
+  if(!before) return true;
+  // The compact request covers these two fields. Everything else includes
+  // photos, plans and room data, which have no version in the compact API.
+  const content = ({price,total_area,...other})=>JSON.stringify(other);
+  return content(before) !== content(after);
+}
+
+async function refreshCatalogPrices(event){
   if(document.hidden || !linkMeta || refreshingPrices) return;
   refreshingPrices = true;
   try {
-    const {data, error} = await sb.rpc('get_public_catalog', {p_token:token, p_prices_only:true});
+    const site = siteCampaign && linkMeta.source !== 'facebook';
+    const elapsed = Date.now() - lastFullCatalogAt;
+    let full = site && (elapsed >= 300000 || (event?.type === 'visibilitychange' && elapsed >= 60000));
+    const readCatalog = full=>sb.rpc('get_public_catalog', full ? {p_token:token} : {p_token:token, p_prices_only:true});
+    let {data, error} = await readCatalog(full);
     if(error || !linkMeta) return;
     if(!data || !data.link)return closePublicCatalog();
+    const previous = new Map(allCards.map(card=>[card.id,card]));
+    if(site && !full && data.cards.some(row=>!previous.has(row.id))){
+      const latest = await readCatalog(true);
+      if(!linkMeta) return;
+      if(!latest.error){
+        if(!latest.data?.link) return closePublicCatalog();
+        data = latest.data;
+        full = true;
+      }
+    }
+    if(full) lastFullCatalogAt = Date.now();
     individualDesignRate = data.individual_design_rate;
     const prices = new Map(data.cards.map(row=>[row.id, row]));
-    const remaining = allCards.filter(card=>prices.has(card.id));
-    const areaChanged = catalogDisplay.catalogOrder === 'area' && remaining.some(card=>String(card.total_area)!==String(prices.get(card.id).total_area));
-    for(const card of remaining) Object.assign(card, prices.get(card.id));
-    const displayChanged = await loadCatalogDisplay();
+    const remaining = full ? data.cards : allCards.filter(card=>prices.has(card.id));
+    const contentChanged = full && remaining.some(card=>cardContentChanged(previous.get(card.id), card));
+    const areaChanged = catalogDisplay.catalogOrder === 'area' && remaining.some(card=>String(previous.get(card.id)?.total_area)!==String(prices.get(card.id).total_area));
+    const [displayChanged] = await Promise.all([loadCatalogDisplay(), site && loadCatalogRates()]);
     if(!linkMeta) return;
-    if(displayChanged || areaChanged || remaining.length !== allCards.length){
-      allCards = remaining;
-      renderFeed();
+    if(!full) for(const card of remaining) Object.assign(card, prices.get(card.id));
+    const rebuild = contentChanged || displayChanged || areaChanged || remaining.length !== allCards.length;
+    allCards = remaining;
+    if(rebuild){
+      if(site) refreshSiteFeed();
+      else renderFeed();
       return;
     }
     document.querySelectorAll('.card[data-id]').forEach(el=>{
@@ -457,6 +510,7 @@ function contactUrl(number,title){
     ? linkMeta.source === 'facebook'
     : campaignSource === 'facebook';
   const instagram = !fromFacebook && campaignSource === 'instagram';
+  const site = !fromFacebook && campaignSource === 'site';
   const projectNumber=String(number||'').trim().replace(/^(?:проект\s*)?№\s*/iu,'');
   let projectTitle=String(title||'').trim();
   // Catalog titles may already start with "Проект №13525 —"; do not repeat the number.
@@ -466,7 +520,7 @@ function contactUrl(number,title){
     projectTitle=projectTitle.replace(leadingNumber,'').trim();
   }
   const projectLabel='проект'+(projectNumber?' №'+projectNumber:'')+(projectTitle?' — '+projectTitle:'');
-  const text='Здравствуйте! '+(instagram?'Я из Instagram. ':'')+
+  const text='Здравствуйте! '+(instagram?'Я из Instagram. ':site?'Я с сайта arhittek.ru. ':'')+
     (number||title?'Меня заинтересовал '+projectLabel+' из каталога ARHITTEK.':'Пишу из каталога ARHITTEK.')+
     (fromFacebook?'\nКаталог из Facebook.':'');
   return 'https://wa.me/'+catalogDisplay.catalogPhone+'?text='+encodeURIComponent(text);
