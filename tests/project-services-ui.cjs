@@ -146,6 +146,51 @@ const root=path.resolve(__dirname,'..'),engine=process.env.TEST_BROWSER||'chromi
     }finally{Object.assign(state,s);}
   },p);
   assert.deepEqual(payroll,{nov:[1875,0],dec:[1875,10000],all:[3750,10000],totals:[1875,1875,10000],partial:[3750,10000],old:5250});
+  await page.clock.setFixedTime(new Date('2026-12-26T10:00:00Z'));
+  const late=await page.evaluate(p=>{
+    const saved={...state},month=document.getElementById('ts-month'),previous=month.value;
+    try{
+      const base={category_id:'arch',price:35000,employee_id:'admin',employee_role:'Директор',
+        fee_base:'profit',fee_percent:0,co_employee_id:null,co_employee_role:'',co_fee_percent:0};
+      const assigned={...base,co_employee_id:'seller',co_employee_role:'Менеджер'};
+      const fixed={...assigned,fee_plan:{services:[],co:{kind:'fixed',amount:25000}}};
+      const split={...assigned,co_fee_percent:15,fee_plan:{services:p.fee_plan.services,main:{kind:'contract'},co:p.fee_plan.main}};
+      const project={...split,id:'split',name:'Проект с разбивкой',status_id:'active',advance:17500,balance:17500};
+      const prior={...assigned,id:'prior',name:'Предыдущий проект',price:70000,co_fee_percent:15,status_id:'active'};
+      const version=(time,terms)=>({project_id:project.id,at:'2026-12-15T'+time+'Z',terms});
+      const versions=[version('08:00:00',base),version('10:00:00',fixed),version('11:00:00',split)];
+      const receipt={id:'a',project_id:project.id,type:'advance',entry_date:'2026-12-15',created_at:'2026-12-15T09:00:00Z',amount:17500};
+      state.projects=state.financialProjects=[prior,project];
+      state.salaryHistory={...state.salaryHistory,project_versions:versions};
+      state.ledger=[{id:'prev',project_id:prior.id,type:'advance',entry_date:'2026-12-02',amount:70000},
+        {id:'paid',type:'salary_payment',payee_employee_id:'seller',entry_date:'2026-12-02',amount:10500,description:'[salary:2026-12]'},
+        receipt];
+      const earned=()=>completedProjectEarningsForRange('2026-12-01','2026-12-31').employees;
+      const payment=salaryPaymentState('seller','2026-12',earned().seller.earned);
+      month.value='2026-12';timesheetExpanded.seller=true;renderTimesheet();renderTimesheet();
+      const row=document.querySelector('[data-payroll-toggle="seller"]').closest('article').textContent.replace(/\s/g,'');
+      const budget=ARHITTEKBudget.calculate({...state,financialJournal:null},'2026-12-26',{salary:()=>0});
+      const due=budget.projects.find(b=>b.id===project.id).team.map(t=>t.due);
+      state.ledger=[receipt,{...receipt,id:'b',type:'final_payment',entry_date:'2026-12-20',created_at:'2026-12-20T09:00:00Z'}];
+      const full=earned().seller?.items.map(i=>i.amount);
+      state.ledger=[receipt];
+      state.salaryHistory.project_versions=[versions[0],version('21:00:00',split)];
+      const nextDay=earned().seller?.earned||0;
+      state.salaryHistory.project_versions=[version('08:00:00',{...assigned,co_employee_id:'first',co_fee_percent:10}),versions[2]];
+      const original=earned();
+      state.salaryHistory.project_versions=versions.slice(0,2);
+      const fixedOnly=earned().seller?.earned||0;
+      return {totals:[payment.due,payment.actualPaid,payment.remaining],row,due,full,nextDay,
+        reassigned:[original.first?.earned||0,original.seller?.earned||0],fixedOnly};
+    }finally{Object.assign(state,saved);delete timesheetExpanded.seller;month.value=previous;}
+  },p);
+  assert.deepEqual(late.totals,[12375,10500,1875]);
+  assert.equal(late.row.split('Проектсразбивкой').length,2);
+  assert.match(late.row,/Осталосьвыплатить1875₽.*Начислено12375₽.*Выплачено10500₽/);
+  assert.match(late.row,/Проектсразбивкой.*Готовыйпроект.*15\.12\.2026.*Начислено1875₽/);
+  assert.deepEqual(late.due,[1875]);
+  assert.deepEqual(late.full,[1875,1875]);
+  assert.deepEqual([late.nextDay,late.reassigned,late.fixedOnly],[0,[1750,0],0]);
   await page.evaluate(()=>{closeProjectSheet();openProjectSheet();});
   await select('pf-category','arch');await click('project-tab-money');
   assert.equal(await el('pf-price').inputValue(),'');assert.equal(await el('pf-price').isEditable(),true);
