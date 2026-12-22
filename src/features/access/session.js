@@ -56,6 +56,7 @@ function clearPrivateWindows(){
   if(session&&typeof clearPrivateCatalog==='function')clearPrivateCatalog();
 }
 function clearPrivateState(){
+  window.ARHITTEKOrgStructure?.reset();
   resetStudioPreferences();
   resetProjectNumberDraft();
   clearProjectNumbers();
@@ -121,7 +122,7 @@ function applyAccessVisibility(){
   window.ARHITTEKFinanceChat?.syncAccess();
   for(const nav of document.querySelectorAll('.nav-btn[data-view]'))nav.style.display=canAccessView(nav.dataset.view)?'':'none';
   for(const id of ['openKpBtn','openContractsBtn']){const el=document.getElementById(id);if(el)el.style.display=canUseDocuments()?'':'none';}
-  for(const id of ['openCompanyBtn','openPriceListBtn','exportXlsxBtn','openTimesheetBtn','settingsBtn','more-admin-sections','openFamilyTreeBtn','cardViewerPdfBtn']){
+  for(const id of ['openCompanyBtn','openPriceListBtn','exportXlsxBtn','openTimesheetBtn','settingsBtn','more-admin-sections','openFamilyTreeBtn','openOrgStructureBtn','cardViewerPdfBtn']){
     const el=document.getElementById(id);if(el)el.style.display=isOwner()?'':'none';
   }
   const active=document.querySelector('.view.active');

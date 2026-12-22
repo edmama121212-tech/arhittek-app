@@ -277,6 +277,12 @@
       "src/features/construction/schedule/editor.js",
       "src/features/construction/schedule/events.js",
       "src/features/construction/schedule/end.html"
+    ],
+    "org-structure.js": [
+      "src/features/settings/org-structure.js"
+    ],
+    "org-structure.css": [
+      "src/features/settings/org-structure.css"
     ]
   }
 }

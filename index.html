@@ -837,6 +837,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       <button class="btn btn-primary" id="openPriceListBtn" style="padding:18px 8px;font-size:13px;line-height:1.3;height:auto;">💳<br>Прайс для клиента</button>
       <button class="btn btn-primary" id="exportXlsxBtn" style="padding:18px 8px;font-size:13px;line-height:1.3;height:auto;">📊<br>Excel</button>
       <button class="btn btn-secondary" id="openTimesheetBtn" style="padding:18px 8px;font-size:13px;line-height:1.3;height:auto;">🗓<br>Табель заработка сотрудников</button>
+      <button class="btn btn-secondary" id="openOrgStructureBtn" type="button" style="grid-column:1/-1;padding:18px 8px;font-size:13px;line-height:1.4;height:auto;">Оргструктура компании</button>
       <button class="btn btn-secondary" id="openFamilyTreeBtn" style="grid-column:1/-1;padding:18px 8px;font-size:13px;line-height:1.4;height:auto;">🌳<br>Родословное древо Жоба<br><span style="font-size:10px;opacity:.65;">Личный семейный архив</span></button>
     </div>
 
@@ -955,6 +956,13 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
 <button type="button" class="studio-action" data-finance-tool="history">История операций</button>
 <button type="button" class="studio-action" data-finance-tool="calendar">Календарь платежей</button>
 <button type="button" class="studio-action" data-finance-tool="settings">Настройки учёта</button>
+</div></details>
+<details class="studio-group" id="studio-org"><summary><span><strong>Оргструктура компании</strong><small>Подразделения, сотрудники и вакансии</small></span></summary><div class="studio-group-body">
+  <section id="org-structure" aria-label="Организационная структура ARHITTEK">
+    <div class="org-topline"><div><strong id="org-stats"></strong><p>Выберите сотрудника в нужной ячейке. Один сотрудник может совмещать должности. Назначение не меняет его права доступа.</p></div><button id="org-refresh" type="button" disabled>Обновить</button></div>
+    <div id="org-status" role="status" aria-live="polite"></div>
+    <div id="org-chart"></div>
+  </section>
 </div></details>
 <details class="studio-group" id="studio-employees"><summary><span><strong>Сотрудники и доступ</strong><small>Команда, должности и права</small></span></summary><div class="studio-group-body">
       <div class='section-label'><span class='lbl-text'>Сотрудники</span><span class='section-label-line'></span></div>
@@ -2744,6 +2752,7 @@ function clearPrivateWindows(){
   if(session&&typeof clearPrivateCatalog==='function')clearPrivateCatalog();
 }
 function clearPrivateState(){
+  window.ARHITTEKOrgStructure?.reset();
   resetStudioPreferences();
   resetProjectNumberDraft();
   clearProjectNumbers();
@@ -2809,7 +2818,7 @@ function applyAccessVisibility(){
   window.ARHITTEKFinanceChat?.syncAccess();
   for(const nav of document.querySelectorAll('.nav-btn[data-view]'))nav.style.display=canAccessView(nav.dataset.view)?'':'none';
   for(const id of ['openKpBtn','openContractsBtn']){const el=document.getElementById(id);if(el)el.style.display=canUseDocuments()?'':'none';}
-  for(const id of ['openCompanyBtn','openPriceListBtn','exportXlsxBtn','openTimesheetBtn','settingsBtn','more-admin-sections','openFamilyTreeBtn','cardViewerPdfBtn']){
+  for(const id of ['openCompanyBtn','openPriceListBtn','exportXlsxBtn','openTimesheetBtn','settingsBtn','more-admin-sections','openFamilyTreeBtn','openOrgStructureBtn','cardViewerPdfBtn']){
     const el=document.getElementById(id);if(el)el.style.display=isOwner()?'':'none';
   }
   const active=document.querySelector('.view.active');
@@ -8026,6 +8035,7 @@ async function cancelPayment(entryId){
 // EMPLOYEES
 // ============================================================
 function renderEmployees(){
+  window.ARHITTEKOrgStructure?.refreshEmployees();
   const card = document.getElementById('employeesCard');
   let list = state.employees.slice();
   if(employeeSearchQuery.trim()){
@@ -15125,3 +15135,5 @@ window.addEventListener('arhittek-data-ready',()=>{
 <script src="employee-access.js"></script>
 <script src="finance-workspace.js"></script>
 <script src="finance-chat.js"></script>
+<link rel="stylesheet" href="org-structure.css?v=1">
+<script src="org-structure.js?v=1"></script>

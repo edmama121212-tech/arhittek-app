@@ -16,7 +16,7 @@ window.updateEmployeeAccessSummary=function(){
   if(del&&owner)del.style.display='none';
 };
 document.getElementById('ef-role')?.addEventListener('change',window.updateEmployeeAccessSummary);
-const buttonViews={settingsBtn:'view-settings',exportXlsxBtn:'view-finance',openTimesheetBtn:'view-timesheet',
+const buttonViews={settingsBtn:'view-settings',openOrgStructureBtn:'view-settings',exportXlsxBtn:'view-finance',openTimesheetBtn:'view-timesheet',
   premiumOpenPayroll:'view-timesheet',openKpBtn:'view-kp',openContractsBtn:'view-contracts',
   openCompanyBtn:'view-company',openPriceListBtn:'view-company',openFamilyTreeBtn:'view-family-tree'};
 document.addEventListener('click',event=>{

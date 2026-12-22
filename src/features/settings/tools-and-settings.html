@@ -8,6 +8,7 @@
       <button class="btn btn-primary" id="openPriceListBtn" style="padding:18px 8px;font-size:13px;line-height:1.3;height:auto;">💳<br>Прайс для клиента</button>
       <button class="btn btn-primary" id="exportXlsxBtn" style="padding:18px 8px;font-size:13px;line-height:1.3;height:auto;">📊<br>Excel</button>
       <button class="btn btn-secondary" id="openTimesheetBtn" style="padding:18px 8px;font-size:13px;line-height:1.3;height:auto;">🗓<br>Табель заработка сотрудников</button>
+      <button class="btn btn-secondary" id="openOrgStructureBtn" type="button" style="grid-column:1/-1;padding:18px 8px;font-size:13px;line-height:1.4;height:auto;">Оргструктура компании</button>
       <button class="btn btn-secondary" id="openFamilyTreeBtn" style="grid-column:1/-1;padding:18px 8px;font-size:13px;line-height:1.4;height:auto;">🌳<br>Родословное древо Жоба<br><span style="font-size:10px;opacity:.65;">Личный семейный архив</span></button>
     </div>
 
@@ -126,6 +127,13 @@
 <button type="button" class="studio-action" data-finance-tool="history">История операций</button>
 <button type="button" class="studio-action" data-finance-tool="calendar">Календарь платежей</button>
 <button type="button" class="studio-action" data-finance-tool="settings">Настройки учёта</button>
+</div></details>
+<details class="studio-group" id="studio-org"><summary><span><strong>Оргструктура компании</strong><small>Подразделения, сотрудники и вакансии</small></span></summary><div class="studio-group-body">
+  <section id="org-structure" aria-label="Организационная структура ARHITTEK">
+    <div class="org-topline"><div><strong id="org-stats"></strong><p>Выберите сотрудника в нужной ячейке. Один сотрудник может совмещать должности. Назначение не меняет его права доступа.</p></div><button id="org-refresh" type="button" disabled>Обновить</button></div>
+    <div id="org-status" role="status" aria-live="polite"></div>
+    <div id="org-chart"></div>
+  </section>
 </div></details>
 <details class="studio-group" id="studio-employees"><summary><span><strong>Сотрудники и доступ</strong><small>Команда, должности и права</small></span></summary><div class="studio-group-body">
       <div class='section-label'><span class='lbl-text'>Сотрудники</span><span class='section-label-line'></span></div>

@@ -2,6 +2,7 @@
 // EMPLOYEES
 // ============================================================
 function renderEmployees(){
+  window.ARHITTEKOrgStructure?.refreshEmployees();
   const card = document.getElementById('employeesCard');
   let list = state.employees.slice();
   if(employeeSearchQuery.trim()){

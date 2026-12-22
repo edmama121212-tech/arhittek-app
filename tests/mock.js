@@ -28,6 +28,20 @@ if(table==='tz_forms')rows.forEach(r=>{r.revision??=0;});
 let matches=rows.filter(r=>filters.every(f=>f(r)));if(op!=='select')__writes.push({table,op,val});if(op==='insert'){matches=(Array.isArray(val)?val:[val]).map(v=>({id:crypto.randomUUID(),created_at:new Date().toISOString(),...v}));rows.push(...matches)}if(op==='update')matches.forEach(r=>{if(table==='employees'&&!payrollRoster.has(r.id))captureMockSalary(r);Object.assign(r,val);if(table==='tz_forms')r.revision++;
 if(table==='employees')captureMockSalary(r)});if(op==='delete'){if(table==='employees')matches.forEach(r=>captureMockSalary(r,true));__db[table]=rows.filter(r=>!matches.includes(r));}if(orders.length)matches.sort((a,b)=>{for(const [k,asc] of orders){if(a[k]===b[k])continue;return (a[k]>b[k]?1:-1)*(asc?1:-1)}return 0});const count=matches.length;matches=matches.slice(offset,offset+Math.min(limit,op==='select'?__rowLimit:Infinity));return {data:clone(single?matches[0]||null:matches),error:null,count:countRequested?count:null}}).then(resolve,reject)}};return q;}
 const client={from:query,rpc:async(n,a={})=>{
+ if(n==='get_org_assignments'||n==='save_org_assignment'){
+  if(window.session?.employeeId!=='admin'||!window.session?.token)return {data:null,error:{code:'42501',message:'Owner session required'}};
+  if(__fail?.rpc===n)return {data:null,error:{message:'Organization unavailable'}};
+  const keys='ceo commercial-director marketing-lead smm ads seo content leads sales-lead sales-1 sales-2 client-care crm operations-director architecture-lead architect-1 architect-2 architect-3 structural mep bim exterior-visual catalog interior-lead interior-1 interior-2 interior-visual interior-drafts interior-procurement author-supervision construction-lead construction-pm foreman-1 foreman-2 estimator supply crew-lead finance-director accountant financial-analyst management-accounting hr office lawyer records it-lead developer automation sysadmin it-support quality-lead architecture-review interior-review site-supervision complaints'.split(' ');
+  const existing=JSON.parse(localStorage.getItem('mock_org_assignments')||'{}');
+  const assignments=Object.fromEntries(keys.map(key=>[key,existing[key]??null]));
+  if(n==='get_org_assignments')return {data:{assignments},error:null};
+  if(!keys.includes(a.p_slot)||a.p_employee_id!=null&&!__db.employees.some(e=>e.id===a.p_employee_id&&e.active!==false&&!e.deleted_at))
+   return {data:null,error:{code:'22023',message:'Invalid assignment'}};
+  if(assignments[a.p_slot]!==a.p_expected_employee_id)return {data:{assignments,saved:false,conflict:true},error:null};
+  assignments[a.p_slot]=a.p_employee_id??null;
+  localStorage.setItem('mock_org_assignments',JSON.stringify(assignments));
+  return {data:{assignments,saved:true,conflict:false},error:null};
+ }
  if(n==='get_studio_preferences'||n==='save_studio_preference'||n==='get_catalog_display_preferences'){
   if(__fail?.rpc===n)return {data:null,error:{message:'Settings unavailable'}};
   let shared=JSON.parse(localStorage.getItem('mock_studio_preferences')||'{"revision":0,"prefs":{}}');

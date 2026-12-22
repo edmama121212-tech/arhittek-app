@@ -18,6 +18,8 @@ const profiles = [
 ];
 
 function seed() {
+  __db.employees.push({id:'org-layout-employee',name:'Александр Александрович Александровский — сотрудник с длинным именем',role:'Ведущий специалист',active:true});
+  localStorage.setItem('mock_org_assignments',JSON.stringify({ceo:'admin','architect-1':'org-layout-employee','interior-1':'designer'}));
   localStorage.setItem('mock_studio_preferences', JSON.stringify({revision:1,prefs:{constructionStages:[
     {name:'Подготовка',items:['Защита поверхностей']},
     {name:'Электрика, освещение и тёплый пол',items:['Испытание системы тёплого пола перед монтажом покрытия']}
@@ -708,11 +710,38 @@ async function auditProfile(browser, engine, profile, report) {
               await group.locator('#cs-parent').selectOption('2');
               await assertFits(group.locator('#cs-form'), width);
             }
+            if (await group.locator('#org-structure').count()) {
+              await group.locator('select[data-org-slot="ceo"]').waitFor({ state: 'visible' });
+              assert.equal(await group.locator('select[data-org-slot]').count(), 55);
+              await assertFits(group.locator('#org-structure'), width);
+            }
             await assertFits(group, width);
           }
         }
       });
     }
+    await run('organization chart from company menu', async () => {
+      await nav('more')(page);
+      await page.locator('#openOrgStructureBtn').click();
+      await page.locator('#view-settings.active').waitFor({ state: 'visible' });
+      const chart = page.locator('#org-structure');
+      const ceo = chart.locator('select[data-org-slot="ceo"]');
+      const architect = chart.locator('select[data-org-slot="architect-1"]');
+      const sales = chart.locator('select[data-org-slot="sales-1"]');
+      await ceo.waitFor({ state: 'visible' });
+      assert.equal(await ceo.inputValue(), 'admin');
+      assert.equal(await architect.inputValue(), 'org-layout-employee');
+      assert.equal(await chart.locator('select[data-org-slot]').count(), 55);
+      await assertFits(chart, width);
+      await sales.selectOption('org-layout-employee');
+      await page.waitForFunction(() => document.getElementById('org-status').dataset.kind === 'success');
+      assert.equal(await sales.inputValue(), 'org-layout-employee');
+      assert.equal(await architect.inputValue(), 'org-layout-employee');
+      await assertFits(chart, width);
+      await sales.selectOption('');
+      await page.waitForFunction(() => !document.querySelector('[data-org-slot="sales-1"]').disabled && document.querySelector('[data-org-slot="sales-1"]').value === '');
+      assert.equal(await sales.inputValue(), '');
+    });
     await run('owner catalog preview and tour', async () => {
       await nav('cards')(page);
       const row = page.locator('#cards-list .catalog-list-title').filter({ hasText: '17326' });
