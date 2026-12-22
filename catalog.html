@@ -374,12 +374,31 @@ function renderFeed(){
     cards = cards.filter(c=>matchesFloorFilter(c,floorFilter));
   }
 
+  // A legacy arhittek.ru project URL should open the requested house first.
+  // Never widen the server or user filter and keep leading zeros in house numbers.
+  let missing = false;
+  if(siteCampaign && floorFilter === 'all' && !linkMeta.project_id && linkFloor === 'all'){
+    const wanted = new URLSearchParams(location.search).get('project');
+    if(/^\d{1,12}$/.test(wanted || '')){
+      const index = cards.findIndex(item => String(item.project_number) === wanted);
+      if(index > 0) cards.unshift(cards.splice(index, 1)[0]);
+      missing = index < 0;
+    }
+  }
+
   if(!cards.length){
     feed.innerHTML = '<div class="state-msg"><div class="big">🏠</div>Нет карточек для этого фильтра.</div>';
     return;
   }
 
   feed.innerHTML = cards.map((card,cardIdx)=>buildCardHTML(card, cardIdx)).join('');
+
+  if(missing){
+    const notice = document.createElement('p');
+    notice.className = 'state-msg';
+    notice.textContent = 'Этого проекта больше нет в каталоге. Ниже доступны другие дома.';
+    feed.prepend(notice);
+  }
 
   // Инициализировать свайперы
   cards.forEach((card,i)=>initSwiper('swiper-'+i));

@@ -37,7 +37,7 @@ async function check(browser,width,source){
   });
   const tick=()=>page.evaluate(()=>refreshCatalogPrices());
   const money=()=>page.locator('.card[data-id="9951"] .catalog-price-value').first().evaluate(el=>el.textContent.replace(/\s/g,''));
-  await page.goto('https://catalog.test/catalog.html?t=fake-regular-site-test&utm_source='+source);
+  await page.goto('https://catalog.test/catalog.html?t=fake-regular-site-test&utm_source='+source+'&project=9951');
   const selected=page.locator('.card[data-id="9951"]');
   await selected.waitFor();
   assert.deepEqual(calls,['full']);
@@ -49,6 +49,7 @@ async function check(browser,width,source){
     await page.close();
     return;
   }
+  assert.equal(await page.locator('.card').first().getAttribute('data-id'),'9951');
   for(const a of [selected.locator('a.btn-primary'),page.locator('#catalogContact')]){
     const url=new URL(await a.getAttribute('href'));
     assert.match(url.searchParams.get('text'),/Я с сайта arhittek\.ru\./);
@@ -75,6 +76,7 @@ async function check(browser,width,source){
   await tick();
   assert.deepEqual(calls.slice(-2),['light','full']);
   assert.equal(await page.locator('.card').count(),4);
+  assert.equal(await page.locator('.card').first().getAttribute('data-id'),'9951');
   data.cards.shift();
   await tick();
   assert.deepEqual(calls.slice(-1),['light']);
