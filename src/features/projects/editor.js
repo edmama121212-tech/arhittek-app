@@ -344,7 +344,7 @@ let projectSaveInFlight=false,projectEditVersion=0;
 for(const type of ['input','change']){
   document.getElementById('projectSheetOverlay').addEventListener(type,()=>{projectEditVersion++;},true);
 }
-async function saveProject(){
+async function saveProject(services){
   if(projectSaveInFlight) return;
   const draftVersion=projectNumberDraftVersion,token=session?.token;
   const sameDraft=()=>draftVersion===projectNumberDraftVersion && token===session?.token;
@@ -423,7 +423,8 @@ async function saveProject(){
 
   // Actual completion is stamped by the server. end_date is the planned deadline.
 
-  if([payload.fee_percent,payload.co_fee_percent].some(v=>v!==null&&(!Number.isFinite(v)||v<0||v>100))||(Number(payload.fee_percent)||0)+(Number(payload.co_fee_percent)||0)>100){showToast('Сумма долей должна быть от 0 до 100%');return;}
+  if(services&&!services.prepare(payload,existingProject))return;
+  if([payload.fee_percent,payload.co_fee_percent].some(v=>v!==null&&(!Number.isFinite(v)||v<0||v>100))||(!payload.fee_plan&&(Number(payload.fee_percent)||0)+(Number(payload.co_fee_percent)||0)>100)){showToast('Сумма долей должна быть от 0 до 100%');return;}
   if(payload.area!==null&&(!Number.isFinite(payload.area)||payload.area<0)){showToast('Площадь не может быть отрицательной');return;}
   if(!document.getElementById('pf-name').value.trim()){
     showToast('Введите название проекта');

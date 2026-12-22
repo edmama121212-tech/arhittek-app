@@ -14,6 +14,7 @@ const auditEntityLabels = {
   ledger_entry: 'Запись финансов',
 };
 const fieldLabels = {
+  fee_plan:'Услуги и гонорары', co_fee_percent:'% соисполнителя',
   name: 'Название', category_id: 'Категория', status_id: 'Статус', payment_status: 'Оплата',
   employee_id: 'Исполнитель', phone: 'Телефон', address: 'Адрес', price: 'Цена', advance: 'Аванс',
   balance: 'Остаток', expenses: 'Расходы', fee_paid: 'Выплачено гонорара', fee_percent: '% гонорара',
@@ -25,6 +26,11 @@ const fieldLabels = {
 
 function fmtAuditValue(field, val){
   if(val === null || val === undefined) return '—';
+  if(field==='fee_plan'&&Array.isArray(val.services)){
+    const basis=r=>r?.kind==='fixed'?fmtMoney(r.amount):r?.kind==='contract'?'Весь договор':val.services.find(s=>s.id===r?.id)?.name;
+    return [...val.services.map(s=>s.name+' · '+fmtMoney(s.amount)),val.main&&'Исполнитель — '+basis(val.main),
+      val.co&&'Соисполнитель — '+basis(val.co)].filter(Boolean).join(', ');
+  }
   if(field === 'category_id'){ const c = findCategory(val); return c?c.name:'—'; }
   if(field === 'status_id'){ const s = findStatus(val); return s?s.name:'—'; }
   if(field === 'employee_id'){ const e = findEmployee(val); return e?e.name:'—'; }

@@ -77,7 +77,12 @@ function calculate(s,until,hooks={}){
     if(!id)return;
     if(manager(id)&&!construction(p)){
      const byMonth=new Map();
-     live.filter(r=>r.project_id===p.id&&['advance','final_payment','income'].includes(r.type)).forEach(r=>{
+     if(p.fee_plan&&typeof eachManagerAccrual==='function'){
+      eachManagerAccrual([p],live,until,(_,r,employee,due)=>{
+       if(employee!==id)return;
+       const m=r.entry_date.slice(0,7);byMonth.set(m,round((byMonth.get(m)||0)+due));
+      });
+     }else live.filter(r=>r.project_id===p.id&&['advance','final_payment','income'].includes(r.type)).forEach(r=>{
       const m=r.entry_date.slice(0,7);byMonth.set(m,round((byMonth.get(m)||0)+Math.max(0,num(r.amount))*Math.max(0,rate)/100));
      });
      for(const [m,a] of [...byMonth].sort())add(id,a,m);

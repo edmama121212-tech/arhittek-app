@@ -1,0 +1,65 @@
+'use strict';
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const {PGlite}=require('@electric-sql/pglite');
+const U=n=>'c0000000-0000-4000-8000-'+String(n).padStart(12,'0');
+(async()=>{
+ const db=new PGlite(),run=file=>db.exec(fs.readFileSync(file,'utf8').replace(/\r\n/g,'\n'));
+ try{
+   await run('tests/fixtures/session-security-baseline.sql');
+   await db.exec('alter table public.projects add column if not exists completed_at timestamptz;');
+   await db.query("insert into public.employees(id,name,role,is_admin) values($1,'Мансур','Директор',true),($2,'Первый','Менеджер',false),($3,'Второй','Архитектор',false)",[U(1),U(2),U(3)]);
+   const token=n=>'fee-fixture-'+String(n).repeat(42);
+   await db.query("insert into public.employee_sessions(employee_id,token,expires_at) values($1,$2,now()+interval '1 day'),($3,$4,now()+interval '1 day')",[U(1),token(1),U(2),token(2)]);
+   await db.query("insert into public.categories(id,name) values($1,'Архитектура'),($2,'Строительство')",[U(4),U(5)]);
+   await db.query("insert into public.statuses(id,name) values($1,'В процессе')",[U(6)]);
+   await db.query("insert into public.projects(id,name,price,category_id,employee_id) values($1,'Существующий',12345,$2,$3)",[U(7),U(4),U(3)]);
+   await run('supabase/install-owner-access.sql');
+   await run('supabase/owner-access.sql');
+   await run('supabase/financial-journal.sql');
+   await run('supabase/migrations/20261107145128_employee_salary_history.sql');
+   await run('supabase/migrations/20261129210000_project_payroll_history.sql');
+   const fingerprint=async()=> (await db.query('select arhittek_finance.fingerprint() value')).rows[0].value;
+   const before=await fingerprint();
+   await db.exec('begin');await run('supabase/project-services.sql');await db.exec('commit');
+   assert.equal(await fingerprint(),before);
+   const original=(await db.query('select price,fee_plan from public.projects where id=$1',[U(7)])).rows[0];
+   assert.deepEqual(original,{price:'12345',fee_plan:null});
+   const as=async n=>{
+     await db.exec('reset role; set role anon');
+     await db.query("select set_config('request.headers',$1,false)",[JSON.stringify({'x-session-token':token(n)})]);
+   };
+   const items=[{id:U(11),name:'Готовый проект',amount:25000},{id:U(12),name:'Корректировка',amount:10000}];
+   const plan={services:items,main:{kind:'service',id:U(11)},co:{kind:'service',id:U(12)}};
+   const insert=(p,id=8)=>db.query("insert into public.projects(id,name,price,category_id,status_id,employee_id,co_employee_id,fee_base,fee_percent,co_fee_percent,fee_plan) values($1,'Договор',35000,$2,$3,$4,$5,'profit',15,100,$6::jsonb) returning fee_plan",
+       [U(id),U(4),U(6),U(2),U(3),JSON.stringify(p)]);
+   const update=p=>db.query('update public.projects set fee_plan=$2::jsonb where id=$1 returning fee_plan',[U(8),JSON.stringify(p)]);
+   const history=async()=>((await db.query('select public.get_employee_salary_history() data')).rows[0].data.project_versions).filter(x=>x.project_id===U(8));
+   await as(1);
+   assert.deepEqual((await insert(plan)).rows[0].fee_plan,plan);
+   assert.deepEqual((await history()).map(x=>x.terms.fee_plan),[plan]);
+   await update(plan);assert.equal((await history()).length,1);
+   const fails=(f,code='23514')=>assert.rejects(f,e=>e.code===code);
+   await fails(()=>update({...plan,co:plan.main}));
+   await fails(()=>update({...plan,co:{kind:'service',id:U(20)}}));
+   await fails(()=>update({...plan,main:null}));
+   await fails(()=>update({...plan,services:[items[0],{...items[1],amount:9999}]}));
+   await fails(()=>update({...plan,services:[items[0],{...items[1],name:items[0].name}]}));
+   await fails(()=>update({...plan,co:{kind:'contract'}}));
+   await fails(()=>update({...plan,co:{kind:'fixed',amount:10000}}));
+   const swapped={...plan,main:plan.co,co:plan.main};
+   await db.exec('reset role');const first=await fingerprint();await as(1);
+   await update(swapped);
+   await db.exec('reset role');assert.notEqual(first,await fingerprint());await as(1);
+   assert.deepEqual((await history()).map(x=>x.terms.fee_plan),[plan,swapped]);
+   const fixed={...plan,co:{kind:'fixed',amount:10000}};
+   await db.query("update public.projects set co_fee_percent=0,fee_plan=$2::jsonb where id=$1",[U(8),JSON.stringify(fixed)]);
+   assert.deepEqual((await history()).at(-1).terms.fee_plan,fixed);
+   await as(2);
+   await fails(()=>insert(plan,9),'42501');
+   await fails(()=>update(plan),'42501');
+   await as(1);
+   assert.deepEqual((await history()).at(-1).terms.fee_plan,fixed);
+   assert.equal((await db.query('select count(*) n from public.ledger_entries')).rows[0].n,0);
+   console.log('PostgreSQL: owner, old contracts, independent rates, fixed fees, unchanged ledger, versioned payroll and rejected edits OK');
+ }finally{await db.close();}
+})().catch(e=>{console.error(e.message,e.code,e.where,e.stack?.slice(0,320));process.exitCode=1;});

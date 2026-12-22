@@ -22,6 +22,15 @@ function renderFeeSummaryForProject(p){
   const el = document.getElementById('pf-compensation-summary');
   if(!el || !p) return;
   const f = getProjectFee(p);
+  if(p.fee_plan){
+    el.innerHTML=['main','co'].map((key,i)=>{
+      const person=findEmployee(i?p.co_employee_id:p.employee_id);
+      if(!person)return '';
+      return '<div class="fee-row"><div class="fl">'+escapeHtml(person.name+' · '+projectFeeLabel(p,key))+
+        '</div><div class="fv">'+fmtMoney(i?f.coFeeAmount:f.mainFeeAmount)+'</div></div>';
+    }).join('')+'<div class="fee-row total"><div class="fl">Всего по договору</div><div class="fv">'+fmtMoney(f.feeAmount)+'</div></div>';
+    return;
+  }
   const baseLabel = f.feeBase === 'expenses' ? '% от прямых расходов' : f.feeBase === 'profit' ? '% после прямых расходов' : '% от выручки';
   const hasCoExec = !!p.co_employee_id;
   const expensesNote = '';

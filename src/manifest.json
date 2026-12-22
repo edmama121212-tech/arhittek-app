@@ -92,6 +92,7 @@
     "premium.js": [
       "src/app/premium/sheet-focus.js",
       "src/app/premium/chrome.js",
+      "src/features/projects/contract-services.js",
       "src/features/projects/workspace-enhancement.js",
       "src/features/finance/legacy-forecast.js",
       "src/features/finance/legacy-visual-workspace.js",
@@ -118,6 +119,7 @@
     ],
     "premium.css": [
       "src/app/premium.css",
+      "src/features/projects/contract-services.css",
       "src/features/settings/studio.css",
       "src/app/styles/switches.css",
       "src/features/finance/finance-chat.css"

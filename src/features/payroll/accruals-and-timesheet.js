@@ -27,7 +27,31 @@ function projectPayrollContext(p, timestamp){
   const terms=version.terms;
   const role=id=>classifyProjectRole(id===terms.employee_id?terms.employee_role:
     id===terms.co_employee_id?terms.co_employee_role:findEmployee(id)?.role);
-  return {project:{...p,...terms},role};
+  // Versions written before contract splitting never inherit today's choices.
+  return {project:{...p,fee_plan:null,...terms},role};
+}
+
+function eachManagerAccrual(projects,ledger,through,visit,from=''){
+  const lookup=new Map(projects.map(p=>[p.id,p])),received=new Map();
+  const receipts=ledger.filter(l=>!l.deleted_at&&['advance','final_payment','income'].includes(l.type)
+    && l.entry_date && l.entry_date<=through && lookup.has(l.project_id));
+  receipts.sort((a,b)=>a.entry_date.localeCompare(b.entry_date)||payrollReceiptTime(a)-payrollReceiptTime(b)
+    ||String(a.id).localeCompare(String(b.id)));
+  for(const row of receipts){
+    const project=lookup.get(row.project_id);
+    const before=received.get(project.id)||0,amount=Math.max(0,Number(row.amount)||0);
+    const after=before+Math.round(amount*100);
+    received.set(project.id,after);
+    if(row.entry_date<from)continue;
+    const {project:terms,role}=projectPayrollContext(project,payrollReceiptTime(row));
+    for(const [id,rate] of projectManagerSlots(terms,role)){
+      const key=id===terms.employee_id?'main':'co';
+      const due=terms.fee_plan?.[key]
+        ? managerFeeToDate(terms,id,rate,after/100)-managerFeeToDate(terms,id,rate,before/100)
+        : amount*Math.max(0,Number(rate)||0)/100;
+      visit(project,row,id,Math.round(due*100)/100,terms,key);
+    }
+  }
 }
 
 function completedPayrollContext(p){
@@ -130,21 +154,17 @@ function completedProjectEarningsForRange(from, to){
         [terms.co_employee_id,fee.coFeeAmount,'Гонорар соисполнителя']].forEach(([id,value,label])=>{
         if(!id||role(id)==='manager')return;
         byDeptProfit[dept]-=Number(value)||0;
-        addEarn(id,value,p.id,p.name,label,!isConstr);
+        const key=id===terms.employee_id?'main':'co';
+        addEarn(id,value,p.id,p.name,terms.fee_plan?.[key]?projectFeeLabel(terms,key):label,!isConstr);
       });
     }
   });
 
   // Manager commission accrues in the receipt month, independently of project completion.
-  (state.ledger||[]).filter(l=>!l.deleted_at && ['advance','final_payment','income'].includes(l.type)
-    && l.entry_date>=from && l.entry_date<=to).forEach(l=>{
-    const project=projects.find(p=>p.id===l.project_id);
-    if(!project)return;
-    const {project:terms,role}=projectPayrollContext(project,payrollReceiptTime(l));
-    projectManagerSlots(terms,role).forEach(([id,rate])=>addEarn(id,
-      Math.max(0,Number(l.amount)||0)*Math.max(0,Number(rate)||0)/100,
-      project.id,project.name,'Комиссия за оплату клиента · '+fmtDate(l.entry_date)));
-  });
+  eachManagerAccrual(projects,state.ledger||[],to,(project,l,id,due,terms,key)=>{
+    const title=terms.fee_plan?.[key]?projectFeeLabel(terms,key):'Комиссия за оплату клиента';
+    addEarn(id,due,project.id,project.name,title+' · '+fmtDate(l.entry_date));
+  },from);
 
   // Начисления по м² учитываются в табеле только после завершения проекта и относятся
   // к месяцу сдачи проекта, а не к дате, когда бухгалтер/руководитель создал запись.

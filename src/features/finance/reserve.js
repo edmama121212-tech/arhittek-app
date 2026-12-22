@@ -73,7 +73,10 @@ function renderFeeCalc(){
       <div class="fee-row"><div class="fl">Цена проекта</div><div class="fv">${fmtMoney(p.price)}</div></div>
       <div class="fee-row"><div class="fl">Расходы</div><div class="fv">${fmtMoney(getProjectExpenses(p))}</div></div>
       <div class="fee-row"><div class="fl">Прибыль</div><div class="fv">${fmtMoney(f.profit)}</div></div>
-      <div class="fee-row"><div class="fl">Ставка (${baseLabel})</div><div class="fv">${f.feePercent}%</div></div>
+      ${p.fee_plan?['main','co'].map((key,i)=>{
+        const person=findEmployee(i?p.co_employee_id:p.employee_id);
+        return person?'<div class="fee-row"><div class="fl">'+escapeHtml(person.name+' · '+projectFeeLabel(p,key))+'</div><div class="fv">'+fmtMoney(i?f.coFeeAmount:f.mainFeeAmount)+'</div></div>':'';
+      }).join(''):'<div class="fee-row"><div class="fl">Ставка ('+baseLabel+')</div><div class="fv">'+f.feePercent+'%</div></div>'}
       <div class="fee-row total"><div class="fl">Гонорар начислен</div><div class="fv">${fmtMoney(f.feeAmount)}</div></div>
       <div class="fee-row"><div class="fl">Уже выплачено</div><div class="fv">${fmtMoney(f.paid)}</div></div>
       <div class="fee-row remaining"><div class="fl">Осталось выплатить</div><div class="fv">${fmtMoney(f.remaining)}</div></div>

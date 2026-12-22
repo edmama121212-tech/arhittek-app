@@ -166,6 +166,240 @@ const sync=()=>{const active=document.querySelector('.view.active')?.id,fab=docu
 const user=document.getElementById('userPill');if(user){user.setAttribute('role','button');if(!user.hasAttribute('aria-label'))user.setAttribute('aria-label','Выйти из аккаунта');user.tabIndex=0;user.setAttribute('data-key-activate','');}
 })();
 
+// The contract and its fee rules are one draft. No payment is posted here.
+function createContractServices({$,mainLine,coLine,selectTab,refresh,isArchitecture,isInterior}){
+  const price=$('pf-price'),box=document.createElement('div');
+  box.id='pf-contract-services';
+  box.innerHTML=`
+    <button id="pf-split-price" type="button" class="team-add-link" aria-expanded="false" aria-controls="pf-parts">+ Разбить на услуги</button>
+    <div id="pf-parts" hidden>
+      <div class="service-toolbar"><strong>Услуги договора</strong><button type="button" id="pf-merge-price">Без разбивки</button></div>
+      <div id="pf-service-list"></div>
+      <div class="service-toolbar"><button type="button" id="pf-service-add">+ Добавить услугу</button><button type="button" id="pf-service-team">К гонорарам →</button></div>
+    </div>`;
+  $('pf-payment-hint').after(box);
+  const list=$('pf-service-list'),tabs=$('projectSheetOverlay');
+  const label=document.querySelector('label[for="pf-price"]');
+  const controls=[mainLine,coLine].map((line,i)=>{
+    const key=i?'co':'main',rate=$(i?'pf-co-feepercent':'pf-feepercent'),employee=$(i?'pf-co-employee-fee':'pf-employee-fee');
+    const basis=document.createElement('div');
+    basis.className='field fee-basis';
+    basis.innerHTML='<label for="pf-'+key+'-basis">Расчёт</label><select id="pf-'+key+'-basis"></select>';
+    const select=basis.querySelector('select');
+    rate.closest('.field').before(basis);
+    const fixed=document.createElement('input');
+    fixed.type='number';fixed.id='pf-'+key+'-fixed';fixed.min='0.01';fixed.step='0.01';
+    fixed.inputMode='decimal';fixed.placeholder='Сумма';fixed.hidden=true;
+    rate.inputMode='decimal';rate.after(fixed);
+    const all=document.createElement('button');
+    all.type='button';all.className='fee-all';all.textContent='100%';all.hidden=true;
+    all.title='Начислить всю стоимость услуги';
+    all.onclick=()=>{rate.value='100';rate.dispatchEvent(new Event('input',{bubbles:true}));};
+    const rateLabel=rate.closest('.field').querySelector('label');
+    rateLabel.after(all);
+    const personLabel=employee.closest('.field').querySelector('label');
+    personLabel.htmlFor=employee.id;
+    return {key,line,rate,employee,basis,select,fixed,all,rateLabel};
+  });
+  const cents=input=>Math.round((Number(input.value)||0)*100);
+  let rows=[],autoRemaining=0,editedFirst=null;
+  const enabled=()=>!!session?.isAdmin && !isConstructionCategory($('pf-category').value) &&
+    !isInterior($('pf-category').value) && $('pf-compensation-method').value!=='m2';
+  const dirty=()=>{projectEditVersion++;tabs.dataset.dirty='1';refresh();};
+  function showError(text,field,tab='money'){
+    selectTab(tab);
+    field.focus();
+    field.scrollIntoView({block:'nearest'});
+    showToast(text);
+    return false;
+  }
+  function services(){
+    return rows.map(({id,name,amount})=>({id,name:name.value.trim(),amount:cents(amount)/100}));
+  }
+  function updateOptions(c,items,value=c.select.value){
+    const choices=items.map((s,i)=>[s.id,s.name||'Услуга '+(i+1)]);
+    if(items.length)choices.unshift(['','Выберите услугу']);
+    else choices.push(['','По правилам проекта']);
+    choices.push(['contract','Весь договор'],['fixed','Фиксированная сумма']);
+    const signature=JSON.stringify(choices);
+    if(c.signature!==signature){
+      c.select.replaceChildren(...choices.map(([v,name])=>new Option(name,v)));
+      c.signature=signature;
+    }
+    c.select.value=choices.some(([v])=>v===value)?value:'';
+  }
+  function addRow(item={}){
+    const id=item.id||crypto.randomUUID();
+    const el=document.createElement('div');
+    el.className='contract-service field';
+    el.innerHTML='<input type="text" class="service-name" maxlength="100" placeholder="Название услуги">'+
+      '<span class="service-price"><input type="number" class="service-amount" min="0.01" step="0.01" inputmode="decimal" placeholder="Цена"><span aria-hidden="true">₽</span></span>'+
+      '<button type="button" class="service-remove">×</button>';
+    const name=el.children[0],amount=el.querySelector('.service-amount'),remove=el.children[2];
+    name.value=item.name||'';amount.value=item.amount||'';
+    const row={id,name,amount,remove,el};
+    rows.push(row);list.append(el);
+    amount.oninput=()=>{
+      if(!autoRemaining||rows.length!==2)return;
+      if(editedFirst&&row!==editedFirst){autoRemaining=0;return;}
+      editedFirst=row;
+      const other=rows.find(r=>r!==row);
+      other.amount.value=autoRemaining>cents(amount)?(autoRemaining-cents(amount))/100:'';
+    };
+    remove.onclick=()=>{
+      const linked=controls.find(c=>c.employee.value&&c.select.value===id);
+      if(linked)return showError('Сначала выберите для сотрудника другую услугу или способ расчёта',linked.select,'team');
+      autoRemaining=0;rows=rows.filter(s=>s!==row);el.remove();
+      dirty();
+    };
+    return row;
+  }
+  function reset(plan){
+    list.replaceChildren();rows=[];autoRemaining=0;editedFirst=null;
+    (plan?.services||[]).forEach(addRow);
+    for(const c of controls){
+      const rule=plan?.[c.key];
+      c.fixed.value=rule?.kind==='fixed'?rule.amount:'';
+      updateOptions(c,services(),rule?.id||rule?.kind||'');
+    }
+    price.readOnly=false;
+  }
+  $('pf-split-price').onclick=()=>{
+    if(!enabled()||rows.length)return;
+    const arch=isArchitecture($('pf-category').value);
+    autoRemaining=cents(price);editedFirst=null;
+    if(!editingProjectId&&!controls[0].employee.value&&Number(controls[0].rate.value)===Number(findCategory($('pf-category').value)?.fee_percent))
+      controls[0].rate.value='';
+    const first=addRow({name:arch?'Готовый проект':'',amount:Number(price.value)||''});
+    addRow({name:arch?'Корректировка':''});
+    dirty();
+    const input=arch?first.amount:first.name;
+    input.focus();input.select();
+  };
+  $('pf-service-add').onclick=()=>{
+    autoRemaining=0;
+    const next=addRow();dirty();next.name.focus();
+  };
+  $('pf-merge-price').onclick=()=>{
+    const linked=controls.find(c=>c.employee.value&&rows.some(r=>r.id===c.select.value));
+    if(linked)return showError('Сначала смените расчёт гонорара за услугу',linked.select,'team');
+    if(!confirm('Сохранить общую цену и убрать разбивку на услуги?'))return;
+    rows=[];list.replaceChildren();autoRemaining=0;dirty();price.focus();
+  };
+  $('pf-service-team').onclick=()=>{
+    if(!checkItems())return;
+    selectTab('team');controls[0].employee.focus();
+  };
+  function read(){
+    const active=enabled(),items=active?services():[],split=items.length>0;
+    box.hidden=!active;
+    $('pf-parts').hidden=!split;
+    $('pf-split-price').hidden=split;
+    $('pf-split-price').setAttribute('aria-expanded',String(split));
+    price.readOnly=split;
+    label.textContent=split?'Итого по услугам, ₽':'Цена договора, ₽';
+    if(split){
+      price.value=rows.reduce((n,r)=>n+cents(r.amount),0)/100;
+      rows.forEach((r,i)=>{
+        r.name.setAttribute('aria-label','Услуга '+(i+1));
+        r.amount.setAttribute('aria-label','Цена услуги '+(i+1)+', ₽');
+        r.remove.setAttribute('aria-label','Убрать услугу '+(i+1));
+      });
+    }
+    const plan={services:items,main:null,co:null};
+    for(const c of controls){
+      if(active)updateOptions(c,items);
+      const v=c.select.value,fixed=active&&v==='fixed',service=items.find(r=>r.id===v);
+      c.basis.hidden=!active;
+      c.line.classList.toggle('has-fee-basis',active);
+      c.rate.hidden=fixed;c.fixed.hidden=!fixed;
+      c.rateLabel.htmlFor=fixed?c.fixed.id:c.rate.id;
+      c.all.hidden=!service||Number(c.rate.value)===100;
+      if(!active||!c.employee.value)continue;
+      if(fixed)plan[c.key]={kind:'fixed',amount:cents(c.fixed)/100};
+      else if(v==='contract')plan[c.key]={kind:'contract'};
+      else if(service)plan[c.key]={kind:'service',id:service.id};
+    }
+    return split||plan.main||plan.co?plan:null;
+  }
+  function decorate(p){
+    for(const c of controls){
+      if(!c.basis.hidden)c.rateLabel.textContent=c.fixed.hidden?'Ставка, %':'Сумма, ₽';
+      if(!c.basis.hidden && !rows.length){
+        const role=projectEmployeeRole(c.employee.value);
+        c.select.options[0].textContent=role==='manager'?'От цены договора':
+          role==='architect'?'После комиссии и расходов':p.fee_base==='profit'?'После расходов':'От цены проекта';
+        c.select.options[1].hidden=role==='manager'&&c.select.value!=='contract';
+      }
+      const el=$('team-'+c.key+'-result');
+      if(!p.fee_plan||!c.employee.value)continue;
+      const line=feePlanLine(p,c.key);
+      if(line){
+        const detail=line.rate==null?'Фиксировано':fmtMoney(line.base)+' × '+fmt(line.rate)+'%';
+        el.firstElementChild.textContent=detail;
+        el.lastElementChild.textContent=fmtMoney(line.amount);
+      }else if(rows.length){
+        el.firstElementChild.textContent='Выберите услугу';el.lastElementChild.textContent='—';
+      }
+    }
+  }
+  function checkItems(){
+    const seen=new Set();
+    for(const r of rows){
+      const key=r.name.value.trim().toLowerCase().replace(/\s+/g,' ');
+      if(!key)return showError('Введите название услуги',r.name);
+      if(seen.has(key))return showError('Услуга с таким названием уже есть',r.name);
+      seen.add(key);
+      if(!r.amount.validity.valid||!Number.isSafeInteger(cents(r.amount))||cents(r.amount)<=0)
+        return showError('Укажите цену услуги больше нуля с точностью до копейки',r.amount);
+    }
+    return true;
+  }
+  function prepare(p,previous){
+    if(!enabled()&&(rows.length||controls.some(c=>c.select.value))){
+      showToast('Вернитесь к предыдущему способу расчёта и уберите условия по услугам перед сменой направления');
+      return false;
+    }
+    const plan=read();
+    if(enabled()){
+      const empty=controls.find(c=>c.select.value&&!c.employee.value);
+      if(empty)return showError('Выберите сотрудника для этого гонорара',empty.employee,'team');
+    }
+    if(!plan){
+      if(previous?.fee_plan)p.fee_plan=null;
+      return true;
+    }
+    if(!checkItems())return false;
+    p.fee_plan=plan;
+    const used=new Map(),shares=new Map();
+    for(const c of controls){
+      const rule=plan[c.key],field=c.key==='main'?'fee_percent':'co_fee_percent';
+      if(!c.employee.value){p[field]=0;continue;}
+      if(rows.length&&!rule)return showError('Выберите услугу, весь договор или фиксированную сумму',c.select,'team');
+      if(rule?.kind==='fixed'){
+        if(!c.fixed.validity.valid||!Number.isSafeInteger(cents(c.fixed))||cents(c.fixed)<=0)
+          return showError('Укажите сумму гонорара больше нуля',c.fixed,'team');
+        p[field]=0;
+      }else if(rule&&(!c.rate.value||!c.rate.validity.valid)){
+        return showError('Укажите ставку от 0 до 100%',c.rate,'team');
+      }
+      if(rule?.kind==='service'){
+        const total=(used.get(rule.id)||0)+Math.round(feePlanLine(p,c.key).amount*100);
+        const item=plan.services.find(s=>s.id===rule.id);
+        const percent=(shares.get(rule.id)||0)+cents(c.rate);
+        if(percent>10000||total>Math.round(item.amount*100))
+          return showError('Гонорары за «'+item.name+'» превышают '+fmtMoney(item.amount),c.rate,'team');
+        used.set(rule.id,total);shares.set(rule.id,percent);
+      }
+    }
+    const fee=getProjectFee(p);
+    if(Math.round(fee.feeAmount*100)>cents(price))return showError('Гонорары превышают цену договора',controls[0].select,'team');
+    return true;
+  }
+  return {read,decorate,prepare,reset,clearSecond(){
+    controls[1].select.value='';controls[1].fixed.value='';dirty();
+  }};
+}
 // Project workspace: one team, explicit calculation, progressive disclosure.
 (()=>{
 'use strict';
@@ -210,7 +444,7 @@ const mainLine=document.createElement('div');mainLine.className='project-team-li
 const coDetails=document.createElement('div');coDetails.className='team-second';coDetails.hidden=true;
 const coLine=document.createElement('div');coLine.className='project-team-line';coLine.append($('pf-co-employee-fee').closest('.field'),$('pf-co-feepercent').closest('.field'));coDetails.append(coLine);
 const addSecond=document.createElement('button');addSecond.type='button';addSecond.className='team-add-link';addSecond.textContent='+ Добавить второго сотрудника';addSecond.id='team-add-second';addSecond.onclick=()=>{coDetails.hidden=false;addSecond.hidden=true;$('pf-co-employee-fee').focus();};
-const removeSecond=document.createElement('button');removeSecond.type='button';removeSecond.className='team-remove-link';removeSecond.textContent='Убрать';removeSecond.onclick=()=>{$('pf-co-employee-fee').value='';$('pf-co-employee').value='';$('pf-co-feepercent').value='';coDetails.hidden=true;addSecond.hidden=false;refresh();};coDetails.append(removeSecond);
+const removeSecond=document.createElement('button');removeSecond.type='button';removeSecond.className='team-remove-link';removeSecond.textContent='Убрать';removeSecond.onclick=()=>{$('pf-co-employee-fee').value='';$('pf-co-employee').value='';$('pf-co-feepercent').value='';coDetails.hidden=true;addSecond.hidden=false;services.clearSecond();};coDetails.append(removeSecond);
 mainLine.insertAdjacentHTML('beforeend','<div class="team-line-result" id="team-main-result" aria-live="polite"></div>');coLine.insertAdjacentHTML('beforeend','<div class="team-line-result" id="team-co-result" aria-live="polite"></div>');
 percentBox.replaceChildren(mainLine,coDetails,addSecond);
 $('pf-feepercent').closest('.field').querySelector('label').textContent='Ставка, %';$('pf-co-feepercent').closest('.field').querySelector('label').textContent='Ставка, %';
@@ -241,7 +475,8 @@ function selectTab(id){
 nav.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const buttons=[...nav.querySelectorAll('button')].filter(b=>!b.hidden);let i=buttons.indexOf(document.activeElement);i=e.key==='Home'?0:e.key==='End'?buttons.length-1:(i+(e.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length;buttons[i].click();buttons[i].focus();});
 function isArchitecture(categoryId){const n=(findCategory(categoryId)?.name||'').toLowerCase();return n.includes('архитект')||n.includes('ландшафт');}
 function isInterior(categoryId){return (findCategory(categoryId)?.name||'').toLowerCase().includes('интерьер');}
-function draft(){const saved=state.projects.find(p=>p.id===editingProjectId)||{};return {...saved,id:editingProjectId,category_id:$('pf-category').value,status_id:$('pf-status').value,price:Number($('pf-price').value)||0,expenses:Number($('pf-expenses').value)||0,area:Number($('pf-area').value)||0,employee_id:$('pf-employee-fee').value||null,co_employee_id:$('pf-co-employee-fee').value||null,fee_percent:$('pf-feepercent').value===''?projectFeePercent({category_id:$('pf-category').value,employee_id:$('pf-employee-fee').value}):Number($('pf-feepercent').value),co_fee_percent:Number($('pf-co-feepercent').value)||0,fee_base:$('pf-compensation-method').value==='m2'?'m2':$('pf-compensation-method').value==='percent_profit'?'profit':'price'};}
+const services=createContractServices({$,mainLine,coLine,selectTab,refresh,isArchitecture,isInterior});
+function draft(){const fee_plan=services.read();const saved=state.projects.find(p=>p.id===editingProjectId)||{};return {...saved,fee_plan,id:editingProjectId,category_id:$('pf-category').value,status_id:$('pf-status').value,price:Number($('pf-price').value)||0,expenses:Number($('pf-expenses').value)||0,area:Number($('pf-area').value)||0,employee_id:$('pf-employee-fee').value||null,co_employee_id:$('pf-co-employee-fee').value||null,fee_percent:fee_plan?.main?.kind==='fixed'||(fee_plan?.services.length&&(!fee_plan.main||!$('pf-feepercent').value))?0:$('pf-feepercent').value===''?projectFeePercent({category_id:$('pf-category').value,employee_id:$('pf-employee-fee').value}):Number($('pf-feepercent').value),co_fee_percent:fee_plan?.co?.kind==='fixed'||(fee_plan?.services.length&&!fee_plan.co)?0:Number($('pf-co-feepercent').value)||0,fee_base:$('pf-compensation-method').value==='m2'?'m2':$('pf-compensation-method').value==='percent_profit'?'profit':'price'};}
 function planRows(p){
  if(p.fee_base==='m2')return projectRolePayoutEntries(p.id).map(e=>({entryId:e.id,name:findEmployee(e.payee_employee_id)?.name||'Сотрудник не найден',formula:(e.description||'').replace(' — '+(findEmployee(e.payee_employee_id)?.name||'')+' (',' · ').replace(/\)$/,''),amount:Number(e.amount)||0}));
  const f=getProjectFee(p),base=p.fee_base==='profit'?Math.max(0,p.price-p.expenses):p.price;
@@ -289,8 +524,8 @@ function refresh(){
  const staleArea=saved&&p.fee_base==='m2'&&entries.length&&p.area!==Number(saved.area||0);
  $('pf-compensation-summary').innerHTML=(isM2?rowsHtml:'')+`<div class="project-person project-total"><strong>${done?'Гонорары по договору':'Всего по проекту'}</strong><strong>${rows.some(r=>r.amount>0)?esc(money(total)):'—'}</strong></div><p class="team-total-note">${projectManagerSlots(p).length?'Менеджер: начисление с каждого поступления клиента. Архитектор: в табеле после завершения проекта.':done?'В табеле за месяц фактического завершения.':'Попадёт в табель после завершения проекта.'}</p>`+(staleArea?'<p class="project-warning">Площадь изменена. Сохранённые суммы не пересчитываются автоматически — проверьте расчёт команды.</p>':'');
  if(admin&&projectManagerSlots(p).length){
-   const received=Number($('pf-advance').value)||0;
-   const commission=projectManagerSlots(p).reduce((sum,[id,rate])=>sum+received*Math.max(0,Number(rate)||0)/100,0);
+   const received=projectClientPayment(p).received;
+   const commission=projectManagerSlots(p).reduce((sum,[id,rate])=>sum+managerFeeToDate(p,id,rate,received),0);
    $('pf-compensation-summary').innerHTML+=`<div class="project-person"><strong>Менеджеру с полученных денег</strong><strong>${esc(money(commission))}</strong></div><p class="team-total-note">Начислено с поступлений клиента; фактические выплаты отмечаются отдельно в табеле.</p>`;
  }
  if(admin&&!isConstructionCategory(p.category_id)){
@@ -342,6 +577,24 @@ function refresh(){
    $('pf-employee-fee').closest('.field').querySelector('label').textContent='Сотрудник';
    $('pf-co-feepercent').closest('.field').hidden=false;
  }
+ if(p.fee_plan){
+   const split=p.fee_plan.services.length;
+   if(split){
+     baseNote.hidden=true;baseField.hidden=true;
+     teamSummary.innerHTML='<h3>Гонорары команды</h3><p class="project-note">Для каждого сотрудника выберите услугу, весь договор или фиксированную сумму.</p>';
+   }else{
+     teamSummary.innerHTML='<h3>Гонорары команды</h3>';
+     baseNote.textContent='У каждого сотрудника свой способ расчёта.';
+   }
+   if(projectManagerSlots(p).length){
+     const notes=$('pf-compensation-summary').querySelectorAll('.team-total-note');
+     const receivedLabel=$('pf-compensation-summary').querySelector('.project-person:not(.project-total)>strong');
+     if(receivedLabel)receivedLabel.textContent='Начислено менеджеру';
+     if(notes[0])notes[0].textContent='Менеджеру начисляется доля гонорара пропорционально оплате договора. Остальным — при завершении проекта.';
+     if(notes[1])notes[1].textContent='Выплату отмечайте отдельно в табеле.';
+   }
+ }
+ services.decorate(p);
  if(!admin){overview.querySelector('.project-metrics')?.remove();}
 }
 window.refreshProjectWorkspace=refresh;
@@ -354,7 +607,7 @@ function defaults(){
  $('pf-feebase').value=$('pf-compensation-method').value==='m2'?'m2':$('pf-compensation-method').value==='percent_profit'?'profit':'price';
  renderCompensationMethodUI();
 }
-const oldOpen=openProjectSheet;openProjectSheet=function(id){if(!id&&!canCreateProjectCard()){showToast('Создание проекта доступно ведущему дизайнеру, ведущему архитектору и Мансуру');return;}oldOpen(id);$('projectSheetTitle').textContent=id?'Карточка проекта':'Новый проект';coDetails.hidden=!$('pf-co-employee').value;addSecond.hidden=!coDetails.hidden;special.open=false;contactDetails.open=false;defaults();$('pf-rp-rate').value=String(studioPrefs.designRate);$('pf-rp-area').value=$('pf-area').value;$('pf-employee-fee').value=$('pf-employee').value;$('pf-co-employee-fee').value=$('pf-co-employee').value;selectTab(id ? studioPrefs.projectTab : 'overview');refresh();sheet.scrollTop=0;};
+const oldOpen=openProjectSheet;openProjectSheet=function(id){if(!id&&!canCreateProjectCard()){showToast('Создание проекта доступно ведущему дизайнеру, ведущему архитектору и Мансуру');return;}services.reset();oldOpen(id);services.reset(session?.isAdmin&&id?state.projects.find(p=>p.id===id)?.fee_plan:null);$('projectSheetTitle').textContent=id?'Карточка проекта':'Новый проект';coDetails.hidden=!$('pf-co-employee').value;addSecond.hidden=!coDetails.hidden;special.open=false;contactDetails.open=false;defaults();$('pf-rp-rate').value=String(studioPrefs.designRate);$('pf-rp-area').value=$('pf-area').value;$('pf-employee-fee').value=$('pf-employee').value;$('pf-co-employee-fee').value=$('pf-co-employee').value;selectTab(id ? studioPrefs.projectTab : 'overview');refresh();sheet.scrollTop=0;};
 const oldRole=applyRole;applyRole=function(){oldRole();refresh();};
 const oldRecalc=recalcLiveFeeSummary;recalcLiveFeeSummary=function(){oldRecalc();refresh();};
 const oldRenderRoles=renderProjectRolePayouts;renderProjectRolePayouts=function(id){oldRenderRoles(id);refresh();};
@@ -443,7 +696,7 @@ const oldSave=saveProject;saveProject=async function(){
  if(!session?.isAdmin){await saveBasicProjectCard();return;}
  const p=draft();
  if(p.employee_id&&p.employee_id===p.co_employee_id){selectTab('team');showToast('Один сотрудник выбран дважды. Оставьте его в одной строке.');return;}
- if(!isConstructionCategory(p.category_id)&&p.fee_base!=='m2'&&[[p.employee_id,p.fee_percent],[p.co_employee_id,p.co_fee_percent]].some(([id,rate])=>id&&rate>0&&findEmployee(id)?.is_salaried)){selectTab('team');showToast('Сотрудник на окладе: укажите 0% и добавьте его без проектной доплаты');return;}
+ if(!isConstructionCategory(p.category_id)&&p.fee_base!=='m2'&&[[p.employee_id,p.fee_plan?.main?.amount??p.fee_percent],[p.co_employee_id,p.fee_plan?.co?.amount??p.co_fee_percent]].some(([id,rate])=>id&&rate>0&&findEmployee(id)?.is_salaried)){selectTab('team');showToast('Сотрудник на окладе: укажите 0% и добавьте его без проектной доплаты');return;}
  const old=state.projects.find(x=>x.id===editingProjectId);
  if(isInterior(p.category_id)&&p.fee_base!=='m2'&&(!old||old.category_id!==p.category_id||old.fee_base!==p.fee_base||Number(old.fee_percent||0)!==p.fee_percent||Number(old.co_fee_percent||0)!==p.co_fee_percent||(old.employee_id||null)!==p.employee_id||(old.co_employee_id||null)!==p.co_employee_id)){selectTab('team');showToast('В дизайне интерьера — только оплата за м². Выберите «За м²».');return;}
 
@@ -453,7 +706,7 @@ const oldSave=saveProject;saveProject=async function(){
  $('pf-employee').value=p.employee_id||'';$('pf-co-employee').value=p.co_employee_id||'';
  if(!isConstructionCategory(p.category_id))$('pf-payment').value=projectClientPayment(p).status;
  if(!session?.isAdmin){showToast('Условия проекта изменяет администратор');return;}
- $('pf-save').disabled=true;try{await oldSave();}finally{$('pf-save').disabled=false;}
+ $('pf-save').disabled=true;try{await oldSave(services);}finally{$('pf-save').disabled=false;}
 };
 // The index button resolves saveProject at click time, including this wrapper.
 const oldDelete=deleteProjectRolePayout;deleteProjectRolePayout=async function(id,pid){if(!session?.isAdmin){showToast('Расчёт команды изменяет администратор');return;}if(editingRolePayoutId===id){resetRolePayoutEditor();}await oldDelete(id,pid);refresh();};

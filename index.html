@@ -31,7 +31,7 @@
 <script src="catalog-ocr.js"></script>
 <script src="catalog-pdf.js"></script>
 <link rel="stylesheet" href="catalog-pdf.css">
-<script src="project-budget.js"></script>
+<script src="project-budget.js?v=3156"></script>
 <script src="financial-journal.js"></script>
 <script src="landscape-brief.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -598,7 +598,7 @@
 #view-kp .kp-saving-row{background:var(--green-soft);padding:9px 8px;gap:8px}
 #view-kp .kp-saving-row :is(.fl,.fv){font-size:15px;color:var(--green);font-weight:700}
 </style>
-<link rel="stylesheet" href="premium.css">
+<link rel="stylesheet" href="premium.css?v=3156">
 <style id="employee-access-visibility">
 html[data-access="locked"] .view,html[data-access="locked"] .nav-btn,
 html:not([data-access="owner"]) #view-finance,html:not([data-access="owner"]) #view-timesheet,
@@ -5767,7 +5767,7 @@ let projectSaveInFlight=false,projectEditVersion=0;
 for(const type of ['input','change']){
   document.getElementById('projectSheetOverlay').addEventListener(type,()=>{projectEditVersion++;},true);
 }
-async function saveProject(){
+async function saveProject(services){
   if(projectSaveInFlight) return;
   const draftVersion=projectNumberDraftVersion,token=session?.token;
   const sameDraft=()=>draftVersion===projectNumberDraftVersion && token===session?.token;
@@ -5846,7 +5846,8 @@ async function saveProject(){
 
   // Actual completion is stamped by the server. end_date is the planned deadline.
 
-  if([payload.fee_percent,payload.co_fee_percent].some(v=>v!==null&&(!Number.isFinite(v)||v<0||v>100))||(Number(payload.fee_percent)||0)+(Number(payload.co_fee_percent)||0)>100){showToast('Сумма долей должна быть от 0 до 100%');return;}
+  if(services&&!services.prepare(payload,existingProject))return;
+  if([payload.fee_percent,payload.co_fee_percent].some(v=>v!==null&&(!Number.isFinite(v)||v<0||v>100))||(!payload.fee_plan&&(Number(payload.fee_percent)||0)+(Number(payload.co_fee_percent)||0)>100)){showToast('Сумма долей должна быть от 0 до 100%');return;}
   if(payload.area!==null&&(!Number.isFinite(payload.area)||payload.area<0)){showToast('Площадь не может быть отрицательной');return;}
   if(!document.getElementById('pf-name').value.trim()){
     showToast('Введите название проекта');
@@ -6067,6 +6068,39 @@ function projectManagerSlots(p, roleFor=projectEmployeeRole){
     [p.co_employee_id,p.co_fee_percent||0]].filter(([id])=>id&&roleFor(id)==='manager');
 }
 
+// New contracts keep the original two employee slots and their actual rates.
+// Without a per-person choice, historical calculation rules stay in force.
+function feePlanLine(p,key){
+  const rule=p.fee_plan?.[key];
+  if(!rule)return null;
+  const rate=key==='main'?Number(p.fee_percent)||0:Number(p.co_fee_percent)||0;
+  if(rule.kind==='fixed')return {title:'Фиксированная сумма',amount:Number(rule.amount)||0};
+  const item=rule.kind==='service'?p.fee_plan.services.find(s=>s.id===rule.id):null;
+  const base=Number(rule.kind==='contract'?p.price:item?.amount)||0;
+  const amount=feeProportion(base,rate,100);
+  return {title:item?.name||'Весь договор',base,rate,amount};
+}
+
+// Integer kopecks, including the final cent when several payments are combined.
+function feeProportion(amount,part,whole){
+  const cents=v=>BigInt(Math.max(0,Math.round((Number(v)||0)*100))||0);
+  if(![amount,part,whole].every(v=>Number.isSafeInteger(Math.round(Number(v)*100))))return 0;
+  const d=cents(whole);
+  return d?Number((cents(amount)*cents(part)+d/2n)/d)/100:0;
+}
+
+function projectFeeLabel(p,key){
+  const line=feePlanLine(p,key);
+  if(line)return line.rate==null?line.title:line.title+' · '+fmtMoney(line.base)+' × '+fmt(line.rate)+'%';
+  return fmt(key==='co'?p.co_fee_percent:projectFeePercent(p))+'%';
+}
+
+function managerFeeToDate(p,id,rate,received){
+  const line=feePlanLine(p,p.employee_id===id?'main':'co');
+  if(!line)return Math.max(0,Number(received)||0)*Math.max(0,Number(rate)||0)/100;
+  return feeProportion(line.amount,Math.min(Number(p.price),Number(received)||0),p.price);
+}
+
 function calcFee(p, roleFor=projectEmployeeRole){
   const cat = findCategory(p.category_id);
   const feePercent = projectFeePercent(p);
@@ -6077,21 +6111,21 @@ function calcFee(p, roleFor=projectEmployeeRole){
   const expenses = Number(p.expenses) || 0;
   const profit = price - expenses;
 
-  const slots = [{id:p.employee_id,rate:Math.max(0,feePercent)},
-    {id:p.co_employee_id,rate:Math.max(0,coFeePercent)}];
+  const slots = [{id:p.employee_id,rate:Math.max(0,feePercent),line:feePlanLine(p,'main')},
+    {id:p.co_employee_id,rate:Math.max(0,coFeePercent),line:feePlanLine(p,'co')}];
   const manager = slot => roleFor(slot.id) === 'manager';
   const managerCommission = slots.filter(slot=>slot.id && manager(slot))
-    .reduce((sum,slot)=>sum+Math.max(0,price)*slot.rate/100,0);
+    .reduce((sum,slot)=>sum+(slot.line?.amount??Math.max(0,price)*slot.rate/100),0);
   const architectBase = Math.max(0,price-managerCommission-expenses);
   const legacyBase = feeBase === 'profit' ? Math.max(0,profit) : Math.max(0,price);
-  const slotAmount = slot => !slot.id ? 0 : (manager(slot) ? Math.max(0,price)
+  const slotAmount = slot => !slot.id ? 0 : slot.line ? slot.line.amount : (manager(slot) ? Math.max(0,price)
     : roleFor(slot.id)==='architect' ? architectBase : legacyBase)*slot.rate/100;
   const mainFeeAmount = slotAmount(slots[0]);
   const coFeeAmount = slotAmount(slots[1]);
   const grossMainFee = mainFeeAmount;
   const companyExpenseShare = expenses;
 
-  const feeAmount = mainFeeAmount + coFeeAmount;
+  const feeAmount = p.fee_plan?Math.round((mainFeeAmount+coFeeAmount)*100)/100:mainFeeAmount+coFeeAmount;
   const mainPaid = (Number(p.fee_paid)||0)+projectPayrollAdvanceAmount(p.id,p.employee_id);
   const coPaid = (Number(p.co_fee_paid)||0)+(p.co_employee_id===p.employee_id?0:projectPayrollAdvanceAmount(p.id,p.co_employee_id));
   const paid = mainPaid + coPaid;
@@ -6116,8 +6150,8 @@ function renderEmployeeFeeSummary(){
       const f = getProjectFee(p);
       // У каждого своя доля гонорара — исполнителю mainFeeAmount, соисполнителю coFeeAmount,
       // иначе при совпадении обоих полей на одном проекте сумма считалась бы дважды.
-      if(p.employee_id === emp.id){ earned += projectEmployeeRole(emp.id)==='manager'&&!isConstructionProject(p)&&p.fee_base!=='m2' ? Math.max(0,Number(p.advance)||0)*Math.max(0,f.feePercent)/100 : f.mainFeeAmount; paid += f.mainPaid; }
-      if(p.co_employee_id === emp.id){ earned += projectEmployeeRole(emp.id)==='manager'&&!isConstructionProject(p)&&p.fee_base!=='m2' ? Math.max(0,Number(p.advance)||0)*Math.max(0,f.coFeePercent)/100 : f.coFeeAmount; paid += f.coPaid; }
+      if(p.employee_id === emp.id){ earned += projectEmployeeRole(emp.id)==='manager'&&!isConstructionProject(p)&&p.fee_base!=='m2' ? managerFeeToDate(p,emp.id,f.feePercent,p.advance) : f.mainFeeAmount; paid += f.mainPaid; }
+      if(p.co_employee_id === emp.id){ earned += projectEmployeeRole(emp.id)==='manager'&&!isConstructionProject(p)&&p.fee_base!=='m2' ? managerFeeToDate(p,emp.id,f.coFeePercent,p.advance) : f.coFeeAmount; paid += f.coPaid; }
     });
     return {emp, count: projects.length, earned, paid, remaining: Math.max(0, earned - paid)};
   });
@@ -6169,7 +6203,31 @@ function projectPayrollContext(p, timestamp){
   const terms=version.terms;
   const role=id=>classifyProjectRole(id===terms.employee_id?terms.employee_role:
     id===terms.co_employee_id?terms.co_employee_role:findEmployee(id)?.role);
-  return {project:{...p,...terms},role};
+  // Versions written before contract splitting never inherit today's choices.
+  return {project:{...p,fee_plan:null,...terms},role};
+}
+
+function eachManagerAccrual(projects,ledger,through,visit,from=''){
+  const lookup=new Map(projects.map(p=>[p.id,p])),received=new Map();
+  const receipts=ledger.filter(l=>!l.deleted_at&&['advance','final_payment','income'].includes(l.type)
+    && l.entry_date && l.entry_date<=through && lookup.has(l.project_id));
+  receipts.sort((a,b)=>a.entry_date.localeCompare(b.entry_date)||payrollReceiptTime(a)-payrollReceiptTime(b)
+    ||String(a.id).localeCompare(String(b.id)));
+  for(const row of receipts){
+    const project=lookup.get(row.project_id);
+    const before=received.get(project.id)||0,amount=Math.max(0,Number(row.amount)||0);
+    const after=before+Math.round(amount*100);
+    received.set(project.id,after);
+    if(row.entry_date<from)continue;
+    const {project:terms,role}=projectPayrollContext(project,payrollReceiptTime(row));
+    for(const [id,rate] of projectManagerSlots(terms,role)){
+      const key=id===terms.employee_id?'main':'co';
+      const due=terms.fee_plan?.[key]
+        ? managerFeeToDate(terms,id,rate,after/100)-managerFeeToDate(terms,id,rate,before/100)
+        : amount*Math.max(0,Number(rate)||0)/100;
+      visit(project,row,id,Math.round(due*100)/100,terms,key);
+    }
+  }
 }
 
 function completedPayrollContext(p){
@@ -6272,21 +6330,17 @@ function completedProjectEarningsForRange(from, to){
         [terms.co_employee_id,fee.coFeeAmount,'Гонорар соисполнителя']].forEach(([id,value,label])=>{
         if(!id||role(id)==='manager')return;
         byDeptProfit[dept]-=Number(value)||0;
-        addEarn(id,value,p.id,p.name,label,!isConstr);
+        const key=id===terms.employee_id?'main':'co';
+        addEarn(id,value,p.id,p.name,terms.fee_plan?.[key]?projectFeeLabel(terms,key):label,!isConstr);
       });
     }
   });
 
   // Manager commission accrues in the receipt month, independently of project completion.
-  (state.ledger||[]).filter(l=>!l.deleted_at && ['advance','final_payment','income'].includes(l.type)
-    && l.entry_date>=from && l.entry_date<=to).forEach(l=>{
-    const project=projects.find(p=>p.id===l.project_id);
-    if(!project)return;
-    const {project:terms,role}=projectPayrollContext(project,payrollReceiptTime(l));
-    projectManagerSlots(terms,role).forEach(([id,rate])=>addEarn(id,
-      Math.max(0,Number(l.amount)||0)*Math.max(0,Number(rate)||0)/100,
-      project.id,project.name,'Комиссия за оплату клиента · '+fmtDate(l.entry_date)));
-  });
+  eachManagerAccrual(projects,state.ledger||[],to,(project,l,id,due,terms,key)=>{
+    const title=terms.fee_plan?.[key]?projectFeeLabel(terms,key):'Комиссия за оплату клиента';
+    addEarn(id,due,project.id,project.name,title+' · '+fmtDate(l.entry_date));
+  },from);
 
   // Начисления по м² учитываются в табеле только после завершения проекта и относятся
   // к месяцу сдачи проекта, а не к дате, когда бухгалтер/руководитель создал запись.
@@ -7076,7 +7130,10 @@ function renderFeeCalc(){
       <div class="fee-row"><div class="fl">Цена проекта</div><div class="fv">${fmtMoney(p.price)}</div></div>
       <div class="fee-row"><div class="fl">Расходы</div><div class="fv">${fmtMoney(getProjectExpenses(p))}</div></div>
       <div class="fee-row"><div class="fl">Прибыль</div><div class="fv">${fmtMoney(f.profit)}</div></div>
-      <div class="fee-row"><div class="fl">Ставка (${baseLabel})</div><div class="fv">${f.feePercent}%</div></div>
+      ${p.fee_plan?['main','co'].map((key,i)=>{
+        const person=findEmployee(i?p.co_employee_id:p.employee_id);
+        return person?'<div class="fee-row"><div class="fl">'+escapeHtml(person.name+' · '+projectFeeLabel(p,key))+'</div><div class="fv">'+fmtMoney(i?f.coFeeAmount:f.mainFeeAmount)+'</div></div>':'';
+      }).join(''):'<div class="fee-row"><div class="fl">Ставка ('+baseLabel+')</div><div class="fv">'+f.feePercent+'%</div></div>'}
       <div class="fee-row total"><div class="fl">Гонорар начислен</div><div class="fv">${fmtMoney(f.feeAmount)}</div></div>
       <div class="fee-row"><div class="fl">Уже выплачено</div><div class="fv">${fmtMoney(f.paid)}</div></div>
       <div class="fee-row remaining"><div class="fl">Осталось выплатить</div><div class="fv">${fmtMoney(f.remaining)}</div></div>
@@ -7108,6 +7165,15 @@ function renderFeeSummaryForProject(p){
   const el = document.getElementById('pf-compensation-summary');
   if(!el || !p) return;
   const f = getProjectFee(p);
+  if(p.fee_plan){
+    el.innerHTML=['main','co'].map((key,i)=>{
+      const person=findEmployee(i?p.co_employee_id:p.employee_id);
+      if(!person)return '';
+      return '<div class="fee-row"><div class="fl">'+escapeHtml(person.name+' · '+projectFeeLabel(p,key))+
+        '</div><div class="fv">'+fmtMoney(i?f.coFeeAmount:f.mainFeeAmount)+'</div></div>';
+    }).join('')+'<div class="fee-row total"><div class="fl">Всего по договору</div><div class="fv">'+fmtMoney(f.feeAmount)+'</div></div>';
+    return;
+  }
   const baseLabel = f.feeBase === 'expenses' ? '% от прямых расходов' : f.feeBase === 'profit' ? '% после прямых расходов' : '% от выручки';
   const hasCoExec = !!p.co_employee_id;
   const expensesNote = '';
@@ -9904,6 +9970,7 @@ const auditEntityLabels = {
   ledger_entry: 'Запись финансов',
 };
 const fieldLabels = {
+  fee_plan:'Услуги и гонорары', co_fee_percent:'% соисполнителя',
   name: 'Название', category_id: 'Категория', status_id: 'Статус', payment_status: 'Оплата',
   employee_id: 'Исполнитель', phone: 'Телефон', address: 'Адрес', price: 'Цена', advance: 'Аванс',
   balance: 'Остаток', expenses: 'Расходы', fee_paid: 'Выплачено гонорара', fee_percent: '% гонорара',
@@ -9915,6 +9982,11 @@ const fieldLabels = {
 
 function fmtAuditValue(field, val){
   if(val === null || val === undefined) return '—';
+  if(field==='fee_plan'&&Array.isArray(val.services)){
+    const basis=r=>r?.kind==='fixed'?fmtMoney(r.amount):r?.kind==='contract'?'Весь договор':val.services.find(s=>s.id===r?.id)?.name;
+    return [...val.services.map(s=>s.name+' · '+fmtMoney(s.amount)),val.main&&'Исполнитель — '+basis(val.main),
+      val.co&&'Соисполнитель — '+basis(val.co)].filter(Boolean).join(', ');
+  }
   if(field === 'category_id'){ const c = findCategory(val); return c?c.name:'—'; }
   if(field === 'status_id'){ const s = findStatus(val); return s?s.name:'—'; }
   if(field === 'employee_id'){ const e = findEmployee(val); return e?e.name:'—'; }
@@ -10210,7 +10282,14 @@ function buildExportRows(){
       'Сумма накладных': site?site.invoiceTotal:'',
       'Сумма работ': site?site.workTotal:'',
       'Прибыль': f.profit,
-      '% гонорара': f.feePercent,
+      '% гонорара': p.fee_plan?.main?.kind==='fixed'?'':f.feePercent,
+      ...(p.fee_plan?{
+        'Услуги договора':p.fee_plan.services.map(s=>s.name+' · '+fmtMoney(s.amount)).join(', '),
+        'Расчёт исполнителя':p.employee_id?projectFeeLabel(p,'main'):'',
+        'Гонорар исполнителя':f.mainFeeAmount,
+        'Расчёт соисполнителя':p.co_employee_id?projectFeeLabel(p,'co'):'',
+        'Гонорар соисполнителя':f.coFeeAmount,
+      }:{}),
       'Гонорар начислен': f.feeAmount,
       'Гонорар выплачен': f.paid,
       'Гонорар остаток': f.remaining,
@@ -15123,8 +15202,8 @@ window.addEventListener('arhittek-data-ready',()=>{
 
 <script src="contract-pricing.js"></script>
 <script src="contract-customer.js"></script>
-<script src="premium.js?v=3149"></script>
-<script src="cash-finance.js"></script>
+<script src="premium.js?v=3156"></script>
+<script src="cash-finance.js?v=3156"></script>
 <script src="app-refresh.js"></script>
 <script src="construction-finance.js"></script>
 <script src="construction-workflow.js"></script>
