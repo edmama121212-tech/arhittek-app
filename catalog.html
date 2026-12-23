@@ -218,7 +218,7 @@ async function useSiteEntry(){
     const source=q.get('utm_source'),medium=q.get('utm_medium');
     const instagram=source==='instagram'&&medium==='comment'&&q.get('utm_campaign')==='arhittek_plans';
     const facebook=source==='facebook'&&['message','comment'].includes(medium);
-    if(!instagram)return false;
+    if(!instagram&&!facebook)return false;
     const route=new URL('https://arhittek.ru/katalog-proektov-domov/?arh_invite=1');
     route.searchParams.set('utm_source',source);
     route.searchParams.set('utm_medium',medium);
