@@ -779,13 +779,14 @@ function buildCardHTML(card){
   return `<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
 <base href="${escapeHtml(new URL('.',document.baseURI).href)}">
+<base href="${escapeHtml(new URL('.',document.baseURI).href)}">
 <link rel="stylesheet" href="mobile-viewport.css">
 <script src="mobile-viewport.js"><\/script>
 <link rel="stylesheet" href="catalog-floors.css">
 <script src="catalog-floors.js"><\/script>
-${["17326","17226","17126","16826","16626","15426","15526","15226","15326","15726","15626","14325","14625","15126","14125","12725","11825","11125","13325"].includes(number) ? `<link rel="stylesheet" href="tours/17326/tour-card.css?v=2">
+${["17326","17226","17126","16826","16626","15426","15526","15226","15326","15726","15626","14325","14625","15126","14125","12725","11825","11125","13325","13525","13225","12825","11025"].includes(number) ? `<link rel="stylesheet" href="tours/17326/tour-card.css?v=2">
 <link rel="stylesheet" href="tours/17326/albums.css">
-<script src="tours/17326/tour-card.js?v=22" defer><\/script>` : ''}
+<script src="tours/17326/tour-card.js?v=26" defer><\/script>` : ''}
 <title>Проект${number ? ' №'+escapeHtml(number) : ''} — ARHITTEK</title>
 <style>
 :root{--blue:#2458a6;--blue-dark:#234975;--blue-light:#E8F3FC;--black:#0A0A0A;--border:#D0D0D0;--border-soft:#DCDCDC;--text-primary:#1A1A1A;--text-sub:#47596e;--text-label:#47596e;}
