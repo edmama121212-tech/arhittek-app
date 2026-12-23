@@ -20,6 +20,7 @@ const clone = v => JSON.parse(JSON.stringify(v));
 const server = { assignments: {}, calls: [], nextSave: null, nextRead: null };
 // The server contract returns every known position, with null for vacancies.
 const slotIds = ('ceo commercial-director marketing-lead smm ads seo content leads sales-lead sales-1 sales-2 client-care crm operations-director architecture-lead architect-1 architect-2 architect-3 structural mep bim exterior-visual catalog interior-lead interior-1 interior-2 interior-visual interior-drafts interior-procurement author-supervision construction-lead construction-pm foreman-1 foreman-2 estimator supply crew-lead finance-director accountant financial-analyst management-accounting hr office lawyer records it-lead developer automation sysadmin it-support quality-lead architecture-review interior-review site-supervision complaints').split(' ');
+const visibleSlots = 'ceo marketing-lead smm sales-1 sales-2 architect-1 architect-2 structural catalog interior-1 interior-2 foreman-1 foreman-2 estimator accountant'.split(' ');
 const snapshot = () => ({ assignments: Object.fromEntries(slotIds.map(slot => [slot, server.assignments[slot] ?? null])) });
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(test, label) {
@@ -93,11 +94,15 @@ function app(initialOwner = true) {
   check(!a.activeNameVisible() && a.selects().every(s => s.disabled || s.options.length <= 1), 'non-owner must not see the roster');
   a.dom.window.close();
 
+  server.assignments['commercial-director'] = owner; // Retired role stays stored, not counted.
   a = app();
   a.open(); a.refresh();
   await until(() => a.selects().some(s => !s.disabled && a.activeOptions(s).includes(architect)), 'owner chart failed to initialize');
-  check(a.selects().length === slotIds.length, 'the full target company structure is represented by all 55 distinct staffed/vacant slots');
-  assert.deepEqual(a.selects().map(s => s.dataset.orgSlot), slotIds, 'stable reporting structure and ordering'); count++;
+  check(a.selects().length === 15, 'the compact structure shows exactly 15 staffed/vacant slots');
+  assert.deepEqual(a.selects().map(s => s.dataset.orgSlot), visibleSlots, 'stable reporting structure and ordering'); count++;
+  check(a.chart.querySelectorAll('.org-branch').length === 4, 'four reporting branches');
+  check(a.d.getElementById('org-stats').textContent === 'Занято 0 из 15 · Вакансий 15', 'retired role is not counted');
+  check(server.assignments['commercial-director'] === owner, 'retired assignment stays stored');
   check(new Set(a.selects().map(s => s.dataset.orgSlot)).size === a.selects().length, 'each seat has a distinct stable key');
   const eligible = a.selects().filter(s => !s.disabled && a.activeOptions(s).includes(architect) && a.activeOptions(s).includes(designer));
   check(eligible.length >= 2, 'at least two positions accept active employees');

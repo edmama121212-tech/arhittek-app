@@ -5,28 +5,24 @@
   if(!group||!root)return;
   const chart=root.querySelector('#org-chart'), status=root.querySelector('#org-status'), stats=root.querySelector('#org-stats'), refresh=root.querySelector('#org-refresh');
   const CEO=['ceo','Генеральный директор'];
+  // Keep the existing RPC slot keys. Retired planning slots remain stored server-side
+  // so reducing the chart never destroys an owner's earlier appointments.
   const branches=[
-    {title:'Коммерческий блок',color:'commercial',lead:['commercial-director','Коммерческий директор'],departments:[
-      {title:'Маркетинг',lead:['marketing-lead','Руководитель маркетинга'],roles:[['smm','SMM-специалист'],['ads','Специалист по рекламе'],['seo','SEO-специалист'],['content','Контент-мейкер'],['leads','Специалист по лидогенерации']]},
-      {title:'Продажи',lead:['sales-lead','Руководитель отдела продаж'],roles:[['sales-1','Менеджер по продажам № 1'],['sales-2','Менеджер по продажам № 2'],['client-care','Менеджер по сопровождению клиентов'],['crm','CRM-администратор']]}
+    {title:'Продажи и маркетинг',color:'commercial',roles:[
+      ['marketing-lead','Маркетолог / реклама'],['smm','SMM-специалист'],
+      ['sales-1','Менеджер продаж 1'],['sales-2','Менеджер продаж 2']
     ]},
-    {title:'Производственный блок',color:'production',lead:['operations-director','Операционный директор'],departments:[
-      {title:'Архитектура',lead:['architecture-lead','Главный архитектор'],roles:[['architect-1','Архитектор № 1'],['architect-2','Архитектор № 2'],['architect-3','Архитектор № 3'],['structural','Инженер-конструктор'],['mep','Инженер инженерных систем'],['bim','BIM-специалист / чертёжник'],['exterior-visual','3D-визуализатор'],['catalog','Специалист по готовым проектам']]},
-      {title:'Дизайн интерьера',lead:['interior-lead','Главный дизайнер'],roles:[['interior-1','Дизайнер интерьера № 1'],['interior-2','Дизайнер интерьера № 2'],['interior-visual','3D-визуализатор интерьера'],['interior-drafts','Чертёжник'],['interior-procurement','Комплектатор'],['author-supervision','Специалист авторского надзора']]},
-      {title:'Строительство и ремонт',lead:['construction-lead','Руководитель строительства'],roles:[['construction-pm','Руководитель проектов'],['foreman-1','Прораб № 1'],['foreman-2','Прораб № 2'],['estimator','Сметчик'],['supply','Снабженец'],['crew-lead','Руководитель рабочих бригад / субподрядчиков']]}
+    {title:'Проектирование',color:'production',roles:[
+      ['architect-1','Архитектор 1'],['architect-2','Архитектор 2'],
+      ['structural','Инженер-конструктор'],['catalog','3D / каталог'],
+      ['interior-1','Дизайнер 1'],['interior-2','Дизайнер 2']
     ]},
-    {title:'Финансы и администрация',color:'finance',lead:['finance-director','Финансово-административный директор'],departments:[
-      {title:'Финансы',roles:[['accountant','Главный бухгалтер'],['financial-analyst','Финансовый аналитик'],['management-accounting','Специалист по управленческому учёту']]},
-      {title:'Администрация',roles:[['hr','HR-менеджер'],['office','Офис-менеджер'],['lawyer','Юрист'],['records','Делопроизводитель']]}
+    {title:'Строительство',color:'construction',roles:[
+      ['foreman-1','Прораб 1'],['foreman-2','Прораб 2'],['estimator','Сметчик / снабжение']
     ]},
-    {title:'IT и автоматизация',color:'digital',lead:['it-lead','Руководитель IT и цифровых продуктов'],departments:[
-      {title:'Цифровые продукты',roles:[['developer','Разработчик приложения и сайта'],['automation','Специалист по автоматизации и ИИ'],['sysadmin','Администратор информационных систем'],['it-support','Специалист технической поддержки']]}
-    ]},
-    {title:'Контроль качества',color:'quality',lead:['quality-lead','Руководитель контроля качества'],departments:[
-      {title:'Независимый контроль',roles:[['architecture-review','Специалист по проверке архитектурных проектов'],['interior-review','Специалист по проверке дизайн-проектов'],['site-supervision','Инженер технического надзора'],['complaints','Специалист по работе с рекламациями']]}
-    ]}
+    {title:'Финансы',color:'finance',roles:[['accountant','Бухгалтер']]}
   ];
-  const slots=[CEO,...branches.flatMap(b=>[b.lead,...b.departments.flatMap(d=>[...(d.lead?[d.lead]:[]),...d.roles])])];
+  const slots=[CEO,...branches.flatMap(b=>b.roles)];
   let actor=null, assignments=null, reading=null, pending=false, generation=0, peopleSignature='';
   function owner(){return typeof isOwner==='function'&&isOwner()&&typeof session!=='undefined'&&!!session?.token;}
   function current(token,g){return owner()&&session.token===token&&actor===token&&generation===g;}
@@ -59,15 +55,16 @@
     const label=node('label','org-role',title);
     label.htmlFor='org-slot-'+id;
     const select=node('select','org-picker');select.id=label.htmlFor;select.dataset.orgSlot=id;
-    const empty=node('option','', 'Вакансия — назначить');empty.value='';select.append(empty);
+    const empty=node('option','', 'Вакансия');empty.value='';select.append(empty);
     for(const employee of people){
-      const option=node('option','',employee.name+(employee.role?' · '+employee.role:''));
-      option.value=employee.id;select.append(option);
+      const option=node('option','',employee.name);
+      option.value=employee.id;option.title=employee.role?employee.name+' · '+employee.role:employee.name;select.append(option);
     }
     if(selected&&!people.some(e=>e.id===selected)){
       const opt=node('option','','Сотрудник недоступен в списке');opt.value=selected;opt.disabled=true;select.append(opt);
     }
     select.value=selected||'';select.disabled=pending||!!reading;
+    select.title=people.find(e=>e.id===selected)?.name||'Вакансия';
     select.setAttribute('aria-label',title);
     card.append(label,select);
     return card;
@@ -78,23 +75,17 @@
     const people=staff();
     peopleSignature=JSON.stringify(people.map(e=>[e.id,e.name,e.role]));
     const filled=slots.filter(([k])=>assignments[k]!==null).length;
-    stats.textContent=filled+' из '+slots.length+' должностей занято · '+(slots.length-filled)+' вакансий';
+    stats.textContent='Занято '+filled+' из '+slots.length+' · Вакансий '+(slots.length-filled);
     const tree=node('div','org-tree');
     const executive=node('div','org-executive');executive.append(slotCard(CEO,people,true));tree.append(executive);
     const blocks=node('div','org-branches');
     for(const b of branches){
       const branch=node('section','org-branch org-'+b.color);
-      const heading=node('h3','org-branch-title',b.title);branch.append(heading,slotCard(b.lead,people,true));
-      const departments=node('div','org-departments');
-      for(const d of b.departments){
-        const department=node('section','org-department');
-        department.append(node('h4','org-department-title',d.title));
-        if(d.lead)department.append(slotCard(d.lead,people,true));
-        const roles=node('div','org-roles');
-        for(const r of d.roles)roles.append(slotCard(r,people));
-        department.append(roles);departments.append(department);
-      }
-      branch.append(departments);blocks.append(branch);
+      const heading=node('h3','org-branch-title',b.title);
+      branch.append(heading);
+      const roles=node('div','org-roles');
+      for(const r of b.roles)roles.append(slotCard(r,people));
+      branch.append(roles);blocks.append(branch);
     }
     tree.append(blocks);chart.replaceChildren(tree);
     refresh.disabled=pending||!!reading;

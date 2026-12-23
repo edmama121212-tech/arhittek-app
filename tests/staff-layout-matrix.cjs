@@ -712,7 +712,7 @@ async function auditProfile(browser, engine, profile, report) {
             }
             if (await group.locator('#org-structure').count()) {
               await group.locator('select[data-org-slot="ceo"]').waitFor({ state: 'visible' });
-              assert.equal(await group.locator('select[data-org-slot]').count(), 55);
+              assert.equal(await group.locator('select[data-org-slot]').count(), 15);
               await assertFits(group.locator('#org-structure'), width);
             }
             await assertFits(group, width);
@@ -731,8 +731,14 @@ async function auditProfile(browser, engine, profile, report) {
       await ceo.waitFor({ state: 'visible' });
       assert.equal(await ceo.inputValue(), 'admin');
       assert.equal(await architect.inputValue(), 'org-layout-employee');
-      assert.equal(await chart.locator('select[data-org-slot]').count(), 55);
+      assert.equal(await chart.locator('select[data-org-slot]').count(), 15);
       await assertFits(chart, width);
+      assert.equal(await chart.locator('.org-branch').count(), 4);
+      const geometry = await chart.evaluate(root => [...root.querySelectorAll('.org-slot')].map(slot => {
+        const a = slot.getBoundingClientRect(), b = slot.querySelector('select').getBoundingClientRect();
+        return b.left >= a.left && b.right <= a.right + 1 && b.top >= a.top && b.bottom <= a.bottom + 1;
+      }));
+      assert.ok(geometry.every(Boolean), 'all employee pickers fit inside their own cells');
       await sales.selectOption('org-layout-employee');
       await page.waitForFunction(() => document.getElementById('org-status').dataset.kind === 'success');
       assert.equal(await sales.inputValue(), 'org-layout-employee');
