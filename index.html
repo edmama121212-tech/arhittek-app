@@ -31,7 +31,7 @@
 <script src="catalog-ocr.js"></script>
 <script src="catalog-pdf.js"></script>
 <link rel="stylesheet" href="catalog-pdf.css">
-<script src="project-budget.js"></script>
+<script src="project-budget.js?v=3158"></script>
 <script src="financial-journal.js"></script>
 <script src="landscape-brief.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -598,7 +598,7 @@
 #view-kp .kp-saving-row{background:var(--green-soft);padding:9px 8px;gap:8px}
 #view-kp .kp-saving-row :is(.fl,.fv){font-size:15px;color:var(--green);font-weight:700}
 </style>
-<link rel="stylesheet" href="premium.css">
+<link rel="stylesheet" href="premium.css?v=3158">
 <style id="employee-access-visibility">
 html[data-access="locked"] .view,html[data-access="locked"] .nav-btn,
 html:not([data-access="owner"]) #view-finance,html:not([data-access="owner"]) #view-timesheet,
@@ -837,6 +837,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       <button class="btn btn-primary" id="openPriceListBtn" style="padding:18px 8px;font-size:13px;line-height:1.3;height:auto;">💳<br>Прайс для клиента</button>
       <button class="btn btn-primary" id="exportXlsxBtn" style="padding:18px 8px;font-size:13px;line-height:1.3;height:auto;">📊<br>Excel</button>
       <button class="btn btn-secondary" id="openTimesheetBtn" style="padding:18px 8px;font-size:13px;line-height:1.3;height:auto;">🗓<br>Табель заработка сотрудников</button>
+      <button class="btn btn-secondary" id="openOrgStructureBtn" type="button" style="grid-column:1/-1;padding:18px 8px;font-size:13px;line-height:1.4;height:auto;">Оргструктура компании</button>
       <button class="btn btn-secondary" id="openFamilyTreeBtn" style="grid-column:1/-1;padding:18px 8px;font-size:13px;line-height:1.4;height:auto;">🌳<br>Родословное древо Жоба<br><span style="font-size:10px;opacity:.65;">Личный семейный архив</span></button>
     </div>
 
@@ -897,12 +898,28 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       </div>
       <button class='btn btn-secondary' id='addCategoryBtn'>+ Добавить категорию</button>
 </div></details>
-<details class="studio-group" id="studio-construction"><summary><span><strong>Строительные объекты</strong><small>Список объектов, вкладки и наценка</small></span></summary><div class="studio-group-body">
+<details class="studio-group" id="studio-construction"><summary><span><strong>Строительные объекты</strong><small>Вкладки, наценка, этапы и подэтапы</small></span></summary><div class="studio-group-body">
 <div class="studio-option"><label for="pref-objectTab">При открытии объекта</label><select id="pref-objectTab" data-studio-key="objectTab"><option value="materials">Материалы</option><option value="works">Работы</option><option value="photos">Фото</option></select></div>
 <div class="studio-option"><label for="pref-objectCompleted">Завершённые объекты в общем списке</label><input type="checkbox" role="switch" id="pref-objectCompleted" data-studio-key="objectCompleted"></div>
 <div class="studio-option"><label for="pref-objectAddress">Адрес в списке объектов</label><input type="checkbox" role="switch" id="pref-objectAddress" data-studio-key="objectAddress"></div>
 <div class="studio-option"><label for="pref-objectCosts">Подробные расходы в списке владельца</label><input type="checkbox" role="switch" id="pref-objectCosts" data-studio-key="objectCosts"></div>
 <div class="studio-option"><label for="pref-objectMarkup">Наценка для новых объектов, %<small>Ставка подставляется в карточку нового строительного объекта.</small></label><span class="studio-entry"><input type="number" id="pref-objectMarkup" data-studio-key="objectMarkup" min="0" max="100" step="0.01" required inputmode="decimal" aria-label="Наценка для новых объектов, %"><button type="button" data-save-pref="objectMarkup" aria-label="Сохранить: Наценка для новых объектов, %">Сохранить</button></span></div>
+<section id="cs-editor" aria-labelledby="cs-title" hidden>
+  <h2 id="cs-title">Этапы и подэтапы</h2>
+  <p>Общий список для накладных и работ. В объектах со сметой доступны только этапы из неё.</p>
+  <form id="cs-form">
+    <label for="cs-parent">Куда добавить</label>
+    <select id="cs-parent" disabled><option value="">Новый этап</option></select>
+    <small id="cs-selection" class="cs-selection"></small>
+    <label for="cs-name">Название</label>
+    <div class="cs-entry">
+      <input id="cs-name" type="text" maxlength="100" placeholder="Например, Фасады" autocomplete="off" disabled>
+      <button id="cs-add" type="submit" class="btn btn-primary" disabled>Добавить этап</button>
+    </div>
+  </form>
+  <div id="cs-status" role="status" aria-live="polite"></div>
+  <div id="cs-list"></div>
+</section>
 </div></details>
 <details class="studio-group" id="studio-catalog"><summary><span><strong>Каталог</strong><small>Карточки, клиентские ссылки, WhatsApp и цены</small></span></summary><div class="studio-group-body">
 <div class="studio-option"><label for="pref-catalogStats">Сводка по этажности и стилю в приложении</label><input type="checkbox" role="switch" id="pref-catalogStats" data-studio-key="catalogStats"></div>
@@ -939,6 +956,13 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
 <button type="button" class="studio-action" data-finance-tool="history">История операций</button>
 <button type="button" class="studio-action" data-finance-tool="calendar">Календарь платежей</button>
 <button type="button" class="studio-action" data-finance-tool="settings">Настройки учёта</button>
+</div></details>
+<details class="studio-group" id="studio-org"><summary><span><strong>Оргструктура компании</strong><small>Подразделения, сотрудники и вакансии</small></span></summary><div class="studio-group-body">
+  <section id="org-structure" aria-label="Организационная структура ARHITTEK">
+    <div class="org-topline"><div><strong id="org-stats"></strong><p>Назначайте сотрудников в ячейках. Совмещение возможно. Права доступа не меняются.</p></div><button id="org-refresh" type="button" disabled>Обновить</button></div>
+    <div id="org-status" role="status" aria-live="polite"></div>
+    <div id="org-chart"></div>
+  </section>
 </div></details>
 <details class="studio-group" id="studio-employees"><summary><span><strong>Сотрудники и доступ</strong><small>Команда, должности и права</small></span></summary><div class="studio-group-body">
       <div class='section-label'><span class='lbl-text'>Сотрудники</span><span class='section-label-line'></span></div>
@@ -1770,6 +1794,30 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       </div>
     </div>
 
+    <div id="pf-sale" hidden>
+      <div class="field">
+        <label for="pf-sale-kind">Тип заказа</label>
+        <select id="pf-sale-kind">
+          <option value="">Без привязки к каталогу</option>
+          <option value="revision">Готовый проект с корректировкой</option>
+          <option value="ready">Готовый проект без корректировки</option>
+        </select>
+      </div>
+      <div id="pf-sale-picker" hidden>
+        <div id="pf-sale-current" hidden>
+          <span id="pf-sale-title"></span>
+          <button type="button" id="pf-sale-change" aria-controls="pf-sale-options">Заменить</button>
+        </div>
+        <div id="pf-sale-options">
+          <label for="pf-sale-search">Проект из каталога</label>
+          <input type="search" id="pf-sale-search" autocomplete="off" placeholder="Номер или название" aria-controls="pf-sale-results">
+          <div id="pf-sale-results" role="group" aria-label="Проекты из каталога"></div>
+        </div>
+        <p id="pf-sale-note" role="status"></p>
+        <button type="button" id="pf-sale-retry" hidden>Повторить загрузку</button>
+      </div>
+    </div>
+
     <div class="field">
       <label id="pf-name-label" for="pf-name">Название без номера</label>
       <div id="pf-number-prefix" class="project-number-prefix" aria-live="polite" hidden></div>
@@ -2039,6 +2087,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       <button type="button" aria-label="Закрыть накладную" class="sheet-close" onclick="closeInvoiceSheet()" style="background:none;border:none;color:var(--text-dim);font-size:22px;cursor:pointer;">✕</button>
     </div>
 
+    <div data-invoice-progress role="status"></div>
     <!-- Фото накладной -->
     <div id="invSheet-photo-wrap" style="margin-bottom:14px;display:none;">
       <button type="button" id="invSheet-pdf-link" onclick="openInvoicePdf()" style="display:none;">Открыть PDF</button>
@@ -2050,18 +2099,18 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
 
     <div class="field-row">
       <div class="field">
-        <label>Номер накладной</label>
+        <label for="invSheet-number">Номер накладной</label>
         <input type="text" id="invSheet-number" placeholder="напр. БИ 14.04.26">
       </div>
       <div class="field">
-        <label>Дата накладной</label>
+        <label for="invSheet-date">Дата накладной</label>
         <input type="date" id="invSheet-date">
       </div>
     </div>
 
     <div class="field-row">
       <div class="field">
-        <label>Тип</label>
+        <label for="invSheet-type">Тип</label>
         <select id="invSheet-type">
           <option value="Материал">Материал</option>
           <option value="Работа">Работа</option>
@@ -2071,18 +2120,19 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
         </select>
       </div>
       <div class="field">
-        <label>Сумма, ₽</label>
+        <label for="invSheet-amount">Сумма, ₽</label>
         <input type="number" id="invSheet-amount" min="0.01" step="0.01" placeholder="0">
       </div>
     </div>
 
+    <div class="field" id="ecEditInvoice" hidden></div>
     <div class="field">
-      <label>Категория</label>
+      <label for="invSheet-category">Категория</label>
       <input type="text" id="invSheet-category" placeholder="например: Кирпич">
     </div>
 
     <div class="field">
-      <label>Описание</label>
+      <label for="invSheet-desc">Описание</label>
       <textarea rows="3" id="invSheet-desc" placeholder="что куплено / какая работа"></textarea>
     </div>
 
@@ -2094,7 +2144,7 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
     <p class="note">Прямая оплата учитывается в стоимости работ и материалов. Списание из бюджета объекта — 0 ₽.</p>
 
     <div class="field">
-      <label>Документы и фотографии</label>
+      <label for="invSheet-photo-input">Документы и фотографии</label>
       <label for="invSheet-photo-input" class="photo-upload-label" style="display:block;text-align:center;padding:24px;margin-bottom:8px;border:1px dashed var(--blue);border-radius:8px;" ondragover="event.preventDefault();event.stopPropagation();this.style.background='rgba(40,88,161,.12)'" ondragleave="this.style.background=''" ondrop="this.style.background='';invoiceDocumentDrop(event,'invSheet-photo-input')">Перетащите документ сюда или нажмите для выбора<br>PDF, JPG, JPEG, PNG · до 25 МБ</label>
       <div style="display:flex;gap:8px;margin-bottom:6px;">
         <label class="photo-upload-label" style="flex:1;margin:0;" for="invSheet-photo-input">📁 Выбрать файл</label>
@@ -2103,11 +2153,13 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       <input type="file" id="invSheet-photo-input" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" style="display:none;" onchange="onInvSheetPhotoChange(this)">
       <input type="file" id="invSheet-camera-input" accept="image/*" capture="environment" style="display:none;" onchange="handleInvoicePhotoCapture(this,'invSheet-photo-input')">
       <span id="invSheet-photo-name" style="font-size:11px;color:var(--text-dim);"></span>
+      <div class="invoice-scan-note" role="status"></div>
     </div>
 
     <p class="note" id="invSheet-delete-status" role="status" hidden></p>
     <button type="button" class="btn btn-secondary" id="invSheet-payment" hidden>Записать расход из бюджета</button>
-    <div class="sheet-actions">
+    <div class="sheet-actions invoice-entry-actions">
+      <button type="button" class="btn btn-secondary" data-invoice-cancel onclick="document.querySelector('#invoiceSheet .sheet-close').click()">Отмена</button>
       <button type="button" class="btn btn-primary" onclick="saveInvoiceSheet()">💾 Сохранить</button>
       <button type="button" class="btn btn-danger" aria-describedby="invSheet-delete-status" onclick="deleteInvoiceSheet()">🗑 Удалить</button>
     </div>
@@ -2708,6 +2760,7 @@ function clearPrivateWindows(){
     layer.dataset.dirty='0';
   }
   window.ARHITTEKSchedule?.clear?.();
+  window.ARHITTEKEstimate?.clear?.();
   window.ARHITTEKConstructionOperations?.clear?.();
   if(typeof closeInvoiceSheet==='function'&&document.getElementById('invoiceSheetOverlay'))closeInvoiceSheet();
   for(const dialog of document.querySelectorAll('dialog[open]')){
@@ -2723,6 +2776,7 @@ function clearPrivateWindows(){
   if(session&&typeof clearPrivateCatalog==='function')clearPrivateCatalog();
 }
 function clearPrivateState(){
+  window.ARHITTEKOrgStructure?.reset();
   resetStudioPreferences();
   resetProjectNumberDraft();
   clearProjectNumbers();
@@ -2788,7 +2842,7 @@ function applyAccessVisibility(){
   window.ARHITTEKFinanceChat?.syncAccess();
   for(const nav of document.querySelectorAll('.nav-btn[data-view]'))nav.style.display=canAccessView(nav.dataset.view)?'':'none';
   for(const id of ['openKpBtn','openContractsBtn']){const el=document.getElementById(id);if(el)el.style.display=canUseDocuments()?'':'none';}
-  for(const id of ['openCompanyBtn','openPriceListBtn','exportXlsxBtn','openTimesheetBtn','settingsBtn','more-admin-sections','openFamilyTreeBtn','cardViewerPdfBtn']){
+  for(const id of ['openCompanyBtn','openPriceListBtn','exportXlsxBtn','openTimesheetBtn','settingsBtn','more-admin-sections','openFamilyTreeBtn','openOrgStructureBtn','cardViewerPdfBtn']){
     const el=document.getElementById(id);if(el)el.style.display=isOwner()?'':'none';
   }
   const active=document.querySelector('.view.active');
@@ -3633,6 +3687,7 @@ function resetStudioPreferences(){
   studioDirty.clear();
   studioPending.clear();
   studioPrefs = {...studioDefaults};
+  resetConstructionStages();
   paintStudioTheme();
   paintStudioControls();
   studioStatus('');
@@ -3643,6 +3698,7 @@ function acceptStudioPreferences(data){
   const changed = studioRevision !== data.revision;
   studioRevision = data.revision;
   studioPrefs = {...studioDefaults, ...data.prefs};
+  if(changed) paintConstructionStages();
   paintStudioTheme();
   paintStudioControls();
   if(changed && hasVerifiedAccess()){
@@ -3759,6 +3815,134 @@ studioSearch.addEventListener('input',()=>{
   document.getElementById('studio-empty').hidden = matches > 0;
 });
 paintStudioTheme();
+
+// The shared directory contains names only. A document keeps its readable label
+// even when a standalone stage later acquires its first child.
+function constructionStageGroups(){
+  return Array.isArray(studioPrefs.constructionStages) ? studioPrefs.constructionStages : [];
+}
+const stageEditor = document.getElementById('cs-editor');
+const stageParent = document.getElementById('cs-parent');
+const stageName = document.getElementById('cs-name');
+const stageSubmit = document.getElementById('cs-add');
+const stageFeedback = document.getElementById('cs-status');
+const stageDirectory = document.getElementById('cs-list');
+let stageSaving = false;
+
+function resetConstructionStages(){
+  stageSaving = false;
+  stageEditor.hidden = true;
+  stageName.value = stageFeedback.textContent = '';
+  document.getElementById('cs-selection').textContent = '';
+  stageParent.replaceChildren(stageParent.options[0]);
+  stageDirectory.replaceChildren();
+  stageParent.disabled = stageName.disabled = stageSubmit.disabled = true;
+}
+function stageEditorMode(){
+  const child = !!stageParent.value;
+  const selected = stageParent.selectedOptions[0]?.textContent || '';
+  document.getElementById('cs-selection').textContent = selected.length>23 ? selected : '';
+  stageName.placeholder = child ? 'Название подэтапа' : 'Например, Фасады';
+  stageSubmit.textContent = stageSaving ? 'Сохранение…' : child ? 'Добавить подэтап' : 'Добавить этап';
+  stageParent.disabled = stageName.disabled = stageSubmit.disabled = stageSaving || !isOwner() || !constructionStageGroups().length;
+}
+function paintConstructionStages(){
+  const groups = constructionStageGroups();
+  if(!isOwner() || !groups.length) resetConstructionStages();
+  else {
+    stageEditor.hidden = false;
+    const selected = stageParent.value;
+    const open = new Set([...stageDirectory.querySelectorAll('details[open]')].map(d=>d.dataset.number));
+    stageParent.replaceChildren(stageParent.options[0]);
+    const parents = document.createElement('optgroup');
+    parents.label = 'Подэтап в разделе';
+    stageParent.append(parents);
+    const list = document.createDocumentFragment();
+    groups.forEach(({name,items},index)=>{
+      const number = String(index+1);
+      const title = number + '. ' + name;
+      parents.append(new Option(title,number));
+      const section = document.createElement('details');
+      section.dataset.number = number;
+      section.open = open.has(number);
+      const summary = document.createElement('summary');
+      const count = document.createElement('span');
+      count.textContent = String(items.length);
+      summary.append(title,count);
+      section.append(summary);
+      items.forEach((item,i)=>{
+        const row = document.createElement('div');
+        row.textContent = number+'.'+(i+1)+' · '+item;
+        section.append(row);
+      });
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'ec-link';
+      add.textContent = '+ Добавить подэтап';
+      add.setAttribute('aria-label','Добавить подэтап в раздел «'+name+'»');
+      add.onclick = ()=>{
+        if(stageParent.disabled) return;
+        stageParent.value = number;
+        stageParent.dispatchEvent(new Event('change'));
+        stageName.focus();
+        stageName.scrollIntoView({block:'center'});
+      };
+      section.append(add);
+      list.append(section);
+    });
+    stageParent.value = selected;
+    stageDirectory.replaceChildren(list);
+    stageEditorMode();
+  }
+  window.ARHITTEKEstimate?.refreshDefaults?.();
+}
+stageParent.onchange = ()=>{
+  stageFeedback.textContent = '';
+  stageEditorMode();
+};
+stageName.oninput = ()=>{stageFeedback.textContent = '';};
+document.getElementById('cs-form').onsubmit = async event=>{
+  event.preventDefault();
+  if(stageSaving || !isOwner() || studioRevision < 0 || stageParent.disabled) return;
+  const name = stageName.value.trim().replace(/\s+/gu,' ');
+  const parent = Number(stageParent.value) || null;
+  const groups = constructionStageGroups();
+  const names = parent ? groups[parent-1]?.items : groups.map(g=>g.name);
+  if(!name || !names){
+    stageFeedback.textContent = 'Введите название.';
+    stageName.focus();
+    return;
+  }
+  const matches = text=>text.toLocaleLowerCase('ru')===name.toLocaleLowerCase('ru');
+  if(names.some(matches)){
+    stageFeedback.textContent = parent ? 'Такой подэтап уже есть в этом разделе.' : 'Такой этап уже есть в списке.';
+    stageName.select();
+    return;
+  }
+  const token = session.token;
+  stageSaving = true;
+  stageEditorMode();
+  stageFeedback.textContent = 'Сохранение…';
+  try {
+    const {data,error} = await sb.rpc('add_construction_stage',{p_parent:parent,p_name:name});
+    if(!isOwner() || session.token!==token || studioActor!==token) return;
+    if(error) throw error;
+    acceptStudioPreferences(data);
+    const saved = constructionStageGroups();
+    const group = parent || saved.findIndex(g=>matches(g.name))+1;
+    const index = parent ? saved[group-1]?.items.findIndex(matches) : 0;
+    if(!group || !(index>=0)) throw Error('Нет подтверждения');
+    const number = parent ? group+'.'+(index+1) : group;
+    stageFeedback.textContent = (parent ? 'Добавлен подэтап ' : 'Добавлен этап ')+number+' · '+name;
+    stageName.value = '';
+    stageDirectory.querySelector('[data-number="'+group+'"]').open = true;
+  } catch(error) {
+    if(studioActor===token) stageFeedback.textContent = error?.code==='42501' ?
+      'Добавлять этапы может только владелец.' : 'Не удалось подтвердить сохранение. Повторите попытку.';
+  } finally {
+    if(studioActor===token){stageSaving = false;stageEditorMode();}
+  }
+};
 // ============================================================
 // DATA LOADING
 // ============================================================
@@ -4158,6 +4342,10 @@ function renderAll(){
   renderEmployeeFilters();
   renderConstrStatusFilters();
   renderProjects();
+  if(isOwner()&&cardsData.length){
+    if(document.getElementById('cardViewerOverlay').style.display==='flex')updateCardViewerCounter();
+    else renderCardsList();
+  }
   renderConstruction();
   if(currentObjectId&&document.getElementById('view-object').classList.contains('active')){
     const project=state.projects.find(p=>p.id===currentObjectId);
@@ -5055,6 +5243,137 @@ async function createProjectDraft(payload){
   if(existing)return existing;
   throw result.error||new Error('Не получено подтверждение создания проекта');
 }
+// Catalog sales are order metadata. Never put counts into the public card or PDF.
+function catalogSales(){
+  const sales=new Map();
+  if(!isOwner())return sales;
+  for(const p of state.projects||[]){
+    if(p.deleted_at||!p.catalog_card_id)continue;
+    const count=sales.get(p.catalog_card_id)||{total:0,revised:0};
+    count.total++;
+    if(p.catalog_with_revision)count.revised++;
+    sales.set(p.catalog_card_id,count);
+  }
+  return sales;
+}
+function catalogSalesText(sale){
+  if(!sale)return '';
+  const n=sale.total;
+  return n+' '+(n%100>=11&&n%100<=14?'продаж':n%10===1?'продажа':n%10>=2&&n%10<=4?'продажи':'продаж');
+}
+
+const projectSale=(()=>{
+  const el=id=>document.getElementById('pf-sale'+(id?'-'+id:''));
+  const category=document.getElementById('pf-category'),name=document.getElementById('pf-name');
+  const kind=el('kind'),search=el('search'),results=el('results'),change=el('change');
+  const enabled=()=>isOwner()&&projectNumberSeries(category.value)==='architecture';
+  const active=()=>enabled()&&!!kind.value;
+  let generation=0,selected='',options=null,loading=false,error=false,choosing=false,generated='';
+  const normalize=s=>String(s||'').trim().toLowerCase().replace(/ё/g,'е').replace(/№\s*/g,'');
+  const summary=card=>{
+    const area=CatalogFloors.catalogAreaText(card.total_area);
+    return [card.floors?card.floors+' эт.':'',area&&area!=='—'?area+' м²':''].filter(Boolean).join(' · ');
+  };
+  function defaultName(card){
+    const number=card&&catalogProjectNumber(card);
+    return card?'Готовый проект '+(number?'№'+number:catalogListTitle(card))+
+      (kind.value==='revision'?' с корректировкой':''):'';
+  }
+  function suggestName(){
+    if(name.value&&name.value!==generated)return;
+    generated=defaultName(active()&&options?.find(c=>c.id===selected));
+    name.value=generated;
+  }
+  function searchCards(){
+    results.replaceChildren();
+    if(!options||!choosing)return;
+    const terms=normalize(search.value).split(/\s+/).filter(Boolean);
+    const matches=options.filter(c=>terms.every(t=>normalize(catalogListTitle(c)).includes(t)));
+    for(const card of matches){
+      const button=document.createElement('button'),title=document.createElement('span'),details=document.createElement('small');
+      button.type='button';button.dataset.saleCard=card.id;
+      title.textContent=catalogListTitle(card);details.textContent=summary(card);button.append(title,details);
+      results.append(button);
+    }
+    results.scrollTop=0;
+    el('note').textContent=matches.length?'Выберите дом. Один сохранённый заказ считается одной продажей.':
+      options.length?'Совпадений нет. Проверьте номер или название.':'В каталоге пока нет проектов.';
+  }
+  function render(){
+    el('').hidden=!enabled();el('picker').hidden=!active();
+    if(!active())return;
+    const card=options?.find(c=>c.id===selected);
+    el('current').hidden=!selected;
+    el('title').textContent=card?catalogListTitle(card):options?'Проект в архиве':'Привязанный проект';
+    el('options').hidden=!choosing;
+    change.textContent=choosing?'Отмена':'Заменить';
+    change.setAttribute('aria-expanded',String(choosing));
+    search.disabled=!options;
+    el('retry').hidden=!error;
+    el('note').textContent=error?'Не удалось загрузить каталог. Сохранённая привязка не изменена.':
+      loading?'Загружаем каталог…':card?'Один заказ считается одной продажей.':
+      'Выберите другой дом или оставьте текущую привязку.';
+    searchCards();
+  }
+  async function load(){
+    if(!active()||loading||options)return;
+    const ticket=++generation,token=session?.token;
+    loading=true;error=false;render();
+    try{
+      const data=await fetchAllRows(()=>sb.from('project_cards')
+        .select('id,project_number,title,total_area,floors',{count:'exact'}).is('deleted_at',null).order('id'));
+      if(ticket!==generation||token!==session?.token||!isOwner())return;
+      if(data.error)throw data.error;
+      options=(data.data||[]).slice().sort(CatalogFloors.compareCards(studioPrefs.catalogOrder));
+      if(selected&&name.value===defaultName(options.find(c=>c.id===selected)))generated=name.value;
+    }catch(e){if(ticket===generation)error=true;}
+    finally{
+      if(ticket===generation&&token===session?.token&&isOwner()){loading=false;render();}
+    }
+  }
+  function reset(){
+    generation++;options=null;loading=error=choosing=false;
+    selected=generated=search.value=kind.value='';
+    el('').hidden=true;el('picker').hidden=true;el('title').textContent='';results.replaceChildren();
+  }
+  function open(p){
+    reset();
+    if(p?.catalog_card_id&&isOwner()){
+      selected=p.catalog_card_id;kind.value=p.catalog_with_revision?'revision':'ready';
+    }
+    render();void load();
+  }
+  function update(){
+    choosing=!selected;search.value='';suggestName();render();void load();
+  }
+  category.addEventListener('change',update);
+  kind.addEventListener('change',update);
+  search.addEventListener('input',searchCards);
+  change.onclick=()=>{
+    choosing=!choosing;search.value='';render();if(choosing)search.focus();
+  };
+  el('retry').onclick=load;
+  results.onclick=event=>{
+    const id=event.target.closest('button')?.dataset.saleCard;
+    if(!active()||!options?.some(c=>c.id===id))return;
+    selected=id;kind.dispatchEvent(new Event('change',{bubbles:true}));change.focus();
+  };
+  function complete(){return !active()||!!selected;}
+  function prompt(){
+    showToast('Выберите готовый проект из каталога');
+    (error?el('retry'):search.disabled?kind:search).focus();
+  }
+  function prepare(payload,previous){
+    if(!complete()){prompt();return false;}
+    if(!isOwner())return true;
+    if(active()||previous?.catalog_card_id){
+      payload.catalog_card_id=active()?selected:null;
+      payload.catalog_with_revision=active()&&kind.value==='revision';
+    }
+    return true;
+  }
+  return {open,reset,prepare,complete,prompt};
+})();
 // ============================================================
 // PROJECTS VIEW
 // ============================================================
@@ -5559,6 +5878,7 @@ function openProjectSheet(id){
   }
 
   renderProjectNumberField();
+  projectSale.open(id?state.projects.find(p=>p.id===id):null);
   if(!id)void refreshProjectNumbers();
   overlay.classList.add('active');
   applyRole();
@@ -5568,6 +5888,7 @@ function openProjectSheet(id){
 
 
 function closeProjectSheet(event){
+  projectSale.reset();
   resetProjectNumberDraft();
   document.getElementById('projectSheetOverlay').classList.remove('active');
   document.getElementById('pf-category').disabled=false;
@@ -5607,7 +5928,7 @@ let projectSaveInFlight=false,projectEditVersion=0;
 for(const type of ['input','change']){
   document.getElementById('projectSheetOverlay').addEventListener(type,()=>{projectEditVersion++;},true);
 }
-async function saveProject(){
+async function saveProject(services){
   if(projectSaveInFlight) return;
   const draftVersion=projectNumberDraftVersion,token=session?.token;
   const sameDraft=()=>draftVersion===projectNumberDraftVersion && token===session?.token;
@@ -5686,7 +6007,9 @@ async function saveProject(){
 
   // Actual completion is stamped by the server. end_date is the planned deadline.
 
-  if([payload.fee_percent,payload.co_fee_percent].some(v=>v!==null&&(!Number.isFinite(v)||v<0||v>100))||(Number(payload.fee_percent)||0)+(Number(payload.co_fee_percent)||0)>100){showToast('Сумма долей должна быть от 0 до 100%');return;}
+  if(!projectSale.prepare(payload,existingProject))return;
+  if(services&&!services.prepare(payload,existingProject))return;
+  if([payload.fee_percent,payload.co_fee_percent].some(v=>v!==null&&(!Number.isFinite(v)||v<0||v>100))||(!payload.fee_plan&&(Number(payload.fee_percent)||0)+(Number(payload.co_fee_percent)||0)>100)){showToast('Сумма долей должна быть от 0 до 100%');return;}
   if(payload.area!==null&&(!Number.isFinite(payload.area)||payload.area<0)){showToast('Площадь не может быть отрицательной');return;}
   if(!document.getElementById('pf-name').value.trim()){
     showToast('Введите название проекта');
@@ -5907,6 +6230,39 @@ function projectManagerSlots(p, roleFor=projectEmployeeRole){
     [p.co_employee_id,p.co_fee_percent||0]].filter(([id])=>id&&roleFor(id)==='manager');
 }
 
+// New contracts keep the original two employee slots and their actual rates.
+// Without a per-person choice, historical calculation rules stay in force.
+function feePlanLine(p,key){
+  const rule=p.fee_plan?.[key];
+  if(!rule)return null;
+  const rate=key==='main'?Number(p.fee_percent)||0:Number(p.co_fee_percent)||0;
+  if(rule.kind==='fixed')return {title:'Фиксированная сумма',amount:Number(rule.amount)||0};
+  const item=rule.kind==='service'?p.fee_plan.services.find(s=>s.id===rule.id):null;
+  const base=Number(rule.kind==='contract'?p.price:item?.amount)||0;
+  const amount=feeProportion(base,rate,100);
+  return {title:item?.name||'Весь договор',base,rate,amount};
+}
+
+// Integer kopecks, including the final cent when several payments are combined.
+function feeProportion(amount,part,whole){
+  const cents=v=>BigInt(Math.max(0,Math.round((Number(v)||0)*100))||0);
+  if(![amount,part,whole].every(v=>Number.isSafeInteger(Math.round(Number(v)*100))))return 0;
+  const d=cents(whole);
+  return d?Number((cents(amount)*cents(part)+d/2n)/d)/100:0;
+}
+
+function projectFeeLabel(p,key){
+  const line=feePlanLine(p,key);
+  if(line)return line.rate==null?line.title:line.title+' · '+fmtMoney(line.base)+' × '+fmt(line.rate)+'%';
+  return fmt(key==='co'?p.co_fee_percent:projectFeePercent(p))+'%';
+}
+
+function managerFeeToDate(p,id,rate,received){
+  const line=feePlanLine(p,p.employee_id===id?'main':'co');
+  if(!line)return Math.max(0,Number(received)||0)*Math.max(0,Number(rate)||0)/100;
+  return feeProportion(line.amount,Math.min(Number(p.price),Number(received)||0),p.price);
+}
+
 function calcFee(p, roleFor=projectEmployeeRole){
   const cat = findCategory(p.category_id);
   const feePercent = projectFeePercent(p);
@@ -5917,21 +6273,21 @@ function calcFee(p, roleFor=projectEmployeeRole){
   const expenses = Number(p.expenses) || 0;
   const profit = price - expenses;
 
-  const slots = [{id:p.employee_id,rate:Math.max(0,feePercent)},
-    {id:p.co_employee_id,rate:Math.max(0,coFeePercent)}];
+  const slots = [{id:p.employee_id,rate:Math.max(0,feePercent),line:feePlanLine(p,'main')},
+    {id:p.co_employee_id,rate:Math.max(0,coFeePercent),line:feePlanLine(p,'co')}];
   const manager = slot => roleFor(slot.id) === 'manager';
   const managerCommission = slots.filter(slot=>slot.id && manager(slot))
-    .reduce((sum,slot)=>sum+Math.max(0,price)*slot.rate/100,0);
+    .reduce((sum,slot)=>sum+(slot.line?.amount??Math.max(0,price)*slot.rate/100),0);
   const architectBase = Math.max(0,price-managerCommission-expenses);
   const legacyBase = feeBase === 'profit' ? Math.max(0,profit) : Math.max(0,price);
-  const slotAmount = slot => !slot.id ? 0 : (manager(slot) ? Math.max(0,price)
+  const slotAmount = slot => !slot.id ? 0 : slot.line ? slot.line.amount : (manager(slot) ? Math.max(0,price)
     : roleFor(slot.id)==='architect' ? architectBase : legacyBase)*slot.rate/100;
   const mainFeeAmount = slotAmount(slots[0]);
   const coFeeAmount = slotAmount(slots[1]);
   const grossMainFee = mainFeeAmount;
   const companyExpenseShare = expenses;
 
-  const feeAmount = mainFeeAmount + coFeeAmount;
+  const feeAmount = p.fee_plan?Math.round((mainFeeAmount+coFeeAmount)*100)/100:mainFeeAmount+coFeeAmount;
   const mainPaid = (Number(p.fee_paid)||0)+projectPayrollAdvanceAmount(p.id,p.employee_id);
   const coPaid = (Number(p.co_fee_paid)||0)+(p.co_employee_id===p.employee_id?0:projectPayrollAdvanceAmount(p.id,p.co_employee_id));
   const paid = mainPaid + coPaid;
@@ -5956,8 +6312,8 @@ function renderEmployeeFeeSummary(){
       const f = getProjectFee(p);
       // У каждого своя доля гонорара — исполнителю mainFeeAmount, соисполнителю coFeeAmount,
       // иначе при совпадении обоих полей на одном проекте сумма считалась бы дважды.
-      if(p.employee_id === emp.id){ earned += projectEmployeeRole(emp.id)==='manager'&&!isConstructionProject(p)&&p.fee_base!=='m2' ? Math.max(0,Number(p.advance)||0)*Math.max(0,f.feePercent)/100 : f.mainFeeAmount; paid += f.mainPaid; }
-      if(p.co_employee_id === emp.id){ earned += projectEmployeeRole(emp.id)==='manager'&&!isConstructionProject(p)&&p.fee_base!=='m2' ? Math.max(0,Number(p.advance)||0)*Math.max(0,f.coFeePercent)/100 : f.coFeeAmount; paid += f.coPaid; }
+      if(p.employee_id === emp.id){ earned += projectEmployeeRole(emp.id)==='manager'&&!isConstructionProject(p)&&p.fee_base!=='m2' ? managerFeeToDate(p,emp.id,f.feePercent,p.advance) : f.mainFeeAmount; paid += f.mainPaid; }
+      if(p.co_employee_id === emp.id){ earned += projectEmployeeRole(emp.id)==='manager'&&!isConstructionProject(p)&&p.fee_base!=='m2' ? managerFeeToDate(p,emp.id,f.coFeePercent,p.advance) : f.coFeeAmount; paid += f.coPaid; }
     });
     return {emp, count: projects.length, earned, paid, remaining: Math.max(0, earned - paid)};
   });
@@ -5983,8 +6339,8 @@ function renderEmployeeFeeSummary(){
 // ============================================================
 // ЗАРАБОТОК ПО ЗАКОНЧЕННЫМ ПРОЕКТАМ — общий расчёт, используется и в
 // табеле по сотрудникам, и в финансовой сводке компании (Обзор).
-// Считаем только проекты со статусом «Завершён», привязывая их к периоду
-// по фактической дате завершения; старые записи сохраняют исторический период.
+// Менеджерам считаем комиссию по оплатам клиента, остальным исполнителям
+// начисляем гонорар на дату завершения проекта.
 // Гонорар и оклад складываются. Реальные выплаты берутся отдельно из журнала.
 // ============================================================
 function timesheetProjectRefDate(p){
@@ -6001,7 +6357,7 @@ function payrollReceiptTime(row){
     timestamp:payrollDayEnd(row.entry_date);
 }
 
-function projectPayrollContext(p, timestamp){
+function projectPayrollContext(p,timestamp){
   const versions=(state.salaryHistory?.project_versions||[]).filter(v=>v.project_id===p.id);
   // Seeded terms preserve the last known calculation for dates before this feature.
   const version=versions.findLast(v=>Date.parse(v.at)<=timestamp)||versions[0];
@@ -6009,11 +6365,44 @@ function projectPayrollContext(p, timestamp){
   const terms=version.terms;
   const role=id=>classifyProjectRole(id===terms.employee_id?terms.employee_role:
     id===terms.co_employee_id?terms.co_employee_role:findEmployee(id)?.role);
-  return {project:{...p,...terms},role};
+  // Versions written before contract splitting never inherit today's choices.
+  return {project:{...p,fee_plan:null,...terms},role};
+}
+
+// Reprice all receipts from saved contract terms, keeping the original earning
+// months and the actual payment ledger. Untouched legacy contracts keep snapshots.
+function projectAccrualContext(p,timestamp){
+  if((p.payroll_from_card||p.fee_plan)&&p.fee_base!=='m2'&&!isConstructionProject(p)){
+    return {project:p,role:projectEmployeeRole};
+  }
+  return projectPayrollContext(p,timestamp);
+}
+
+function eachManagerAccrual(projects,ledger,through,visit,from=''){
+  const lookup=new Map(projects.map(p=>[p.id,p])),received=new Map();
+  const receipts=ledger.filter(l=>!l.deleted_at&&['advance','final_payment','income'].includes(l.type)
+    && l.entry_date && l.entry_date<=through && lookup.has(l.project_id));
+  receipts.sort((a,b)=>a.entry_date.localeCompare(b.entry_date)||payrollReceiptTime(a)-payrollReceiptTime(b)
+    ||String(a.id).localeCompare(String(b.id)));
+  for(const row of receipts){
+    const project=lookup.get(row.project_id);
+    const before=received.get(project.id)||0,amount=Math.max(0,Number(row.amount)||0);
+    const after=before+Math.round(amount*100);
+    received.set(project.id,after);
+    if(row.entry_date<from)continue;
+    const {project:terms,role}=projectAccrualContext(project,payrollReceiptTime(row));
+    for(const [id,rate] of projectManagerSlots(terms,role)){
+      const key=id===terms.employee_id?'main':'co';
+      const due=terms.fee_plan?.[key]
+        ? managerFeeToDate(terms,id,rate,after/100)-managerFeeToDate(terms,id,rate,before/100)
+        : amount*Math.max(0,Number(rate)||0)/100;
+      visit(project,row,id,Math.round(due*100)/100,terms,key);
+    }
+  }
 }
 
 function completedPayrollContext(p){
-  return projectPayrollContext(p,p.completed_at?Date.parse(p.completed_at):payrollDayEnd(timesheetProjectRefDate(p)));
+  return projectAccrualContext(p,p.completed_at?Date.parse(p.completed_at):payrollDayEnd(timesheetProjectRefDate(p)));
 }
 
 function financeDeptOf(p){
@@ -6112,21 +6501,17 @@ function completedProjectEarningsForRange(from, to){
         [terms.co_employee_id,fee.coFeeAmount,'Гонорар соисполнителя']].forEach(([id,value,label])=>{
         if(!id||role(id)==='manager')return;
         byDeptProfit[dept]-=Number(value)||0;
-        addEarn(id,value,p.id,p.name,label,!isConstr);
+        const key=id===terms.employee_id?'main':'co';
+        addEarn(id,value,p.id,p.name,terms.fee_plan?.[key]?projectFeeLabel(terms,key):label,!isConstr);
       });
     }
   });
 
   // Manager commission accrues in the receipt month, independently of project completion.
-  (state.ledger||[]).filter(l=>!l.deleted_at && ['advance','final_payment','income'].includes(l.type)
-    && l.entry_date>=from && l.entry_date<=to).forEach(l=>{
-    const project=projects.find(p=>p.id===l.project_id);
-    if(!project)return;
-    const {project:terms,role}=projectPayrollContext(project,payrollReceiptTime(l));
-    projectManagerSlots(terms,role).forEach(([id,rate])=>addEarn(id,
-      Math.max(0,Number(l.amount)||0)*Math.max(0,Number(rate)||0)/100,
-      project.id,project.name,'Комиссия за оплату клиента · '+fmtDate(l.entry_date)));
-  });
+  eachManagerAccrual(projects,state.ledger||[],to,(project,l,id,due,terms,key)=>{
+    const title=terms.fee_plan?.[key]?projectFeeLabel(terms,key):'Комиссия за оплату клиента';
+    addEarn(id,due,project.id,project.name,title+' · '+fmtDate(l.entry_date));
+  },from);
 
   // Начисления по м² учитываются в табеле только после завершения проекта и относятся
   // к месяцу сдачи проекта, а не к дате, когда бухгалтер/руководитель создал запись.
@@ -6916,7 +7301,10 @@ function renderFeeCalc(){
       <div class="fee-row"><div class="fl">Цена проекта</div><div class="fv">${fmtMoney(p.price)}</div></div>
       <div class="fee-row"><div class="fl">Расходы</div><div class="fv">${fmtMoney(getProjectExpenses(p))}</div></div>
       <div class="fee-row"><div class="fl">Прибыль</div><div class="fv">${fmtMoney(f.profit)}</div></div>
-      <div class="fee-row"><div class="fl">Ставка (${baseLabel})</div><div class="fv">${f.feePercent}%</div></div>
+      ${p.fee_plan?['main','co'].map((key,i)=>{
+        const person=findEmployee(i?p.co_employee_id:p.employee_id);
+        return person?'<div class="fee-row"><div class="fl">'+escapeHtml(person.name+' · '+projectFeeLabel(p,key))+'</div><div class="fv">'+fmtMoney(i?f.coFeeAmount:f.mainFeeAmount)+'</div></div>':'';
+      }).join(''):'<div class="fee-row"><div class="fl">Ставка ('+baseLabel+')</div><div class="fv">'+f.feePercent+'%</div></div>'}
       <div class="fee-row total"><div class="fl">Гонорар начислен</div><div class="fv">${fmtMoney(f.feeAmount)}</div></div>
       <div class="fee-row"><div class="fl">Уже выплачено</div><div class="fv">${fmtMoney(f.paid)}</div></div>
       <div class="fee-row remaining"><div class="fl">Осталось выплатить</div><div class="fv">${fmtMoney(f.remaining)}</div></div>
@@ -6948,6 +7336,15 @@ function renderFeeSummaryForProject(p){
   const el = document.getElementById('pf-compensation-summary');
   if(!el || !p) return;
   const f = getProjectFee(p);
+  if(p.fee_plan){
+    el.innerHTML=['main','co'].map((key,i)=>{
+      const person=findEmployee(i?p.co_employee_id:p.employee_id);
+      if(!person)return '';
+      return '<div class="fee-row"><div class="fl">'+escapeHtml(person.name+' · '+projectFeeLabel(p,key))+
+        '</div><div class="fv">'+fmtMoney(i?f.coFeeAmount:f.mainFeeAmount)+'</div></div>';
+    }).join('')+'<div class="fee-row total"><div class="fl">Всего по договору</div><div class="fv">'+fmtMoney(f.feeAmount)+'</div></div>';
+    return;
+  }
   const baseLabel = f.feeBase === 'expenses' ? '% от прямых расходов' : f.feeBase === 'profit' ? '% после прямых расходов' : '% от выручки';
   const hasCoExec = !!p.co_employee_id;
   const expensesNote = '';
@@ -7875,6 +8272,7 @@ async function cancelPayment(entryId){
 // EMPLOYEES
 // ============================================================
 function renderEmployees(){
+  window.ARHITTEKOrgStructure?.refreshEmployees();
   const card = document.getElementById('employeesCard');
   let list = state.employees.slice();
   if(employeeSearchQuery.trim()){
@@ -8385,9 +8783,10 @@ function getConstructionExpenses(p, ledgerOverride=null){
   const workTotal = sumConstructionMoney(projInvoices.filter(i=>i.item_type==='Работа'));
   const otherTotal = sumConstructionMoney(projInvoices.filter(i=>!['Материал','Инструмент','Расходник','Доставка','Работа'].includes(i.item_type)));
   const directPaid = sumConstructionMoney(projInvoices.filter(i=>i.paid_by_client));
-  const manualTotal = sumConstructionMoney((ledgerOverride||state.ledger||[])
-    .filter(e=>e.project_id===p.id && !e.deleted_at && (!e.entry_date||e.entry_date<=today) && (['expense','project_expense'].includes(e.type)||(e.type==='payment'&&!e.payee_employee_id)) && !['client_refund','cash_handover','company_fee_expense'].includes(e.purpose) && e.funding_source!=='company_fee' && !isInvoiceLinkedExpense(e)));
-  return {matTotal, workTotal, otherTotal, manualTotal, directPaid, expenses: Math.round((matTotal + workTotal + otherTotal + manualTotal)*100)/100};
+  const manualEntries = (ledgerOverride||state.ledger||[])
+    .filter(e=>e.project_id===p.id && !e.deleted_at && (!e.entry_date||e.entry_date<=today) && (['expense','project_expense'].includes(e.type)||(e.type==='payment'&&!e.payee_employee_id)) && !['client_refund','cash_handover','company_fee_expense'].includes(e.purpose) && e.funding_source!=='company_fee' && !isInvoiceLinkedExpense(e));
+  const manualTotal = sumConstructionMoney(manualEntries);
+  return {matTotal, workTotal, otherTotal, manualTotal, directPaid, projInvoices, manualEntries, expenses: Math.round((matTotal + workTotal + otherTotal + manualTotal)*100)/100};
 }
 
 function constructionAmount(value){
@@ -8654,6 +9053,7 @@ function renderObjectSummary(p){
 
   if(!showFinance){
     el.innerHTML = '';
+    window.ARHITTEKEstimate?.mount(p);
     return;
   }
 
@@ -8665,6 +9065,7 @@ function renderObjectSummary(p){
 
   el.innerHTML = `
     <div class="fee-card">${constructionSummaryHtml(fin)}${editTerms}</div>
+    ${isOwner()?'<section id="estimateControl" aria-label="Контроль сметы"></section>':''}
     ${constructionFeeActionsHtml(p,fin)}
     <div id="objIncomeHistoryBlock"></div>
   `;
@@ -8676,6 +9077,7 @@ function renderObjectSummary(p){
     button.onclick=()=>ARHITTEKFinanceWorkspace.paySiteFeePlan(p.id,button.dataset.siteFeePlan).catch(error=>showToast(error.message));
   });
   renderObjectIncomeHistory(p.id);
+  window.ARHITTEKEstimate?.mount(p);
 }
 
 function constructionFeeActionsHtml(project,fin){
@@ -8729,6 +9131,7 @@ function makeInvoiceRow(inv){
         <div class="inv-num">${escapeHtml(inv.number||inv.description||'—')}</div>
         ${inv.description && inv.number && inv.description!==inv.number ? `<div class="inv-desc">${escapeHtml(inv.description)}</div>` : ''}
         <span class="inv-type-badge inv-type-${typeCls}">${escapeHtml(inv.item_type)}</span>
+        ${window.ARHITTEKEstimate?.badge(inv)||''}
         ${inv.category ? `<span class="inv-type-badge" style="background:rgba(22,35,58,0.08);color:var(--text-dim);">${escapeHtml(inv.category)}</span>` : ''}
         ${inv.paid_by_client ? `<span class="inv-type-badge" style="background:rgba(232,163,61,0.15);color:var(--gold);" title="Заказчик оплатил напрямую, минуя компанию">🤝 Оплачено заказчиком</span>` : ''}
         ${paymentLabel?`<span class="inv-type-badge" style="color:var(--green);">${paymentLabel}</span>`:''}
@@ -8955,7 +9358,7 @@ function renderObjTabContent(){
     objSearch.materials = '';
     el.innerHTML = `
       <div class="field" style="margin:4px 0 8px;">
-        <input type="text" id="objSearchInput" placeholder="🔍 Поиск: номер / цена / дата" oninput="onObjSearchInput('materials', this.value)">
+        <input type="text" id="objSearchInput" placeholder="Материал, номер, цена или дата" oninput="onObjSearchInput('materials', this.value)">
       </div>
       <div class="card" style="margin-top:4px;"><div id="objInvList"></div></div>`;
     renderObjInvoiceList('materials');
@@ -8964,7 +9367,7 @@ function renderObjTabContent(){
     objSearch.works = '';
     el.innerHTML = `
       <div class="field" style="margin:4px 0 8px;">
-        <input type="text" id="objSearchInput" placeholder="🔍 Поиск: запись / цена / дата" oninput="onObjSearchInput('works', this.value)">
+        <input type="text" id="objSearchInput" placeholder="Работа, номер, цена или дата" oninput="onObjSearchInput('works', this.value)">
       </div>
       <div class="card" style="margin-top:4px;"><div id="objInvList"></div></div>`;
     renderObjInvoiceList('works');
@@ -8973,6 +9376,7 @@ function renderObjTabContent(){
     const categories = [...new Set(projInvoices.map(i=>i.category).filter(Boolean))];
     el.innerHTML = `<div class="card" style="margin-top:4px;">
       <div class="add-invoice-form">
+        <div data-invoice-progress role="status"></div>
         <label for="inv-num-obj">Номер накладной</label>
         <input type="text" id="inv-num-obj" placeholder="например: БИ 14.04.26">
         <label for="inv-date-obj">Дата накладной</label>
@@ -8996,6 +9400,7 @@ function renderObjTabContent(){
         </select>
         <label for="inv-amount-obj">Сумма, ₽</label>
         <input type="number" id="inv-amount-obj" min="0.01" step="0.01" placeholder="0">
+        <div id="ecNewInvoice"></div>
         <div style="display:flex;align-items:center;gap:8px;margin:6px 0;">
           <input type="checkbox" role="switch" id="inv-paid-client-obj">
           <label style="margin:0;" for="inv-paid-client-obj">🤝 Оплачено заказчиком напрямую (минуя компанию)</label>
@@ -9011,7 +9416,7 @@ function renderObjTabContent(){
             <p class="note" id="inv-payment-date-note-obj"></p>
           </div>
         </div>`:''}
-        <label>Документы и фотографии (необязательно)</label>
+        <label for="inv-photo-obj">Документы и фотографии (необязательно)</label>
         <label for="inv-photo-obj" class="photo-upload-label" style="display:block;text-align:center;padding:24px;margin-bottom:8px;border:1px dashed var(--blue);border-radius:8px;" ondragover="event.preventDefault();event.stopPropagation();this.style.background='rgba(40,88,161,.12)'" ondragleave="this.style.background=''" ondrop="this.style.background='';invoiceDocumentDrop(event,'inv-photo-obj')">Перетащите документ сюда или нажмите для выбора<br>PDF, JPG, JPEG, PNG · до 25 МБ</label>
         <div style="display:flex; gap:8px; margin-bottom:6px;">
           <label class="photo-upload-label" tabindex="0" role="button" data-key-activate style="flex:1; margin:0;" for="inv-photo-obj">📁 Выбрать файл</label>
@@ -9020,9 +9425,14 @@ function renderObjTabContent(){
         <input type="file" id="inv-photo-obj" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" style="display:none;" onchange="onInvoicePhotoPicked(this,'inv-photo-status-obj')">
         <input type="file" id="inv-camera-obj" accept="image/*" capture="environment" style="display:none;" onchange="handleInvoicePhotoCapture(this,'inv-photo-obj')">
         <div id="inv-photo-status-obj" style="font-size:11px; color:var(--text-dim); margin-bottom:8px;"></div>
-        <button class="btn btn-primary" onclick="addInvoiceFromView()">Добавить запись</button>
+        <div class="invoice-scan-note" role="status"></div>
+        <div class="invoice-entry-actions">
+          <button type="button" class="btn btn-secondary" data-invoice-cancel onclick="ARHITTEKConstructionOperations.cancelInvoice(this)">Отмена</button>
+          <button type="button" class="btn btn-primary" onclick="addInvoiceFromView()">Добавить запись</button>
+        </div>
       </div>
     </div>`;
+    window.ARHITTEKEstimate?.field();
     const payment = document.getElementById('inv-payment-date-obj');
     if(payment){
       for(const field of ['inv-paid-client-obj','inv-budget-expense-obj']){
@@ -9036,6 +9446,7 @@ function renderObjTabContent(){
       payment.addEventListener('change',markManual);
       syncConstructionInvoicePaymentDate();
     }
+    window.InvoiceEntry?.mount(el.querySelector('.add-invoice-form'),currentObjectId);
   }
   else if(activeObjTab === 'photos'){
     const photoMap=new Map();
@@ -9261,6 +9672,7 @@ function syncInvoiceSheetActions(){
   overlay.querySelector('button[onclick="saveInvoiceSheet()"]').disabled=busy;
   overlay.querySelector('button[onclick="deleteInvoiceSheet()"]').disabled=busy;
   document.getElementById('invSheet-payment').disabled=busy;
+  overlay.querySelector('[data-invoice-cancel]').disabled=busy;
 }
 
 function openInvoiceSheet(invId){
@@ -9285,6 +9697,7 @@ function openInvoiceSheet(invId){
   document.getElementById('invSheet-category').value = inv.category || '';
   document.getElementById('invSheet-desc').value     = inv.description || '';
   document.getElementById('invSheet-paid-client').checked = !!inv.paid_by_client;
+  window.ARHITTEKEstimate?.field(inv);
   document.getElementById('invSheet-photo-name').textContent = '';
 
   document.getElementById('invSheet-photo-input').value='';
@@ -9308,14 +9721,19 @@ function openInvoiceSheet(invId){
   overlay.querySelector('button[onclick="closeInvoiceSheet()"]').classList.add('sheet-close');
   syncInvoiceSheetActions();
   overlay.style.display = 'flex';
+  window.InvoiceEntry?.mount(document.getElementById('invoiceSheet'),inv.project_id,inv);
 }
 
 function closeInvoiceSheet(){
+  window.InvoiceEntry?.unmount(true);
   const overlay=document.getElementById('invoiceSheetOverlay');
   overlay.style.display='none';
   overlay.dataset.dirty='0';
   invoiceFormGeneration++;
   invSheetCurrentId = null;
+  document.getElementById('ecEditInvoice')?.replaceChildren();
+  document.getElementById('cs-edit')?.remove();
+  document.getElementById('invSheet-category').oninput=null;
   invSheetNewPhotoBlob = null;
   invSheetRemoveAttachment = false;
   for(const field of overlay.querySelectorAll('input,textarea')){
@@ -9359,6 +9777,7 @@ function removeSavedInvoiceAttachment(){
   invSheetRemoveAttachment=true;
   document.getElementById('invoiceSheetOverlay').dataset.dirty='1';
   restoreInvoiceAttachment();
+  window.InvoiceEntry?.refresh(true);
 }
 function onInvSheetPhotoChange(input){
   onInvoicePhotoPicked(input,'invSheet-photo-name');
@@ -9392,6 +9811,9 @@ async function saveInvoiceSheet(){
     showToast('Сумма меньше уже записанной оплаты. Сначала исправьте оплату в истории.');return;
   }
   if(!invoice_date){ showToast('Укажите дату накладной'); return; }
+  const estimateChoice=window.ARHITTEKEstimate?.choice(inv.project_id,inv.id);
+  if(estimateChoice===false)return;
+  if(window.InvoiceEntry?.skipScan(true)===false)return;
 
   invoiceSheetWritesInFlight.add(invoiceId);
   setInvoiceDeleteStatus('');
@@ -9407,7 +9829,9 @@ async function saveInvoiceSheet(){
     }
 
     if(!canAccessConstructionProject(inv.project_id,actor))throw new Error('Сеанс или доступ к объекту изменился');
-    const {data,error} = await sb.from('invoices').update(changes).eq('id', invoiceId).select('id').maybeSingle();
+    const {data,error} = estimateChoice?await sb.rpc('save_estimated_invoice',{
+      p_id:invoiceId,p_invoice:{project_id:inv.project_id,...changes},p_mode:'edit',p_row_id:estimateChoice.id
+    }):await sb.from('invoices').update(changes).eq('id', invoiceId).select('id').maybeSingle();
     if(error) throw error;
     if(!data)throw new Error('Накладная не найдена. Обновите список перед повтором');
     persisted=true;
@@ -9433,7 +9857,9 @@ async function saveInvoiceSheet(){
     showToast(refreshed===false?'Накладная сохранена. Не удалось обновить список — повторите обновление':'Накладная обновлена');
   }catch(e){
     console.error(e);
-    showToast(persisted?'Накладная сохранена. Не удалось обновить итог проекта — повторите обновление':'Ошибка сохранения накладной');
+    if(!persisted&&estimateChoice&&e.code==='22023'){
+      setInvoiceDeleteStatus('Проверьте этап сметы. При изменении суммы или типа разделённого расхода выберите один этап и распределите сумму заново.');
+    }else showToast(persisted?'Накладная сохранена. Не удалось обновить итог проекта — повторите обновление':'Ошибка сохранения накладной');
   }finally{
     invoiceSheetWritesInFlight.delete(invoiceId);
     syncInvoiceSheetActions();
@@ -9578,15 +10004,17 @@ async function exportConstrPdf(projectId){
     });
 
     Object.entries(catGroups).sort((a,b)=>b[1].reduce((s,x)=>s+Number(x.amount),0)-a[1].reduce((s,x)=>s+Number(x.amount),0)).forEach(([catName, invItems])=>{
-      if(y > 268){ doc.addPage(); y = 20; }
       const catTotal = invItems.reduce((s,i)=>s+Number(i.amount),0);
-
-      doc.setFillColor(230,238,248);
-      doc.rect(margin, y-4, contentWidth, 7, 'F');
       doc.setFont('Roboto','bold'); doc.setFontSize(9);
-      doc.text(catName.toUpperCase(), margin+2, y);
-      doc.text(`${fmt(catTotal)} руб.`, pageWidth-margin, y, {align:'right'});
-      y += 6;
+      const totalText = `${fmt(catTotal)} руб.`;
+      const lines = doc.splitTextToSize(catName.toUpperCase(), contentWidth-doc.getTextWidth(totalText)-8);
+      const extra = Math.max(0,lines.length-1)*4;
+      if(y+extra > 268){ doc.addPage(); y = 20; }
+      doc.setFillColor(230,238,248);
+      doc.rect(margin, y-4, contentWidth, 7+extra, 'F');
+      doc.text(lines, margin+2, y);
+      doc.text(totalText, pageWidth-margin, y, {align:'right'});
+      y += 6+extra;
 
       doc.setFont('Roboto','normal'); doc.setFontSize(8);
       invItems.forEach(inv=>{
@@ -9713,6 +10141,7 @@ const auditEntityLabels = {
   ledger_entry: 'Запись финансов',
 };
 const fieldLabels = {
+  fee_plan:'Услуги и гонорары', co_fee_percent:'% соисполнителя',
   name: 'Название', category_id: 'Категория', status_id: 'Статус', payment_status: 'Оплата',
   employee_id: 'Исполнитель', phone: 'Телефон', address: 'Адрес', price: 'Цена', advance: 'Аванс',
   balance: 'Остаток', expenses: 'Расходы', fee_paid: 'Выплачено гонорара', fee_percent: '% гонорара',
@@ -9724,6 +10153,11 @@ const fieldLabels = {
 
 function fmtAuditValue(field, val){
   if(val === null || val === undefined) return '—';
+  if(field==='fee_plan'&&Array.isArray(val.services)){
+    const basis=r=>r?.kind==='fixed'?fmtMoney(r.amount):r?.kind==='contract'?'Весь договор':val.services.find(s=>s.id===r?.id)?.name;
+    return [...val.services.map(s=>s.name+' · '+fmtMoney(s.amount)),val.main&&'Исполнитель — '+basis(val.main),
+      val.co&&'Соисполнитель — '+basis(val.co)].filter(Boolean).join(', ');
+  }
   if(field === 'category_id'){ const c = findCategory(val); return c?c.name:'—'; }
   if(field === 'status_id'){ const s = findStatus(val); return s?s.name:'—'; }
   if(field === 'employee_id'){ const e = findEmployee(val); return e?e.name:'—'; }
@@ -10019,7 +10453,14 @@ function buildExportRows(){
       'Сумма накладных': site?site.invoiceTotal:'',
       'Сумма работ': site?site.workTotal:'',
       'Прибыль': f.profit,
-      '% гонорара': f.feePercent,
+      '% гонорара': p.fee_plan?.main?.kind==='fixed'?'':f.feePercent,
+      ...(p.fee_plan?{
+        'Услуги договора':p.fee_plan.services.map(s=>s.name+' · '+fmtMoney(s.amount)).join(', '),
+        'Расчёт исполнителя':p.employee_id?projectFeeLabel(p,'main'):'',
+        'Гонорар исполнителя':f.mainFeeAmount,
+        'Расчёт соисполнителя':p.co_employee_id?projectFeeLabel(p,'co'):'',
+        'Гонорар соисполнителя':f.coFeeAmount,
+      }:{}),
       'Гонорар начислен': f.feeAmount,
       'Гонорар выплачен': f.paid,
       'Гонорар остаток': f.remaining,
@@ -12718,6 +13159,7 @@ function applyCardsRole(){
 // ── Загрузка карточек из Supabase ──
 let cardsLoadPromise=null,catalogAccessGeneration=0;
 function clearPrivateCatalog(){
+  projectSale.reset();
   catalogAccessGeneration++;
   cardEditorGeneration++;
   shareListGeneration++;
@@ -13000,7 +13442,9 @@ function renderCardsList(){
   }
 
 
+  const sales=catalogSales();
   container.innerHTML = filtered.map(card => {
+    const sale=sales.get(card.id);
     const title = catalogListTitle(card);
     const preview = card.thumbnails?.[0] || card.images?.[0];
     return `
@@ -13014,6 +13458,7 @@ function renderCardsList(){
         <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
           <span style="font-size:10px;background:rgba(0,113,235,0.15);color:var(--blue);padding:2px 8px;border-radius:20px;font-weight:600;">${CatalogFloors.label(card)}</span>
           ${card.beds ? `<span style="font-size:10px;background:rgba(22,35,58,0.08);color:var(--text-dim);padding:2px 8px;border-radius:20px;">${card.beds} спал.</span>` : ''}
+          ${sale?'<span class="catalog-sales" title="С корректировкой — '+sale.revised+' из '+sale.total+'">'+catalogSalesText(sale)+'</span>':''}
         </div>
         <div class="catalog-list-price">${escapeHtml(CatalogFloors.priceText(card,{rounded:true}))}</div>
       </div>
@@ -14944,13 +15389,17 @@ window.addEventListener('arhittek-data-ready',()=>{
 
 <script src="contract-pricing.js"></script>
 <script src="contract-customer.js"></script>
-<script src="premium.js?v=3149"></script>
-<script src="cash-finance.js"></script>
+<script src="premium.js?v=3158"></script>
+<script src="cash-finance.js?v=3156"></script>
 <script src="app-refresh.js"></script>
 <script src="construction-finance.js"></script>
 <script src="construction-workflow.js"></script>
-<script src="construction-operations.js?v=3149"></script>
+<link rel="stylesheet" href="construction-estimate.css?v=3154">
+<script src="construction-estimate.js?v=3153"></script>
+<script src="construction-operations.js?v=3154"></script>
 
 <script src="employee-access.js"></script>
 <script src="finance-workspace.js"></script>
 <script src="finance-chat.js"></script>
+<link rel="stylesheet" href="org-structure.css?v=2">
+<script src="org-structure.js?v=2"></script>
