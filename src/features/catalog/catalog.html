@@ -130,7 +130,7 @@
 <link rel="stylesheet" href="client.css">
 <link rel="stylesheet" href="tours/17326/tour-card.css?v=2">
 <link rel="stylesheet" href="tours/17326/albums.css">
-<script src="tours/17326/tour-card.js?v=27" defer></script>
+<script src="tours/17326/tour-card.js?v=28" defer></script>
 <link rel="stylesheet" href="assets/catalog-view-only.css">
 <script src="assets/catalog-view-only.js" defer></script>
 <style>
@@ -151,6 +151,38 @@
   .catalog-plan-empty{color:var(--text-sub)}
   .swiper-caption{max-width:calc(100% - 60px);overflow-wrap:anywhere}
   .cat-feed button,.cat-feed a{scroll-margin-top:6rem}
+  /* Compact catalogue cards: all long-form data remains on demand. */
+  .cat-feed .card-header{padding:9px 13px}
+  .cat-feed .info-block{padding:10px 12px 0}
+  .cat-feed .project-title{margin-bottom:7px}
+  .cat-feed .stats{margin-bottom:7px}
+  .cat-feed .stat{padding:7px 4px}
+  .cat-feed .tags{margin-bottom:7px}
+  .cat-feed .tags:empty{display:none}
+  .cat-feed .price-block{padding:9px 0 12px}
+  .cat-feed .catalog-compact-summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:8px 10px;list-style:none;cursor:pointer}
+  .cat-feed .catalog-compact-summary::-webkit-details-marker{display:none}
+  .cat-feed .catalog-compact-summary:focus-visible{outline:2px solid #245795;outline-offset:-3px}
+  .cat-feed .catalog-compact-summary::after{content:'';border-right:2px solid currentColor;border-bottom:2px solid currentColor;width:8px;height:8px;transform:rotate(45deg);margin:0 4px 4px auto;flex-shrink:0}
+  .cat-feed details[open]>.catalog-compact-summary::after{transform:rotate(225deg);margin-bottom:0}
+  .cat-feed .album-contents.catalog-compact{margin:5px 0 7px;padding:0;gap:0;overflow:hidden}
+  .cat-feed .album-contents.catalog-compact h3{margin:0;font-size:.88rem}
+  .cat-feed .album-contents.catalog-compact dl{margin:0;padding:0 10px 9px}
+  .cat-feed .catalog-compact-summary .compact-count{font-size:.77rem;white-space:nowrap;color:#526174;flex-shrink:0;font-weight:600}
+  .cat-feed .compact-extra{font-size:.79rem;line-height:1.35;color:#526174;margin:6px 0 8px}
+  .cat-feed .explication .catalog-compact-summary{background:#e8f3fc;color:#245795;font-size:.85rem;font-weight:650}
+  .cat-feed .explication .expl-header-title,.cat-feed .explication .expl-header-total{color:#245795;font-size:.82rem}
+  .cat-feed .ah-tour-17326{margin-top:5px;margin-bottom:6px}
+  .cat-feed .package-17326{gap:6px;margin:6px 0 0}
+  .cat-feed .package-17326 .package-title{font-size:.88rem;line-height:1.25;margin:1px 0}
+  .cat-feed .package-17326 .book-section{padding:0 10px;border-radius:10px}
+  .cat-feed .package-17326 .book-section .contents{border-top:0}
+  .cat-feed .package-17326 .book-section summary{min-height:44px;padding:8px 0;font-size:.83rem}
+  .cat-feed .package-17326 .book-section .album-summary-label{min-width:0;flex:1}
+  .cat-feed .package-17326 .book-section .album-summary-pages{font-size:.75rem;white-space:nowrap;font-weight:500;flex-shrink:0}
+  .cat-feed .package-17326 .book-section p.book-note{padding:7px 0;font-size:.74rem;line-height:1.25}
+  .cat-feed .package-17326 .book-section details.glance>summary{min-height:44px;padding:6px 0}
+
 </style>
 </head>
 <body>
@@ -424,7 +456,7 @@ function renderFeed(){
   let missing = false;
   if(siteCampaign && floorFilter === 'all' && !linkMeta.project_id && linkFloor === 'all'){
     const wanted = new URLSearchParams(location.search).get('project');
-    if(/^\d{1,12}$/.test(wanted || '')){
+    if(/^\d{1,12}(?:\.\d{1,6})?$/.test(wanted || '')){
       const index = cards.findIndex(item => String(item.project_number) === wanted);
       if(index > 0) cards.unshift(cards.splice(index, 1)[0]);
       missing = index < 0;
@@ -449,6 +481,13 @@ function renderFeed(){
   cards.forEach((card,i)=>initSwiper('swiper-'+i));
 }
 
+function compactAlbumContents(card){
+  const entries=CatalogFloors.albumContents(card);
+  if(!entries.length)return '';
+  const count=entries.reduce((sum,row)=>sum+row.count,0);
+  return `<details class="album-contents catalog-compact"><summary class="catalog-compact-summary"><h3>Архитектурный проект</h3><span class="compact-count">${count} лист.</span></summary><dl>${entries.map(row=>`<div><dt>${escapeHtml(row.name)}</dt><dd>${row.count}</dd></div>`).join('')}</dl></details>`;
+}
+
 function buildCardHTML(card, idx){
   const images = card.images || [];
   const facade1 = images[0]||'';
@@ -469,12 +508,11 @@ function buildCardHTML(card, idx){
         <div class="swiper-slide">${facade1?CatalogFloors.facadeImage(facade1,'Фасад, первый ракурс'):'<div style="width:100%;height:100%;background:#333;display:flex;align-items:center;justify-content:center;font-size:40px;">🏠</div>'}<div class="swiper-overlay"></div></div>
         ${facade2?`<div class="swiper-slide">${CatalogFloors.facadeImage(facade2,'Фасад, второй ракурс')}<div class="swiper-overlay"></div></div>`:''}
       </div>
-      <div class="swiper-caption">${escapeHtml(card.title||'')}</div>
       <div class="swiper-num">№ ${escapeHtml(card.project_number||'')}</div>
       ${facade2?`<button type="button" class="swiper-arrow left" aria-label="Предыдущее фото">‹</button><button type="button" class="swiper-arrow right" aria-label="Следующее фото">›</button><div class="swiper-dots"><div class="swiper-dot active" id="dot-${idx}-0"></div><div class="swiper-dot" id="dot-${idx}-1"></div></div>`:''}
     </div>
   </div>
-  ${CatalogFloors.panels(card,'_'+idx)}
+  ${CatalogFloors.panels(card,'_'+idx,{compact:true})}
   <div class="info-block">
     <div class="project-title">${escapeHtml(card.title||'')}</div>
     <div class="stats">
@@ -484,13 +522,7 @@ function buildCardHTML(card, idx){
       <div class="stat"><div class="stat-val" style="font-size:.8125rem">${escapeHtml(CatalogFloors.catalogFootprintText(card.footprint))}</div><div class="stat-sub">габарит</div></div>
     </div>
     <div class="tags">${tags}</div>
-    ${catalogDisplay.catalogIncludes ? `<div class="divider"></div>
-    ${CatalogFloors.albumContentsHTML(card)}
-    <div class="section-label-sm">Дополнительно</div>
-    <div class="includes-grid">
-      <div class="include-cell"><div class="include-icon">📍</div><div class="include-text">Адаптация под ваш участок</div></div>
-      <div class="include-cell"><div class="include-icon">✏️</div><div class="include-text">Возможны правки</div></div>
-    </div>` : ''}
+    ${catalogDisplay.catalogIncludes ? `${compactAlbumContents(card)}<p class="compact-extra">Адаптация под участок и правки — по запросу.</p>` : ''}
   </div>
   <div class="price-block">
     ${catalogDisplay.catalogPrices ? `<div class="catalog-prices">${CatalogFloors.pricesHTML(card, individualDesignRate, {rounded:true})}</div>` : ''}
@@ -498,10 +530,6 @@ function buildCardHTML(card, idx){
       <a class="btn-primary" href="${escapeHtml(contactUrl(card.project_number,card.title))}" target="_blank" rel="noopener">WhatsApp</a>
       <a class="btn-secondary" href="tel:+${escapeHtml(catalogDisplay.catalogPhone)}">Позвонить</a>
     </div>
-  </div>
-  <div class="card-footer">
-    <div style="font-weight:700;color:#fff;font-size:12px;letter-spacing:.05em;">ARHI<span style="color:#3D8FE0;">TTEK</span></div>
-    <span class="footer-text">arhittek.ru · Грозный</span>
   </div>
 </div>`;
 }

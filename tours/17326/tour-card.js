@@ -2269,9 +2269,9 @@ function supplementaryLevel(card,extra,media){
  img.src=media(extra.key+'.webp');
  make(button,'span','','Увеличить план');
  button.onclick=()=>window.CatalogFloors.openPlan(button);
- const detail=make(panel,'div','explication');
- const header=make(detail,'div','expl-header');
- make(header,'span','expl-header-title',extra.heading);
+ const detail=make(panel,preview?'div':'details',preview?'explication':'explication catalog-compact');
+ const header=make(detail,preview?'div':'summary',preview?'expl-header':'catalog-compact-summary');
+ make(header,'span','expl-header-title',preview?extra.heading:'Помещения');
  make(header,'span','expl-header-total',extra.area+' м²');
  detail.insertAdjacentHTML('beforeend',window.CatalogFloors.rows(extra.rooms));
  const note=make(detail,'p','',extra.source);
@@ -2282,6 +2282,27 @@ function supplementaryLevel(card,extra,media){
  if(extra.key==='basement')first.before(tab);else tabs.append(tab);
  const info=card.querySelector('.info-block');info.before(panel);
  if(tabs.children.length>4)tabs.querySelectorAll('.tab').forEach(t=>{t.style.flex='1 1 58px';t.style.paddingInline='3px';t.style.fontSize='12px'})
+}
+
+// Short client-facing covers. Detailed tables and the interior gallery remain available.
+function compactPackage(area){
+ const title=area.querySelector('.package-title');
+ if(title)title.textContent='В комплекте';
+ for(const book of area.querySelectorAll('.book-section')){
+  const name=book.querySelector('h3')?.textContent?.trim()||'';
+  const pages=book.querySelector('.book-meta span')?.textContent?.trim()||'';
+  const summary=book.querySelector('.contents>summary');
+  if(!name||!summary)continue;
+  const chevron=summary.querySelector('svg');
+  const label=document.createElement('span');label.className='album-summary-label';
+  label.textContent=book.classList.contains('interiors')?'Дизайн интерьера · концепция':name;
+  const count=document.createElement('span');count.className='album-summary-pages';count.textContent=pages.replace(/\s*страниц[аы]?$/i,' стр.');
+  summary.replaceChildren(label,count,...(chevron?[chevron]:[]));
+  for(const node of book.querySelectorAll(':scope > .book-meta,:scope > h3,:scope > .book-key,:scope > .book-lead'))node.remove();
+  const note=book.querySelector('.book-note');
+  if(note)note.textContent='Концепция, не рабочие чертежи.';
+  book.querySelector('.concept-intro')?.remove();
+ }
 }
 
 function attach(card){
@@ -2295,6 +2316,7 @@ function attach(card){
  const area=document.createElement('section');area.dataset.house=number;area.className='ah-tour-17326';area.setAttribute('aria-label','3D-тур и состав комплекта');
  area.innerHTML='<button type="button" class="start-tour" aria-haspopup="dialog">'+icon('<path d="M12 2 22 7v10l-10 5-10-5V7zM2 7l10 5 10-5m-10 5v10M7 4.5l10 5"/>')+'3D-тур по дому <small>360°</small></button>'+
  markup;
+ if(!preview)compactPackage(area);
  const action=area.querySelector('.start-tour');action.onclick=()=>openTour(action,number);
  const detail=area.querySelector('.glance'),strip=area.querySelector('.sample-list'),hero=area.querySelector('.sample-hero');
  strip.style.setProperty('--samples',pictures.length);

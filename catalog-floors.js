@@ -301,7 +301,7 @@
   function tabs(card,suffix='',handler='showTab'){
     return active(card).map(f=>`<button type="button" class="tab" aria-pressed="false" aria-controls="${f.key}${suffix}" onclick="${handler}('${f.key}${suffix}',this)">${f.label}</button>`).join('');
   }
-  function panels(card,suffix=''){
+  function panels(card,suffix='',{compact=false}={}){
     return active(card).map(f=>{
       const area=suffix?catalogAreaText(card[f.area]):card[f.area]||'—';
       const plan=card.images?.[f.image];
@@ -310,8 +310,7 @@
         '<div class="catalog-plan-empty">План не добавлен</div>';
       return `<div class="panel" id="${f.key}${suffix}">
         <div class="plan-wrap"><div class="plan-label">${f.title} <span>${esc(area)} м²</span></div><div class="plan-img-container">${image}</div></div>
-        <div class="explication"><div class="expl-header"><span class="expl-header-title">Экспликация</span>
-          <span class="expl-header-total">${esc(area)} м²</span></div>${rows(card[f.rooms])}</div><div style="height:12px"></div>
+        ${compact?`<details class="explication catalog-compact"><summary class="catalog-compact-summary"><span class="expl-header-title">Помещения</span><span class="expl-header-total">${esc(area)} м²</span></summary>${rows(card[f.rooms])}</details>`:`<div class="explication"><div class="expl-header"><span class="expl-header-title">Экспликация</span><span class="expl-header-total">${esc(area)} м²</span></div>${rows(card[f.rooms])}</div>`}<div style="height:8px"></div>
       </div>`;
     }).join('');
   }
@@ -338,8 +337,11 @@
     return definitions.map(f=>`<div id="prev-${f.key}" class="catalog-floor-preview" style="display:none"><div class="plan-wrap"><div class="plan-label">${f.title}<span id="prev-a${f.suffix}-badge">— м²</span></div><div class="plan-img-container"><img id="prev-plan${f.suffix}-img" class="plan-img" alt="${f.title}: план" style="display:none"/><span id="prev-plan${f.suffix}-ph" class="catalog-plan-empty">Загрузите план</span></div></div><div class="explication"><div class="expl-header"><span class="expl-header-title">Экспликация</span><span id="prev-total${f.suffix}" class="expl-header-total">— м²</span></div><div id="prev-expl${f.suffix}-rows"></div></div><div style="height:12px"></div></div>`).join('');
   }
   function compareCards(order){
-    const digits = card => (String(card.project_number || '').trim().replace(/^№\s*/, '') ||
-      (String(card.title || '').match(/№\s*(\d+)/) || [])[1] || '').match(/^\d+$/)?.[0] || '';
+    const parts = card => {
+      const match=(String(card.project_number||'').trim().replace(/^№\s*/,'') ||
+        (String(card.title||'').match(/№\s*(\d+(?:\.\d+)?)/)||[])[1] || '').match(/^(\d+)(?:\.(\d+))?$/);
+      return {base:match?.[1]||'',suffix:Number(match?.[2]||0)};
+    };
     return (a,b)=>{
       if(order === 'area'){
         const left=areaNumber(a.total_area), right=areaNumber(b.total_area);
@@ -350,9 +352,9 @@
         const delta=String(a.title||'').localeCompare(b.title||'','ru',{numeric:true});
         if(delta) return delta;
       }
-      const left=digits(a), right=digits(b);
-      return Number(right.slice(-2))-Number(left.slice(-2)) ||
-        Number(right.slice(0,-2))-Number(left.slice(0,-2)) || String(a.id).localeCompare(String(b.id));
+      const left=parts(a), right=parts(b);
+      return Number(right.base.slice(-2))-Number(left.base.slice(-2)) ||
+        Number(right.base.slice(0,-2))-Number(left.base.slice(0,-2)) || right.suffix-left.suffix || String(a.id).localeCompare(String(b.id));
     };
   }
   root.CatalogFloors = Object.freeze({albumContents,albumContentsHTML,compareCards,definitions,tags,enabled,active,slots,label,rate,setRates,getRates,autoPrice,price,priceText,catalogAreaText,catalogFootprintText,individualPriceText,pricesHTML,rows,normalizeRooms,calculateAreas,defaultTitle,areaNumber,tabs,panels,openPlan,openImage,facadeImage,selectFacade,bindFacadeSwipe,editor,previewTabs,previewPanels});
