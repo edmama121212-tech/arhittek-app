@@ -3,6 +3,7 @@
   'use strict';
   if(typeof document==='undefined')return;
   const {calculate,cents,suggest}=window.ARHITTEKEstimateModel;
+  const stageLabel=r=>r.id==='reserve'?r.name:r.id+' · '+r.name;
   const $=id=>document.getElementById(id);
   const esc=v=>escapeHtml(String(v??'')).replace(/"/g,'&quot;').replace(/'/g,'&#39;');
   const money=n=>(n/100).toLocaleString('ru-RU',{minimumFractionDigits:n%100?2:0,maximumFractionDigits:2})+' ₽';
@@ -126,7 +127,7 @@
       groups.get(r.group).push(r);
     }
     return [...groups].map(([name,items])=>'<optgroup label="'+esc(name)+'">'+items.map(r=>
-      '<option value="'+esc(r.id)+'" '+(r.id===selected?'selected':'')+'>'+esc(r.id+' · '+r.name)+'</option>').join('')+'</optgroup>').join('');
+      '<option value="'+esc(r.id)+'" '+(r.id===selected?'selected':'')+'>'+esc(stageLabel(r))+'</option>').join('')+'</optgroup>').join('');
   }
   // Without an estimate, keep the full printable label in the existing category.
   // The invoice, payment, draft and PDF paths then carry it without a second write.
@@ -274,7 +275,7 @@
       const match=suggest(rows,[title?.value,desc?.value,cat?.value].join(' '));
       if(!match)return;
       const b=document.createElement('button');b.type='button';b.className='ec-link';
-      b.textContent='Подходит '+match.id+' · '+match.name;
+      b.textContent='Подходит '+stageLabel(match);
       b.onclick=()=>{sel.value=match.id;sel.dispatchEvent(new Event('change',{bubbles:true}));};
       hint.append(b);
     };
@@ -323,6 +324,11 @@
   function numbers(plan,actual,label,closed){
     return `<div class="ec-row"><span>${esc(label)}</span><span>${money(plan)}</span><strong>${money(actual)}</strong>${balance(plan,actual,closed)}</div>`;
   }
+  function budgetBreakdown(value,closed){
+    if(value.isReserve)return '<div class="ec-note">Общий лимит · Материалы '+money(value.materials)+' · Работы '+money(value.works)+'</div>';
+    return numbers(value.mPlan,value.materials,'Материалы',closed)+numbers(value.wPlan,value.works,'Работы',closed)
+      +(value.reservePlan?'<div class="ec-note">Общий резерв '+money(value.reservePlan)+'</div>':'');
+  }
   function groupHtml(g,index,c){
     const rate=g.plan?Math.round(g.actual*100/g.plan):g.actual?null:0;
     const red=g.actual>g.plan,critical=g.subOver||g.near||g.risk;
@@ -335,12 +341,12 @@
        <div class="ec-legend">${rate===null?'Без лимита':rate+'% сметы'}${g.actual?' · Оплачено '+money(g.paid):''}${g.closed?' · Закрыт':g.pct!==null?' · Готово '+g.pct+'%':''}${note?' · <b class="ec-amber">'+note+'</b>':''}</div>
       </summary>
       <div class="ec-body">
-      ${numbers(g.mPlan,g.materials,'Материалы',g.closed)}${numbers(g.wPlan,g.works,'Работы',g.closed)}
+      ${budgetBreakdown(g,g.closed)}
       <div class="ec-note">Оплачено ${money(g.paid)}${g.tasks.length?' · По графику '+g.tasks.map(t=>esc(t.title)+' ('+t.pct+'%)').join(', '):''}</div>
-      ${writable(c)?'<button type="button" data-ec-progress="'+index+'">Готовность и график</button>':''}
+      ${writable(c)&&!g.isReserve?'<button type="button" data-ec-progress="'+index+'">Готовность и график</button>':''}
       ${g.stages.map(s=>`<details class="ec-leaf" data-row="${esc(s.row.id)}" ${c.open.has('row:'+s.row.id)?'open':''}>
-        <summary>${numbers(s.plan,s.actual,s.row.id+' · '+s.row.name,g.closed)}</summary>
-        ${numbers(s.mPlan,s.materials,'Материалы',g.closed)}${numbers(s.wPlan,s.works,'Работы',g.closed)}
+        <summary>${numbers(s.plan,s.actual,stageLabel(s.row),g.closed)}</summary>
+        ${budgetBreakdown(s,g.closed)}
         ${s.lines.map(l=>ledgerLine(l,writable(c))).join('')||'<small>Пока нет расходов</small>'}</details>`).join('')}
       </div></details>`;
   }
@@ -384,7 +390,7 @@
       <button type="button" data-ec-toggle aria-expanded="${c.expanded}">${c.expanded?'Свернуть этапы':'Расходы по этапам · '+m.groups.length} <span>${c.expanded?'⌃':'⌄'}</span></button>
       ${c.expanded?`<div class="ec-table"><div class="ec-row ec-cols"><span>Этап</span><span>Смета</span><span>Факт</span><span>Разница</span></div>
       ${c.groups.map((g,i)=>groupHtml(g,i,c)).join('')}</div>
-      <div class="ec-note">Факт включает документы, в том числе неоплаченные, прямые покупки заказчика и отдельные расходы. Оплаты накладных повторно не учитываются. Гонорар и резерв в смету этапов не входят.</div>`:''}`;
+      <div class="ec-note">Факт включает документы, в том числе неоплаченные, прямые покупки заказчика и отдельные расходы. Оплаты накладных повторно не учитываются. Гонорар в смету этапов не входит. Непредвиденные расходы — общий лимит, если указан в смете.</div>`:''}`;
     if(scroll&&el.querySelector('.ec-list'))el.querySelector('.ec-list').scrollTop=scroll;
     for(const d of el.querySelectorAll('details')){
       const key=d.dataset.row?'row:'+d.dataset.row:c.groups[+d.dataset.index].name;
@@ -500,7 +506,7 @@
         const parsed={rows,allocations,progress};
         const {groups,total}=calculate(parsed,[]);
         preview.innerHTML=`<b>${groups.length} этапов · ${money(total.plan)}</b>
-          <div class="ec-note">Материалы ${money(total.mPlan)} · Работы ${money(total.wPlan)}</div>
+          <div class="ec-note">Материалы ${money(total.mPlan)} · Работы ${money(total.wPlan)}${total.reservePlan?' · Непредвиденные расходы '+money(total.reservePlan):''}</div>
           ${c.rev?'<p>Смета заменит текущий план. Привязки сохранятся при совпадении номера и названия подэтапа и раздела.</p>':''}
           ${removed?'<p class="ec-red">Вернутся в «Не распределено» · '+removed+'</p>':''}
           ${groups.map(g=>'<div class="ec-head"><span>'+esc(g.name)+'</span><b>'+money(g.plan)+'</b></div>').join('')}`;

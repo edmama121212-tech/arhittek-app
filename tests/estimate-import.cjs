@@ -60,3 +60,25 @@ test('Reject invalid input, blank budgets, orphan numbers, duplicates and unreco
   assert.throws(() => read([summary,[1,'Пол',3,50],['1.1','Плитка',3,40]]), /Итог не совпадает/);
   assert.throws(() => read([simple,['Свет',10,0],['Итого',11,0]]), /Итог не совпадает/);
 });
+
+test('Imports only explicit pooled contingency, reconciles duplicate summary/footer amounts', () => {
+  const withReserve = (top,footer) => [
+    ['Бюджет'], ['№','Раздел','Сумма, ₽','Примечание'],
+    [1,'Работы',40], [2,'Материалы',100], [3,'Непредвиденные расходы',top,.05],
+    ['ИТОГО БЮДЖЕТ ПРОЕКТА',null,145], [], summary,
+    [1,'Ремонт',100,40,140], ['ИТОГО МАТЕРИАЛЫ И РАБОТЫ',null,100,40,140], [],
+    ['Мебель',null,null,null,20], ['Непредвиденные расходы',null,null,null,footer],
+    ['Услуги компании',null,null,null,25], ['ОБЩИЙ ИТОГ БЮДЖЕТА ПРОЕКТА',null,null,null,190]
+  ];
+  const rows=read(withReserve(7.25,7.25));
+  assert.deepEqual(rows,[{id:'1',name:'Ремонт',group:'Ремонт',materials:100,works:40,keywords:[]},
+    {id:'reserve',name:'Непредвиденные расходы',group:'Непредвиденные расходы',materials:7.25,works:0,keywords:[]}]);
+  assert.throws(()=>read(withReserve(7.25,7.26)),/Суммы непредвиденных расходов не совпадают/);
+  assert.throws(()=>read(withReserve(7.25,{t:'n',f:'7+0.25'})),/Пересчитайте формулы/);
+  const footerOnly=read([summary,[1,'Ремонт',100,40,140],['Итого',null,100,40,140],['Непредвиденные расходы',null,null,null,7.25]]);
+  assert.equal(footerOnly[1].id,'reserve');
+  const topOnly=read(withReserve(7.25,7.25).filter((row,i)=>i!==12));
+  assert.equal(topOnly.filter(r=>r.id==='reserve').length,1);
+  const inTable=read([summary,[1,'Ремонт',100,40,140],[2,'Непредвиденные расходы',7.25,0,7.25],['Итого',null,107.25,40,147.25],['Непредвиденные расходы',null,null,null,7.25]]);
+  assert.equal(inTable.length,2,'Already included reserve cannot be counted twice');
+});

@@ -1,4 +1,4 @@
-// Read the saved Excel values only. Charges outside the stage table are not part of its plan.
+// Read saved Excel values. Only the explicitly budgeted contingency is added outside the stage table.
 (function (root) {
   'use strict';
   const clean = value => String(value ?? '').replace(/\s+/gu, ' ').trim();
@@ -6,6 +6,8 @@
   const label = value => lower(value).replace(/[, (]*(?:₽|руб\.?)\)?$/u, '').trim();
   const total = value => /^итого(?:$|[ :])/iu.test(clean(value));
   const isBlank = value => clean(value) === '';
+  const reserveName = 'Непредвиденные расходы';
+  const reserveLabel = value => lower(value) === lower(reserveName);
   const invalid = (row, reason) => { throw new Error('Строка ' + row + '. ' + reason); };
 
   function amount(cell, row) {
@@ -75,7 +77,7 @@
       return c < 0 ? null : amount(main[XLSX.utils.encode_cell({r, c})], r+1);
     };
     const items = [], ids = new Set();
-    let parent, materialsTotal = 0, worksTotal = 0;
+    let parent, materialsTotal = 0, worksTotal = 0, end = rows.length;
     const verify = (row, materials, works) => {
       for (const [key, expected] of [['материалы', materials], ['работы', works], ['итого', materials+works]]) {
         const saved = money(row, key);
@@ -96,6 +98,7 @@
       const row = rows[r], name = clean(row[title]), code = clean(row[number]);
       if (total(code) || total(name)) {
         verify(r, materialsTotal, worksTotal);
+        end = r;
         break;
       }
       if (!name && !code && [money(r,'материалы'), money(r,'работы')].every(x => x === null)) continue;
@@ -124,6 +127,39 @@
     }
     finishGroup();
     if (!items.length) throw new Error('В смете нет этапов.');
+    // The usual workbook has the same reserve in the budget summary above
+    // the stage table and in the footer after its subtotal. Read only the
+    // explicitly headed amount columns, reconcile both copies, never sum them.
+    const reserves = [];
+    const readReserve = (r,c) => {
+      const value=amount(main[XLSX.utils.encode_cell({r,c})],r+1);
+      if(value===null)invalid(r+1,'Укажите сумму непредвиденных расходов.');
+      reserves.push({value,row:r+1});
+    };
+    for(let i=0;i<header;i++){
+      const columns=rows[i].map(label),section=columns.indexOf('раздел'),sum=columns.indexOf('сумма');
+      if(section<0||sum<0)continue;
+      for(let r=i+1;r<header;r++){
+        if(total(rows[r][0])||total(rows[r][section]))break;
+        if(reserveLabel(rows[r][section]))readReserve(r,sum);
+      }
+    }
+    const totalColumn=labels.indexOf('итого');
+    if(totalColumn>=0)for(let r=end+1;r<rows.length;r++){
+      if(/^общий итог|^итого бюджет/iu.test(clean(rows[r][0])))break;
+      if(rows[r].slice(0,Math.min(2,totalColumn)).some(reserveLabel))readReserve(r,totalColumn);
+    }
+    const existing=items.filter(item=>reserveLabel(item.name));
+    if(existing.length>1)throw new Error('В смете повторяются непредвиденные расходы.');
+    if(existing.length)reserves.push({value:Math.round((existing[0].materials+existing[0].works)*100),row:header+1});
+    if(reserves.some(r=>r.value!==reserves[0].value))invalid(reserves.find(r=>r.value!==reserves[0].value).row,'Суммы непредвиденных расходов не совпадают.');
+    if(reserves.length&&!existing.length){
+      if(!Number.isSafeInteger(materialsTotal+worksTotal+reserves[0].value))throw new Error('Слишком большая сумма сметы.');
+      // The persisted schema has two numeric money fields. For the special
+      // reserve ID, materials stores the pooled amount; the model reports it
+      // separately from both materials and works and never divides the limit.
+      items.push({id:'reserve',name:reserveName,group:reserveName,materials:reserves[0].value/100,works:0,keywords:[]});
+    }
     addKeywords(rowsOf(sheet('материалы и работы')), items);
     return items;
   }

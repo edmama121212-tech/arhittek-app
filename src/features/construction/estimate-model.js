@@ -3,7 +3,8 @@
   'use strict';
   const cents = n => Math.round(Number(n)*100);
   const sum = (list,fn) => list.reduce((s,x)=>s+fn(x),0);
-  const metrics = () => ({plan:0,actual:0,paid:0,materials:0,works:0,mPlan:0,wPlan:0});
+  const isReserve = row => row.id==='reserve'||[row.name,row.group].every(v=>String(v||'').trim().toLowerCase()==='непредвиденные расходы');
+  const metrics = () => ({plan:0,actual:0,paid:0,materials:0,works:0,mPlan:0,wPlan:0,reservePlan:0});
   function add(t,b){
     for(const k of Object.keys(metrics())) t[k]+=b[k];
   }
@@ -11,7 +12,8 @@
     const stages=new Map(),groups=new Map(),pending=[],total=metrics(),byTask=new Map(tasks.map(t=>[t.id,t]));
     for(const row of doc.rows){
       const m=cents(row.materials),w=cents(row.works);
-      const stage={...metrics(),row,lines:[],plan:m+w,mPlan:m,wPlan:w};
+      const pooled=isReserve(row);
+      const stage={...metrics(),row,lines:[],isReserve:pooled,plan:m+w,mPlan:pooled?0:m,wPlan:pooled?0:w,reservePlan:pooled?m+w:0};
       stages.set(row.id,stage);
       if(!groups.has(row.group))groups.set(row.group,{...metrics(),name:row.group,stages:[]});
       groups.get(row.group).stages.push(stage);
@@ -39,12 +41,13 @@
       add(total,g);
       const status=Object.hasOwn(doc.progress,g.name)?doc.progress[g.name]:{};
       const ids=status.taskIds||[],linked=ids.map(id=>byTask.get(id)).filter(Boolean);
+      g.isReserve=g.stages.every(s=>s.isReserve);
       g.missing=linked.length!==ids.length;
       g.tasks=linked;g.closed=!!status.closed;
       g.pct=g.closed?100:ids.length?(g.missing?null:Math.round(sum(linked,t=>t.pct)/ids.length)):status.pct??null;
-      g.risk=!g.closed&&g.pct!==null&&g.pct<100&&g.actual>0&&g.actual<=g.plan&&
+      g.risk=!g.isReserve&&!g.closed&&g.pct!==null&&g.pct<100&&g.actual>0&&g.actual<=g.plan&&
         g.actual/g.plan*100>=g.pct+20;
-      g.subOver=g.stages.some(s=>s.actual>s.plan||s.works>s.wPlan||s.materials>s.mPlan);
+      g.subOver=g.stages.some(s=>s.actual>s.plan||(!s.isReserve&&(s.works>s.wPlan||s.materials>s.mPlan)));
       g.near=!g.closed&&g.plan>0&&g.actual>=g.plan*.9;
       over+=Math.max(0,g.actual-g.plan);
       if(g.closed)saved+=Math.max(0,g.plan-g.actual);
@@ -64,7 +67,7 @@
     }).sort((a,b)=>b.score-a.score);
     return matches[0]?.score&&matches[0].score>(matches[1]?.score||0)?matches[0].row:null;
   }
-  const api={calculate,suggest,cents};
+  const api={calculate,suggest,cents,isReserve};
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(root)root.ARHITTEKEstimateModel=api;
 })(typeof window==='undefined'?null:window);

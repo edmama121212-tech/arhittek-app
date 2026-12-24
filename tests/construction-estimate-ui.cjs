@@ -28,7 +28,8 @@ function install({a, b, assigned, pending}, staff) {
   __db.construction_estimates = JSON.parse(sessionStorage.getItem('mockEstimates')) || [
     {project_id:a,revision:1,document:{rows:[
       {id:'1.1',name:'Кладка',group:'Перегородки',materials:100,works:200,keywords:['Газоблок']},
-      {id:'2.1',name:'Грунт',group:'Стены',materials:500,works:700,keywords:[]}
+      {id:'2.1',name:'Грунт',group:'Стены',materials:500,works:700,keywords:[]},
+      {id:'reserve',name:'Непредвиденные расходы',group:'Непредвиденные расходы',materials:100,works:0,keywords:[]}
     ],allocations:{['i:'+assigned]:[{id:'1.1',amount:12005,kind:'materials'}]},progress:{}}},
     {project_id:b,revision:1,document:{rows:[
       {id:'1.1',name:'Доставка',group:'Другой объект',materials:987,works:12,keywords:[]}
@@ -158,9 +159,10 @@ async function checkStagePicker(page) {
   await select.waitFor();
   await page.waitForFunction(()=>document.querySelector('#inv-estimate-obj')?.options?.length>=3);
   const options = await select.evaluate(el=>Array.from(el.options,o=>[o.value,o.textContent]));
-  assert.deepEqual(options.map(([value])=>value),['','1.1','2.1']);
+  assert.deepEqual(options.map(([value])=>value),['','1.1','2.1','reserve']);
   assert.match(options[1][1],/Кладка/);
   assert.match(options[2][1],/Грунт/);
+  assert.equal(options[3][1],'Непредвиденные расходы');
   assert.doesNotMatch(options.flat().join(' '),/другое|вне сметы|_extra|другой объект/i);
   assert.equal(await select.inputValue(),'');
   assert.equal(await page.locator('#inv-cat-obj:visible,#inv-cat-obj-custom:visible').count(),0);
@@ -181,8 +183,8 @@ async function checkStagePicker(page) {
   assert.equal(await page.evaluate(()=>__db.invoices.length),2,'Unknown stage must be rejected');
   assert.equal(await page.evaluate(()=>__invoiceSaves.length),0,'Reject a fabricated option before saving');
   await select.evaluate(el=>el.querySelector('option[value="__other__"]')?.remove());
-  await select.selectOption('2.1');
-  assert.equal(await select.inputValue(),'2.1');
+  await select.selectOption('reserve');
+  assert.equal(await select.inputValue(),'reserve');
   await page.evaluate(()=>addInvoiceFromView());
   const {count,request,parts,writes} = await page.evaluate(()=>{
     const request = __invoiceSaves.at(-1);
@@ -191,17 +193,17 @@ async function checkStagePicker(page) {
   });
   assert.equal(count,3);
   assert.equal(request.p_mode,'insert');
-  assert.equal(request.p_row_id,'2.1');
+  assert.equal(request.p_row_id,'reserve');
   assert.equal(request.p_invoice.project_id,ids.a);
-  assert.deepEqual(parts,[{id:'2.1',amount:4025,kind:'works'}]);
+  assert.deepEqual(parts,[{id:'reserve',amount:4025,kind:'works'}]);
   assert.deepEqual(writes,[],'No second write of the invoice or payment');
 
   await page.locator('#objTabs').getByText(/Работы/).click();
   await page.locator('#objInvList .inv-row').filter({hasText:'Документ 3'}).click();
   const edit = page.locator('#invSheet-estimate');
   await edit.waitFor();
-  await page.waitForFunction(()=>document.querySelector('#ecEditInvoice select')?.value==='2.1');
-  assert.deepEqual(await edit.evaluate(el=>Array.from(el.options,o=>o.value).filter(Boolean)),['1.1','2.1']);
+  await page.waitForFunction(()=>document.querySelector('#ecEditInvoice select')?.value==='reserve');
+  assert.deepEqual(await edit.evaluate(el=>Array.from(el.options,o=>o.value).filter(Boolean)),['1.1','2.1','reserve']);
   await edit.selectOption('1.1');
   await page.evaluate(()=>saveInvoiceSheet());
   await page.locator('#invoiceSheetOverlay').waitFor({state:'hidden'});
@@ -210,6 +212,17 @@ async function checkStagePicker(page) {
   assert.equal(edited.p_mode,'edit');
   assert.equal(edited.p_row_id,'1.1');
   assert.equal(await page.evaluate(()=>__db.invoices.length),3);
+  await page.locator('#objTabs').getByText(/Добавить/).click();
+  await page.locator('#inv-type-obj').selectOption('Материал');
+  await page.locator('#inv-num-obj').fill('Документ резерв');
+  await page.locator('#inv-amount-obj').fill('25.25');
+  if(await page.locator('#inv-budget-expense-obj').count())await page.locator('#inv-budget-expense-obj').uncheck();
+  await page.locator('#inv-estimate-obj').selectOption('reserve');
+  await page.evaluate(()=>addInvoiceFromView());
+  const material=await page.evaluate(()=>{const r=__invoiceSaves.at(-1);return {request:r,parts:__db.construction_estimates[0].document.allocations['i:'+r.p_id],count:__db.invoices.length}});
+  assert.equal(material.count,4,'Second expense not saved: '+JSON.stringify(material)+' '+await page.locator('body').innerText().then(x=>x.slice(-1000)));
+  assert.equal(material.request.p_row_id,'reserve');
+  assert.deepEqual(material.parts,[{id:'reserve',amount:2525,kind:'materials'}]);
 }
 
 async function main(){
@@ -302,11 +315,19 @@ async function main(){
     assert.equal((await record()).document.progress['Перегородки'].closed,false);
     await dialog.locator('[data-close]').click();
     await checkStagePicker(page);
+    await expand();
+    const reserveGroup=summary.locator('[data-ec-group]').filter({hasText:'Непредвиденные расходы'});
+    await reserveGroup.waitFor();
+    assert.match((await reserveGroup.innerText()).replace(/\s/g,''),/Остаток74[,.]75/);
+    assert.doesNotMatch(await reserveGroup.innerText(),/Превышение внутри этапа/);
     await page.evaluate(id=>openObjectView(id),ids.b);
     await summary.locator('[data-ec-toggle]').waitFor();
     if (!await summary.locator('[data-ec-group]').first().isVisible()) await summary.locator('[data-ec-toggle]').click();
     await summary.locator('[data-ec-group]').filter({hasText:'Другой объект'}).waitFor();
-    assert.doesNotMatch(await summary.innerText(),/Перегородки/);
+    assert.doesNotMatch(await summary.innerText(),/Перегородки|Непредвиденные расходы.*100/);
+    await page.locator('#objTabs').getByText(/Добавить/).click();
+    await page.locator('#inv-estimate-obj').waitFor();
+    assert.equal(await page.locator('#inv-estimate-obj option[value="reserve"]').count(),0);
     assert.deepEqual(errors,[]);
     await context.close();
     const staff=await fixture(browser,true);

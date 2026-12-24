@@ -27,3 +27,14 @@ assert.equal(suggest(rows,'Газоблок 100 шт').id,'1.1');
 assert.equal(suggest(rows,'накладная'),null);
 assert.equal(suggest(rows,'Усиление кладка'),null);
 console.log('Estimate model passed.');
+
+const reserve={id:'reserve',name:'Непредвиденные расходы',group:'Непредвиденные расходы',materials:100,works:0,keywords:[]};
+const doc={rows:[...rows,reserve],allocations:{a:[link('reserve',4000,'works')],b:[link('reserve',4110,'materials')]},progress:{}};
+const pooled=calculate(doc,[{key:'a',amount:4000,paid:2000},{key:'b',amount:4110,paid:4110}]);
+const g=pooled.groups.find(g=>g.isReserve);
+assert.deepEqual([pooled.total.plan,pooled.total.mPlan,pooled.total.wPlan,pooled.total.reservePlan,g.plan,g.actual,g.paid,g.subOver,g.near,pooled.over],
+ [28000,14000,4000,10000,10000,8110,6110,false,false,0]);
+const excess=calculate({...doc,allocations:{a:[link('reserve',11000,'works')]}},[{key:'a',amount:11000,paid:10000}]);
+assert.equal(excess.over,1000);
+assert.equal(excess.groups.find(g=>g.isReserve).subOver,true);
+console.log('Pooled contingency model passed.');
