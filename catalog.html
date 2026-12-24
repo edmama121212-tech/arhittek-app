@@ -178,7 +178,11 @@
 <script>
 const SUPABASE_URL = 'https://chbkkoxwzpaghanofvqk.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_fOLaPnbXjzQnJwG__wVzzg_D0nMO-n0';
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+// The site embed reads the public, token-gated catalogue without a staff session.
+const siteEmbed = window.parent!==window && new URLSearchParams(location.search).get('direct')==='1';
+const sb = siteEmbed
+  ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}})
+  : supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const token = new URLSearchParams(location.search).get('t');
 let allCards = [];
@@ -266,9 +270,9 @@ async function init(){
     updateCatalogContacts();
     allCards = payload.cards;
     individualDesignRate = payload.individual_design_rate;
-    await loadCatalogDisplay();
-    // Load public rates only after server-side validation of the share link.
-    await loadCatalogRates();
+    if(siteEmbed)reportCatalogState('verified');
+    // Both requests remain behind server validation of this share.
+    await Promise.all([loadCatalogDisplay(),loadCatalogRates()]);
     lastFullCatalogAt = Date.now();
 
     if((linkMeta.floors_filter && linkMeta.floors_filter !== 'all') || linkMeta.project_id){
