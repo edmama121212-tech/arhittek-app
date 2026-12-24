@@ -214,11 +214,14 @@ async function useSiteEntry(){
   try{
     if(window!==window.top||location.origin!=='https://edmama121212-tech.github.io'||!/^[a-f0-9]{32}$/.test(token||''))return false;
     const q=new URLSearchParams(location.search);
-    if(q.has('direct')||q.has('project')||q.getAll('t').length!==1||q.getAll('utm_source').length!==1||q.getAll('utm_medium').length!==1)return false;
-    const source=q.get('utm_source'),medium=q.get('utm_medium');
+    if(q.has('direct')||q.has('project')||q.getAll('t').length!==1||location.hash)return false;
+    // Unlabelled invitations copied by staff have exactly one query key.
+    const manual=[...q.keys()].length===1;
+    if(!manual&&(q.getAll('utm_source').length!==1||q.getAll('utm_medium').length!==1))return false;
+    const source=manual?'site':q.get('utm_source'),medium=manual?'share':q.get('utm_medium');
     const instagram=source==='instagram'&&medium==='comment'&&q.get('utm_campaign')==='arhittek_plans';
     const facebook=source==='facebook'&&['message','comment'].includes(medium);
-    if(!instagram&&!facebook)return false;
+    if(!manual&&!instagram&&!facebook)return false;
     const route=new URL('https://arhittek.ru/katalog-proektov-domov/?arh_invite=1');
     route.searchParams.set('utm_source',source);
     route.searchParams.set('utm_medium',medium);
@@ -227,7 +230,8 @@ async function useSiteEntry(){
     const timeout=setTimeout(()=>control.abort(),2200);
     try{
       const response=await fetch(route.href,{signal:control.signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
-      if(!response.ok||!(await response.text()).includes('<!-- arh-invite-ready-v1 -->')||control.signal.aborted)return false;
+      const marker=manual?'<!-- arh-invite-share-v1 -->':'<!-- arh-invite-ready-v1 -->';
+      if(!response.ok||!(await response.text()).includes(marker)||control.signal.aborted)return false;
       location.replace(route.href+'#'+token);
       return true;
     }finally{clearTimeout(timeout)}
