@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<link rel="preconnect" href="https://arhittek.ru" crossorigin>
+<link rel="preconnect" href="https://chbkkoxwzpaghanofvqk.supabase.co" crossorigin>
 <link rel="stylesheet" href="mobile-viewport.css">
 <script src="mobile-viewport.js" defer></script>
 <title>Каталог проектов — ARHITTEK</title>
@@ -231,7 +233,7 @@ async function useSiteEntry(){
     route.searchParams.set('utm_medium',medium);
     if(instagram)route.searchParams.set('utm_campaign','arhittek_plans');
     const control=new AbortController();
-    const timeout=setTimeout(()=>control.abort(),2200);
+    const timeout=setTimeout(()=>control.abort(),6000);
     try{
       const response=await fetch(route.href,{signal:control.signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
       const marker=manual?'<!-- arh-invite-share-v1 -->':'<!-- arh-invite-ready-v1 -->';
