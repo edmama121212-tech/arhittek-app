@@ -2207,6 +2207,145 @@ const projects=[
       "4b": "Габариты и системы проверить с инженером."
     },
     "markup": "<section class=\"package-17326\" aria-label=\"Два альбома в комплекте\"><h2 class=\"package-title\">В стоимость входят два альбома</h2><section class=\"book-section architecture\" aria-label=\"Архитектурный проект\"><div class=\"book-meta\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2 11 12 3l10 8M5 9v12h14V9M10 21v-7h4v7\"/></svg><strong>Альбом 01</strong><span>14&nbsp;страниц</span></div><h3>Архитектурный проект</h3><ul class=\"book-key\"><li>Обмерный план, проёмы и размеры</li><li>Фасады, разрезы и внешние виды дома</li><li>Визуализации</li></ul><details class=\"contents\"><summary>Состав архитектурного проекта<svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><table aria-label=\"Состав архитектурного проекта\"><thead><tr><th scope=\"col\">Раздел</th><th scope=\"col\">Страниц</th></tr></thead><tbody><tr><th scope=\"row\">Обложка</th><td>1</td></tr><tr><th scope=\"row\">Общие данные и сводный лист</th><td>1</td></tr><tr><th scope=\"row\">Обмерный план</th><td>1</td></tr><tr><th scope=\"row\">Фасады</th><td>4</td></tr><tr><th scope=\"row\">Разрезы</th><td>2</td></tr><tr><th scope=\"row\">Визуализации</th><td>5</td></tr></tbody><tfoot><tr><th scope=\"row\">Всего</th><td>14</td></tr></tfoot></table></details></section><section class=\"book-section interiors\" aria-label=\"Дизайн интерьера. Концепция\"><div class=\"book-meta\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 11V7a2 2 0 012-2h14a2 2 0 012 2v4 M5 16v-3a2 2 0 00-4 0v5a2 2 0 002 2h18a2 2 0 002-2v-5a2 2 0 00-4 0v3H5z M5 20v2m14-2v2M12 5v7\"/></svg><strong>Альбом 02</strong><span>48&nbsp;страниц</span></div><h3>Дизайн интерьера. Концепция</h3><p class=\"book-lead\">В стоимость входит концепция интерьера. Вариант обустройства дома, который требует сверки по месту и детализации перед ремонтом.</p><ul class=\"book-key\"><li>Визуализации и расстановка мебели</li><li>Отделка стен, пола и потолков</li><li>Скрытая контурная подсветка кухни-гостиной, встроенные светильники и подвес над столом</li><li>Подбор светильников, выключатели и розетки</li><li>Развёртки стен и чертежи мебели на заказ</li></ul><details class=\"contents\"><summary>Состав альбома интерьера<svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><table aria-label=\"Состав альбома интерьера\"><thead><tr><th scope=\"col\">Раздел</th><th scope=\"col\">Страниц</th></tr></thead><tbody><tr><th scope=\"row\">Общие данные</th><td>4</td></tr><tr><th scope=\"row\">Планы</th><td>5</td></tr><tr><th scope=\"row\">Свет и электрика</th><td>2</td></tr><tr><th scope=\"row\">Инженерная концепция</th><td>1</td></tr><tr><th scope=\"row\">Навигация</th><td>1</td></tr><tr><th scope=\"row\">Спецификации</th><td>4</td></tr><tr><th scope=\"row\">Узлы</th><td>4</td></tr><tr><th scope=\"row\">Помещения</th><td>27</td></tr></tbody><tfoot><tr><th scope=\"row\">Всего с обложкой</th><td>48</td></tr></tfoot></table></details><details class=\"glance\"><summary><span class=\"hero-strip\"><img src=\"tours/9024/assets9024/thumb-s-3a.jpg?v=d261217\" alt=\"\" loading=\"lazy\"></span><span class=\"gallery-label\">Интерьеры дома<span>14 видов</span></span><svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><div class=\"samples\"><p class=\"concept-intro\">Светлые натуральные материалы, компактная кухня-гостиная, уютные спальня и детская, отдельная гардеробная.</p><div class=\"sample-hero\"><img alt=\"\" draggable=\"false\"><i aria-label=\"ARHITTEK\"></i><span aria-live=\"polite\"></span></div><div class=\"sample-list\"></div><p class=\"room-description\" aria-live=\"polite\"></p></div></details><p class=\"book-note\">Концепция показывает один из вариантов обустройства дома. Размеры и привязки ориентировочные. Для ремонта и заказа мебели нужны обмеры и рабочие чертежи.</p></section></section>"
+  },
+  {
+    "id": "d7946c2f-fbd3-4a09-a409-cbd12d682403",
+    "number": "10624",
+    "pictures": [
+      [
+        "01-1",
+        "Спальня 1"
+      ],
+      [
+        "01-2",
+        "Спальня 1 — второй ракурс"
+      ],
+      [
+        "02-1",
+        "Гардеробная 1"
+      ],
+      [
+        "02-2",
+        "Гардеробная 1 — второй ракурс"
+      ],
+      [
+        "03-1",
+        "Санузел"
+      ],
+      [
+        "03-2",
+        "Санузел — второй ракурс"
+      ],
+      [
+        "04-1",
+        "Спальня 2"
+      ],
+      [
+        "04-2",
+        "Спальня 2 — второй ракурс"
+      ],
+      [
+        "05-1",
+        "Гардеробная 2"
+      ],
+      [
+        "06-1",
+        "Спальня 3"
+      ],
+      [
+        "06-2",
+        "Спальня 3 — второй ракурс"
+      ],
+      [
+        "07-1",
+        "Кухня-гостиная"
+      ],
+      [
+        "07-2",
+        "Кухня-гостиная — второй ракурс"
+      ],
+      [
+        "07-3",
+        "Кухня-гостиная — третий ракурс"
+      ],
+      [
+        "07-4",
+        "Кухня-гостиная"
+      ],
+      [
+        "08-1",
+        "Кладовая"
+      ],
+      [
+        "09-1",
+        "Котельная"
+      ],
+      [
+        "09-2",
+        "Котельная — второй ракурс"
+      ],
+      [
+        "10-1",
+        "Ванная"
+      ],
+      [
+        "10-2",
+        "Ванная — второй ракурс"
+      ],
+      [
+        "11-1",
+        "Коридор"
+      ],
+      [
+        "11-2",
+        "Коридор — второй ракурс"
+      ],
+      [
+        "12-1",
+        "Прихожая"
+      ],
+      [
+        "12-2",
+        "Прихожая — второй ракурс"
+      ],
+      [
+        "13-1",
+        "Терраса"
+      ],
+      [
+        "13-2",
+        "Терраса — второй ракурс"
+      ]
+    ],
+    "descriptions": {
+      "01-1": "Спальня 1",
+      "01-2": "Спальня 1 — второй ракурс",
+      "02-1": "Гардеробная 1",
+      "02-2": "Гардеробная 1 — второй ракурс",
+      "03-1": "Санузел",
+      "03-2": "Санузел — второй ракурс",
+      "04-1": "Спальня 2",
+      "04-2": "Спальня 2 — второй ракурс",
+      "05-1": "Гардеробная 2",
+      "06-1": "Спальня 3",
+      "06-2": "Спальня 3 — второй ракурс",
+      "07-1": "Кухня-гостиная",
+      "07-2": "Кухня-гостиная — второй ракурс",
+      "07-3": "Кухня-гостиная — третий ракурс",
+      "07-4": "Кухня-гостиная",
+      "08-1": "Кладовая",
+      "09-1": "Котельная",
+      "09-2": "Котельная — второй ракурс",
+      "10-1": "Ванная",
+      "10-2": "Ванная — второй ракурс",
+      "11-1": "Коридор",
+      "11-2": "Коридор — второй ракурс",
+      "12-1": "Прихожая",
+      "12-2": "Прихожая — второй ракурс",
+      "13-1": "Терраса",
+      "13-2": "Терраса — второй ракурс"
+    },
+    "markup": "<section class=\"package-17326\" aria-label=\"Два альбома в комплекте\"><h2 class=\"package-title\">Два альбома в комплекте</h2><section class=\"book-section architecture\" aria-label=\"Архитектурный проект\"><div class=\"book-meta\"><span>14&nbsp;страниц</span></div><h3>Архитектурный проект</h3><details class=\"contents\"><summary>Архитектурный проект<svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><table aria-label=\"Архитектурный проект\"><thead><tr><th scope=\"col\">Раздел</th><th scope=\"col\">Страниц</th></tr></thead><tbody><tr><th scope=\"row\">Обложка и общие данные</th><td>2</td></tr><tr><th scope=\"row\">Обмерный план</th><td>1</td></tr><tr><th scope=\"row\">Фасады</th><td>4</td></tr><tr><th scope=\"row\">Разрез</th><td>1</td></tr><tr><th scope=\"row\">План кровли</th><td>1</td></tr><tr><th scope=\"row\">Визуализации</th><td>5</td></tr></tbody><tfoot><tr><th scope=\"row\">Всего</th><td>14</td></tr></tfoot></table></details></section><section class=\"book-section interiors\" aria-label=\"Дизайн интерьера. Концепция\"><div class=\"book-meta\"><span>66&nbsp;страниц</span></div><h3>Дизайн интерьера. Концепция</h3><p class=\"book-lead\">Концепция входит в комплект. Размеры и привязки уточняются по месту.</p><details class=\"contents\"><summary>Дизайн интерьера. Концепция<svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><table aria-label=\"Дизайн интерьера. Концепция\"><thead><tr><th scope=\"col\">Раздел</th><th scope=\"col\">Страниц</th></tr></thead><tbody><tr><th scope=\"row\">Обложка и экспликация</th><td>2</td></tr><tr><th scope=\"row\">Общие планы</th><td>8</td></tr><tr><th scope=\"row\">Ведомости и свет</th><td>8</td></tr><tr><th scope=\"row\">Отделка и текстиль</th><td>2</td></tr><tr><th scope=\"row\">Мебель и узлы потолка</th><td>3</td></tr><tr><th scope=\"row\">Интерьеры и привязки</th><td>26</td></tr><tr><th scope=\"row\">Развёртки</th><td>17</td></tr></tbody><tfoot><tr><th scope=\"row\">Всего</th><td>66</td></tr></tfoot></table></details></section><details class=\"glance\"><summary><span class=\"hero-strip\"><img src=\"tours/10624/assets10624/thumb-s-07-3.jpg\" alt=\"\" loading=\"lazy\"></span><span class=\"gallery-label\">Интерьеры дома<span>26 видов</span></span><svg class=\"chev\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"m5 9 7 7 7-7\"/></svg></summary><div class=\"samples\"><div class=\"sample-hero\"><img alt=\"\" draggable=\"false\"><i aria-label=\"ARHITTEK\"></i><span aria-live=\"polite\"></span></div><div class=\"sample-list\"></div><p class=\"room-description\" aria-live=\"polite\"></p></div></details><p class=\"book-note\">Размеры и привязки уточняются по месту.</p></section>"
   }
 ];
 const lookup=new Map(projects.map(p=>[p.id,p]));

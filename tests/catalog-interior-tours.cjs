@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
-const read = name => fs.readFileSync(path.join(root, name), 'utf8');
+const read = name => fs.readFileSync(path.join(root, name), 'utf8').replace(/\r\n/g, '\n');
 const loader = read('src/features/catalog/ocr-and-card-document.js');
 const client = read('src/features/catalog/catalog.html');
 const script = read('tours/17326/tour-card.js');
@@ -42,7 +42,9 @@ function visit(number, html) {
     graph.get(from).add(to);
     graph.get(to).add(from);
   }
-  const reached = new Set(['entry']);
+  const startKey = html.match(/\bstartKey\s*=\s*["']([\w-]+)["']/)?.[1] ?? 'entry';
+  assert(graph.has(startKey), number + ' missing start point');
+  const reached = new Set([startKey]);
   for (const node of reached) for (const next of graph.get(node)) reached.add(next);
   assert.equal(reached.size, graph.size, number + ' unreachable viewpoints');
   const pan = JSON.parse(html.match(/\bpan=(\{.*?\})[,;]/)[1]);
