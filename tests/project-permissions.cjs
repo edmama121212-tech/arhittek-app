@@ -1,11 +1,11 @@
 const fs=require('fs'),path=require('path'),assert=require('node:assert/strict');
-const {chromium}=require('playwright');
+const engine=require('playwright')[process.env.TEST_BROWSER||'chromium'];
 const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
 
 // Isolated fixtures reproduce the active lead designer's public role/visibility
 // flags. No production project is created and no PIN or real session is used.
 (async()=>{
- const browser=await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE||undefined,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage'],headless:true});
+ const browser=await engine.launch({executablePath:process.env.BROWSER_EXECUTABLE||undefined,headless:true});
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
  const holdProjectWrites=()=>{
   const create=supabase.createClient;
@@ -46,6 +46,56 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
   },profile);
  }
  async function check(name,fn,expected){try{const actual=await page.evaluate(fn);assert.deepEqual(actual,expected);results.push({name,pass:true});}catch(e){results.push({name,pass:false,error:e.message});}}
+ await page.goto('https://app.test/');
+ await page.waitForFunction(()=>typeof loadAll==='function'&&state.financialDataReady);
+ await page.evaluate(()=>openEmployeeSheet('architect'));
+ await page.locator('#ef-edit-projects').check();
+ await page.locator('#ef-save').click();
+ await page.waitForFunction(()=>__db.employees.find(e=>e.id==='architect').can_edit_projects===true&&!employeeSavesInFlight.size);
+ await check('Owner sees saved grant, can turn it off, and keeps the original role',async()=>{
+   openEmployeeSheet('architect');
+   const toggle=document.getElementById('ef-edit-projects'),saved=toggle.checked;
+   document.getElementById('ef-see-projects').click();
+   const locked=!toggle.checked&&toggle.disabled;
+   document.getElementById('ef-see-projects').click();
+   await saveEmployee();openEmployeeSheet('architect');
+   return [saved,locked,toggle.checked,document.getElementById('ef-role').value];
+ },[true,true,false,'Архитектор']);
+ await fresh({role:'Ведущий архитектор',can_edit_projects:true});
+ await page.evaluate(async()=>{
+   const p={id:'assigned',name:'Assigned',category_id:'arch',status_id:'new',employee_id:session.employeeId,price:20000,updated_at:'2026-07-01T10:00:00Z'};
+   __db.projects=[p,{...p,id:'other',employee_id:'designer'},{...p,id:'done',status_id:'done'},{...p,id:'site',category_id:'build'}];
+   await loadAll();openProjectSheet('assigned');
+ });
+ await page.locator('#pf-name').fill('Edited');
+ await page.locator('#pf-area').fill('125.5');
+ await page.locator('#pf-status').selectOption('active');
+ await page.evaluate(()=>{document.getElementById('pf-price').value='1';document.getElementById('pf-employee').value='admin';});
+ await page.locator('#pf-save').click();
+ await page.waitForFunction(()=>!document.getElementById('projectSheetOverlay').classList.contains('active'));
+ await check('Only assigned overview fields changed',async()=>{
+   const [p,other]=__db.projects;await loadAll();openProjectSheet('assigned');
+   return [p.name,p.area,p.status_id,p.price,p.employee_id,other.name,document.getElementById('pf-category').disabled,
+     document.getElementById('project-tab-team').hidden,document.getElementById('project-tab-money').hidden,canEditCards()];
+ },['Edited',125.5,'active',20000,'lead-designer','Assigned',true,true,true,false]);
+ await check('Closed and construction cards stay read only',async()=>{
+   const result=[];
+   for(const id of ['done','site']){
+     openProjectSheet(id);document.getElementById('pf-name').value='Blocked';await saveProject();
+     result.push(document.getElementById('pf-save').hidden,__db.projects.find(p=>p.id===id).name);
+   }
+   return result;
+ },[true,'Assigned',true,'Assigned']);
+ await check('Conflict preserves newer data and the open draft',async()=>{
+   openProjectSheet('assigned');document.getElementById('pf-name').value='Draft';
+   __db.projects[0].updated_at='2026-07-02T10:00:00Z';await saveProject();
+   return [__db.projects[0].name,document.getElementById('pf-name').value,editingProjectId];
+ },['Edited','Draft','assigned']);
+ await check('Revocation takes effect on an open form',async()=>{
+   __db.employees.find(e=>e.id===session.employeeId).can_edit_projects=false;
+   await loadAll();const n=__writes.length;await saveProject();
+   return [document.getElementById('pf-save').hidden,__writes.length===n,__db.projects[0].name];
+ },[true,true,'Edited']);
  for(const role of ['Ведущий дизайнер','Ведущий архитектор']){
   await fresh({role});await page.locator('#addProjectFab').click();await page.locator('#pf-category').selectOption('design');
   await page.locator('#pf-name').fill('Created by button '+role);

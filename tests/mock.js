@@ -127,9 +127,10 @@ const client={from:query,rpc:async(n,a={})=>{
   if(n==='get_employee_login_options')return {data:clone(rows.filter(e=>e.active!==false&&!e.deleted_at).map(e=>({id:e.id,name:e.name,active:e.active}))),error:null};
   const employee=rows.find(e=>e.id===window.session?.employeeId&&e.active!==false&&!e.deleted_at);
   if(!window.session?.token||!employee)return {data:null,error:{code:'42501',message:'Session required'}};
-  const keys=['id','name','role','is_admin','active','can_edit_cards','can_see_projects','can_see_construction','is_salaried','fixed_salary','deleted_at','created_at'];
+  const keys=['id','name','role','is_admin','active','can_edit_cards','can_edit_projects','can_see_projects','can_see_construction','is_salaried','fixed_salary','deleted_at','created_at'];
   return {data:clone(rows.filter(e=>employee.is_admin||!e.deleted_at).map(e=>{
    const safe={};for(const key of keys)if(Object.hasOwn(e,key))safe[key]=e[key];
+   safe.can_edit_projects=(employee.id==='admin'||e.id===employee.id)&&e.can_edit_projects===true;
    safe.fixed_salary=employee.is_admin||e.id===employee.id?(e.fixed_salary??null):null;
    return safe;
   })),error:null};

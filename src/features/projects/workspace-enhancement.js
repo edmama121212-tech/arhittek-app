@@ -81,6 +81,13 @@ function planRows(p){
  return [[p.employee_id,f.mainFeeAmount,p.fee_percent],[p.co_employee_id,f.coFeeAmount,p.co_fee_percent]].filter(x=>x[0]).map(([id,amount,rate])=>({name:findEmployee(id)?.name||'Сотрудник не найден',formula:isConstructionCategory(p.category_id)?'По правилам строительного объекта':`${money(projectEmployeeRole(id)==='manager'?p.price:projectEmployeeRole(id)==='architect'?f.architectBase:base)} × ${rate}%${projectEmployeeRole(id)==='manager'?' · менеджер, выплата по поступлениям':projectEmployeeRole(id)==='architect'?' · после комиссии менеджера и расходов':''}`,amount}));
 }
 function card(label,value){return `<div class="project-metric"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`;}
+function canEditAssignedProject(project){
+ if(!hasVerifiedAccess()||isOwner()||!project||project.deleted_at||!canSeeProjects())return false;
+ const employee=findEmployee(session.employeeId);
+ return employee?.can_edit_projects===true && employee.active!==false && !employee.deleted_at
+   && !state.projectMembersDataError && isProjectMember(project.id) && !isConstructionProject(project)
+   && findStatus(project.status_id)?.name!=='Завершён';
+}
 function refresh(){
  const selectedTeamEmployee=findEmployee($('pf-rp-employee').value);
  const salariedTeamEmployee=!!selectedTeamEmployee?.is_salaried;
@@ -93,8 +100,19 @@ function refresh(){
    : (a>0&&r>0&&Number.isFinite(a*r)?`<span>Гонорар сотрудника<small>${esc(a)} м² × ${esc(r.toLocaleString('ru-RU',{maximumFractionDigits:2}))} ₽</small></span><strong>${esc(money(Math.round(a*r*100)/100))}</strong>`:'Укажите площадь и ставку');
  const p=draft(),rows=planRows(p),total=rows.reduce((s,r)=>s+r.amount,0),done=findStatus(p.status_id)?.name==='Завершён',admin=!!session?.isAdmin;
  const basicCreate=!editingProjectId&&canCreateProjectCard();
- $('pf-save').hidden=!admin&&!basicCreate;
- saveNote.textContent=!admin?(basicCreate?'Карточка будет создана с вами в качестве исполнителя. Стоимость, оплату и условия команды заполняет администратор.':'Условия проекта изменяет администратор. Этапы и задачи сохраняются отдельно.'):'Изменения полей — по кнопке «Сохранить проект».';
+ const current=editingProjectId&&state.projects.find(x=>x.id===editingProjectId);
+ const basicEdit=canEditAssignedProject(current);
+ $('pf-save').hidden=!admin&&!basicCreate&&!basicEdit;
+ if(editingProjectId)$('pf-category').disabled=!admin||!!current?.number_series;
+ for(const field of ['name','client-name','phone','address','area','start','duration-days','end','notes']){
+   $('pf-'+field).readOnly=!!editingProjectId&&!admin&&!basicEdit;
+ }
+ $('pf-status').disabled=!!editingProjectId&&!admin&&!basicEdit;
+ for(const option of $('pf-status').options)option.disabled=basicEdit&&option.textContent==='Завершён';
+ saveNote.textContent=admin?'Изменения полей — по кнопке «Сохранить проект».':
+   basicCreate?'Карточка будет создана с вами в качестве исполнителя. Стоимость, оплату и условия команды заполняет администратор.':
+   basicEdit?'Можно менять данные проекта и рабочий статус. Завершение подтверждает владелец.':
+   'Карточка доступна для просмотра. Этапы и задачи сохраняются отдельно.';
  const activeView=document.querySelector('.view.active')?.id;
  if($('addProjectFab'))$('addProjectFab').style.display=canCreateProjectCard()&&['view-projects','view-construction'].includes(activeView)?'':'none';
  nav.querySelectorAll('button').forEach(b=>b.hidden=!admin&&['team','money'].includes(b.dataset.tab));
@@ -249,9 +267,63 @@ sheet.addEventListener('input',e=>{if(e.target.id!=='team-deduct-costs')refresh(
 // Keep this path separate from the administrator's financial form: those hidden
 // fields may contain defaults or values from a previously opened project.
 let basicProjectSaveInFlight=false;
+async function updateAssignedProject(){
+ const id=editingProjectId,before=state.projects.find(p=>p.id===id);
+ if(!canEditAssignedProject(before)){showToast('Нет права редактировать эту карточку');return;}
+ if(!validateProjectDates())return;
+ if(!$('pf-name').value.trim()){showToast('Введите название проекта');return;}
+ const area=$('pf-area').value===''?null:Number($('pf-area').value);
+ if($('pf-area').validity.badInput||area!==null&&(!Number.isFinite(area)||area<0)){
+   showToast('Проверьте площадь проекта');return;
+ }
+ // Only fields from the overview. Never send finance, assignment, or numbering defaults.
+ const values={
+   name:projectNameForSave(),client_name:$('pf-client-name').value.trim()||null,
+   phone:$('pf-phone').value.trim(),address:$('pf-address').value.trim(),area,
+   start_date:$('pf-start').value||null,end_date:$('pf-end').value||null,notes:$('pf-notes').value.trim()
+ };
+ const status=findStatus($('pf-status').value);
+ if(status&&status.id!==before.status_id){
+   if(!['Запись','В процессе','Заморожен'].includes(status.name)){showToast('Завершение проекта подтверждает владелец');return;}
+   values.status_id=status.id;
+ }
+ const payload=Object.fromEntries(Object.entries(values).filter(([key,value])=>
+   String(before[key]??'').trim()!==String(value??'')));
+ if(!Object.keys(payload).length){showToast('Нет изменений');return;}
+ const token=session.token,draft=projectNumberDraftVersion,edit=projectEditVersion;
+ const sameDraft=()=>token===session?.token&&draft===projectNumberDraftVersion&&id===editingProjectId;
+ basicProjectSaveInFlight=true;$('pf-save').disabled=true;
+ let accepted=false;
+ try{
+   const query=sb.from('projects').update(payload).eq('id',id).is('deleted_at',null);
+   const guarded=editingProjectLoadedAt?query.eq('updated_at',editingProjectLoadedAt):query.is('updated_at',null);
+   const {data,error}=await guarded.select('id,updated_at').maybeSingle();
+   if(token!==session?.token)return;
+   if(error)throw error;
+   if(data?.id!==id){
+     if(sameDraft())showToast('Данные или права изменились. Откройте карточку заново.');
+     await loadAll();return;
+   }
+   accepted=true;
+   if(sameDraft())editingProjectLoadedAt=data.updated_at;
+   const changes=diffChanges(before,payload,Object.keys(payload));
+   if(Object.keys(changes).length)await logAudit('project',id,payload.name||before.name,'update',changes);
+   if(token!==session?.token)return;
+   if(sameDraft()){
+     if(edit===projectEditVersion){closeProjectSheet();showToast('Проект сохранён');}
+     else showToast('Проект сохранён. Новые правки ещё не записаны.');
+   }
+   await loadAll();
+ }catch(error){
+   if(!sameDraft())return;
+   if(error?.code==='42501'){showToast('Проверьте право редактирования проекта');await loadAll();return;}
+   showToast(accepted?'Данные сохранены. Обновите список проектов.':'Не удалось сохранить проект. Проверьте соединение и повторите.');
+ }finally{basicProjectSaveInFlight=false;$('pf-save').disabled=false;}
+}
 async function saveBasicProjectCard(){
  if(basicProjectSaveInFlight||!$('projectSheetOverlay').classList.contains('active'))return;
- if(!canCreateProjectCard()||editingProjectId){showToast('Условия проекта изменяет администратор');return;}
+ if(editingProjectId)return updateAssignedProject();
+ if(!canCreateProjectCard()){showToast('Условия проекта изменяет администратор');return;}
  const draftVersion=projectNumberDraftVersion,token=session?.token;
  if(!await prepareProjectNumberSave()||basicProjectSaveInFlight||token!==session?.token||draftVersion!==projectNumberDraftVersion||!validateProjectDates())return;
  const name=projectNameForSave(),category=findCategory($('pf-category').value);

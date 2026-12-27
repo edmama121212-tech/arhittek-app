@@ -2258,11 +2258,18 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       </label>
     </div>
     <div class="field" id="ef-sections-field" style="display:none;">
-      <label>Видимые разделы приложения</label>
+      <label>Разделы и права</label>
       <label style="display:flex; align-items:center; gap:10px; cursor:pointer; margin-bottom:8px;">
         <input type="checkbox" role="switch" id="ef-see-projects">
         <span>Проектный (только свои проекты)</span>
       </label>
+      <div id="ef-project-edit-field" style="margin:0 0 10px 14px;">
+        <label style="display:flex; align-items:center; gap:10px; cursor:pointer;">
+          <input type="checkbox" role="switch" id="ef-edit-projects" aria-describedby="ef-edit-projects-hint">
+          <span>Редактировать карточки своих проектов</span>
+        </label>
+        <div class="hint" id="ef-edit-projects-hint">Название, контакты, площадь, сроки, заметки и рабочий статус. Без завершения проекта, финансов и смены команды.</div>
+      </div>
       <label style="display:flex; align-items:center; gap:10px; cursor:pointer;">
         <input type="checkbox" role="switch" id="ef-see-construction">
         <span>Стройка (только свои объекты)</span>
@@ -3993,7 +4000,7 @@ function markTzSeen(){
 }
 
 // Profile data comes from a narrow server API; raw employee rows contain PINs.
-const EMPLOYEE_PROFILE_FIELDS=['id','name','role','is_admin','active','can_edit_cards','can_see_projects','can_see_construction','is_salaried','fixed_salary','deleted_at','created_at'];
+const EMPLOYEE_PROFILE_FIELDS=['id','name','role','is_admin','active','can_edit_cards','can_edit_projects','can_see_projects','can_see_construction','is_salaried','fixed_salary','deleted_at','created_at'];
 function isMissingEmployeeRpc(result){
   const error=result?.error;if(!error)return false;
   if(error.code==='PGRST202')return true;
@@ -5189,7 +5196,7 @@ function renderProjectNumberField(){
   hint.textContent=fixed?'Номер закрепится при сохранении.':projectNumbersRequest?'':'Не удалось получить номер. Повторите сохранение после восстановления связи.';
   input.disabled=!saved&&!category.value;
   label.textContent=(saved?!saved.number_series:!series)?'Название проекта':'Название без номера';
-  category.disabled=!!saved?.number_series;
+  category.disabled=!!saved&&(!!saved.number_series||!isOwner());
 }
 function projectNameForSave(){
   const title=document.getElementById('pf-name').value.trim(),saved=state.projects.find(p=>p.id===editingProjectId);
@@ -8301,6 +8308,17 @@ function populateEmployeeFormSelects(){
   // used elsewhere if needed
 }
 
+function syncProjectEditSwitch(){
+  const toggle=document.getElementById('ef-edit-projects');
+  const owner=editingEmployeeId===session?.employeeId;
+  document.getElementById('ef-project-edit-field').hidden=owner;
+  toggle.disabled=owner||!document.getElementById('ef-see-projects').checked;
+  if(toggle.disabled)toggle.checked=false;
+  window.updateEmployeeAccessSummary?.();
+}
+document.getElementById('ef-see-projects').addEventListener('change',syncProjectEditSwitch);
+document.getElementById('ef-edit-projects').addEventListener('change',syncProjectEditSwitch);
+
 function openEmployeeSheet(id){
   if(!isOwner())return;
   employeeFormGeneration++;
@@ -8371,7 +8389,10 @@ function openEmployeeSheet(id){
     if(salaryField2) salaryField2.style.display = isAdmin ? '' : 'none';
   }
   document.getElementById('ef-save').disabled = employeeSavesInFlight.has(id || 'new:'+employeeFormGeneration);
-  window.updateEmployeeAccessSummary?.();
+  const toggle=document.getElementById('ef-edit-projects');
+  toggle.defaultChecked=!!id&&findEmployee(id)?.can_edit_projects===true;
+  toggle.checked=toggle.defaultChecked;
+  syncProjectEditSwitch();
   overlay.classList.add('active');
 }
 
@@ -8381,7 +8402,7 @@ function closeEmployeeSheet(){
 }
 
 async function saveEmployee(){
-  if(!session?.isAdmin){showToast("Требуются права администратора");return;}
+  if(!isOwner()){showToast("Требуются права администратора");return;}
   const employeeId = editingEmployeeId, generation = employeeFormGeneration;
   const saveKey = employeeId || 'new:'+generation;
   if(employeeSavesInFlight.has(saveKey)) return;
@@ -8404,6 +8425,12 @@ async function saveEmployee(){
     }
     payload.can_edit_cards = document.getElementById('ef-can-edit-cards').checked;
     payload.can_see_projects = document.getElementById('ef-see-projects').checked;
+    const edit=document.getElementById('ef-edit-projects');
+    const allowEdit=payload.can_see_projects&&edit.checked;
+    // Saving unrelated employee details must not restore an outdated grant.
+    if(employeeId!==session.employeeId && (allowEdit!==edit.defaultChecked || !payload.can_see_projects)){
+      payload.can_edit_projects=allowEdit;
+    }
     payload.can_see_construction = document.getElementById('ef-see-construction').checked;
     payload.is_salaried = document.getElementById('ef-is-salaried').checked;
     payload.fixed_salary = payload.is_salaried ? (parseFloat(document.getElementById('ef-fixed-salary').value) || 0) : 0;
@@ -15389,7 +15416,7 @@ window.addEventListener('arhittek-data-ready',()=>{
 
 <script src="contract-pricing.js"></script>
 <script src="contract-customer.js"></script>
-<script src="premium.js?v=3158"></script>
+<script src="premium.js?v=3167"></script>
 <script src="cash-finance.js?v=3156"></script>
 <script src="app-refresh.js"></script>
 <script src="construction-finance.js"></script>
@@ -15398,7 +15425,7 @@ window.addEventListener('arhittek-data-ready',()=>{
 <script src="construction-estimate.js?v=3155"></script>
 <script src="construction-operations.js?v=3154"></script>
 
-<script src="employee-access.js"></script>
+<script src="employee-access.js?v=3167"></script>
 <script src="finance-workspace.js"></script>
 <script src="finance-chat.js"></script>
 <link rel="stylesheet" href="org-structure.css?v=2">

@@ -48,7 +48,7 @@ function markTzSeen(){
 }
 
 // Profile data comes from a narrow server API; raw employee rows contain PINs.
-const EMPLOYEE_PROFILE_FIELDS=['id','name','role','is_admin','active','can_edit_cards','can_see_projects','can_see_construction','is_salaried','fixed_salary','deleted_at','created_at'];
+const EMPLOYEE_PROFILE_FIELDS=['id','name','role','is_admin','active','can_edit_cards','can_edit_projects','can_see_projects','can_see_construction','is_salaried','fixed_salary','deleted_at','created_at'];
 function isMissingEmployeeRpc(result){
   const error=result?.error;if(!error)return false;
   if(error.code==='PGRST202')return true;

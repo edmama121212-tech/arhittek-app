@@ -61,6 +61,31 @@ const root=path.resolve(__dirname,'..'),U=n=>'10000000-0000-4000-8000-'+String(n
   let blocked=false;try{await as(n,'select fixed_salary from public.employees');}catch(e){blocked=e.code==='42501';}
   await eq(Promise.resolve(blocked),true,'Raw payroll column denied '+n);
  }
+ await db.exec(fs.readFileSync(path.join(root,'supabase/project-numbering.sql'),'utf8'));
+ const permissionSQL=fs.readFileSync(path.join(root,'supabase/project-edit-permission.sql'),'utf8');
+ await db.exec(permissionSQL);
+ await db.exec(permissionSQL);
+ const change="update public.projects set notes='Details' where id=$1 returning notes";
+ const denied=async (n,sql,params=[U(22)])=>{await assert.rejects(as(n,sql,params),{code:'42501'});checks++;};
+ await denied(2,change);
+ await eq(rows(2,'update public.employees set can_edit_projects=true where id=$1 returning id',[U(2)]),[],'No self grant');
+ await eq(rows(1,'update public.employees set can_edit_projects=true where id=$1 returning id',[U(2)]),[{id:U(2)}],'Owner grants');
+ await db.query('update public.employees set can_edit_projects=true where id=$1',[U(2)]);
+ for(const n of [1,2,3])await eq(rows(n,'select can_edit_projects from public.get_employee_profiles() where id=$1',[U(2)]),[{can_edit_projects:n!==3}],'Scoped permissions');
+ await denied(null,'select * from public.get_employee_profiles()',[]);
+ await db.query("insert into public.statuses(id,name) values($1,'Заморожен'),($2,'Завершён')",[U(13),U(14)]);
+ await db.query("insert into public.categories(id,name) values($1,'Строительство')",[U(15)]);
+ await db.query("insert into public.projects(id,name,category_id,status_id,employee_id) values($1,'New',$2,$3,$4),($5,'Done',$2,$6,$4),($7,'Construction',$8,$3,$4)",[U(26),U(11),U(12),U(2),U(27),U(14),U(28),U(15)]);
+ await eq(rows(2,"update public.projects set name='Changed',client_name='Client',phone='123',address='Street',area=120,start_date='2026-01-02',end_date='2026-01-31',notes='Note',status_id=$2 where id=$1 returning name,price,employee_id",[U(22),U(13)]),[{name:'Changed',price:'100000',employee_id:U(2)}],'Edit assigned card only');
+ await eq(rows(2,"update public.projects set name=name||' edited' where id=$1 returning project_title",[U(26)]),[{project_title:'New edited'}],'Number preserved');
+ for(const field of ["price=1","employee_id=null","deleted_at=now()","category_id=null","advance=1","fee_percent=100","status_id='"+U(14)+"'"])await denied(2,"update public.projects set notes='x',"+field+" where id=$1");
+ for(const n of [27,28])await denied(2,change,[U(n)]);
+ for(const n of [null,3])await eq(rows(n,change,[U(22)]),[],'Unassigned or unauthenticated');
+ await eq(rows(2,change,[U(23)]),[],'Another project');
+ await db.query("insert into public.project_members(project_id,employee_id) values($1,$2)",[U(23),U(2)]);
+ await eq(rows(2,change,[U(23)]),[{notes:'Details'}],'Additional team member');
+ await db.query('update public.employees set can_edit_projects=false where id=$1',[U(2)]);
+ await denied(2,change);
  await db.query("update public.employee_sessions set expires_at=now()-interval '1 second' where employee_id=$1",[U(2)]);
  await eq(rows(2,'select * from public.get_employee_access()'),[],'Expired session closed');
  await eq(rows(2,'select * from public.projects'),[],'Expired project access closed');

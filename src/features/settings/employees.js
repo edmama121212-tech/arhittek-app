@@ -31,6 +31,17 @@ function populateEmployeeFormSelects(){
   // used elsewhere if needed
 }
 
+function syncProjectEditSwitch(){
+  const toggle=document.getElementById('ef-edit-projects');
+  const owner=editingEmployeeId===session?.employeeId;
+  document.getElementById('ef-project-edit-field').hidden=owner;
+  toggle.disabled=owner||!document.getElementById('ef-see-projects').checked;
+  if(toggle.disabled)toggle.checked=false;
+  window.updateEmployeeAccessSummary?.();
+}
+document.getElementById('ef-see-projects').addEventListener('change',syncProjectEditSwitch);
+document.getElementById('ef-edit-projects').addEventListener('change',syncProjectEditSwitch);
+
 function openEmployeeSheet(id){
   if(!isOwner())return;
   employeeFormGeneration++;
@@ -101,7 +112,10 @@ function openEmployeeSheet(id){
     if(salaryField2) salaryField2.style.display = isAdmin ? '' : 'none';
   }
   document.getElementById('ef-save').disabled = employeeSavesInFlight.has(id || 'new:'+employeeFormGeneration);
-  window.updateEmployeeAccessSummary?.();
+  const toggle=document.getElementById('ef-edit-projects');
+  toggle.defaultChecked=!!id&&findEmployee(id)?.can_edit_projects===true;
+  toggle.checked=toggle.defaultChecked;
+  syncProjectEditSwitch();
   overlay.classList.add('active');
 }
 
@@ -111,7 +125,7 @@ function closeEmployeeSheet(){
 }
 
 async function saveEmployee(){
-  if(!session?.isAdmin){showToast("Требуются права администратора");return;}
+  if(!isOwner()){showToast("Требуются права администратора");return;}
   const employeeId = editingEmployeeId, generation = employeeFormGeneration;
   const saveKey = employeeId || 'new:'+generation;
   if(employeeSavesInFlight.has(saveKey)) return;
@@ -134,6 +148,12 @@ async function saveEmployee(){
     }
     payload.can_edit_cards = document.getElementById('ef-can-edit-cards').checked;
     payload.can_see_projects = document.getElementById('ef-see-projects').checked;
+    const edit=document.getElementById('ef-edit-projects');
+    const allowEdit=payload.can_see_projects&&edit.checked;
+    // Saving unrelated employee details must not restore an outdated grant.
+    if(employeeId!==session.employeeId && (allowEdit!==edit.defaultChecked || !payload.can_see_projects)){
+      payload.can_edit_projects=allowEdit;
+    }
     payload.can_see_construction = document.getElementById('ef-see-construction').checked;
     payload.is_salaried = document.getElementById('ef-is-salaried').checked;
     payload.fixed_salary = payload.is_salaried ? (parseFloat(document.getElementById('ef-fixed-salary').value) || 0) : 0;

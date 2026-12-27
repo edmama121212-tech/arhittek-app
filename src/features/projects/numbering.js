@@ -81,7 +81,7 @@ function renderProjectNumberField(){
   hint.textContent=fixed?'Номер закрепится при сохранении.':projectNumbersRequest?'':'Не удалось получить номер. Повторите сохранение после восстановления связи.';
   input.disabled=!saved&&!category.value;
   label.textContent=(saved?!saved.number_series:!series)?'Название проекта':'Название без номера';
-  category.disabled=!!saved?.number_series;
+  category.disabled=!!saved&&(!!saved.number_series||!isOwner());
 }
 function projectNameForSave(){
   const title=document.getElementById('pf-name').value.trim(),saved=state.projects.find(p=>p.id===editingProjectId);
