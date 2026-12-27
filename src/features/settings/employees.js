@@ -31,16 +31,22 @@ function populateEmployeeFormSelects(){
   // used elsewhere if needed
 }
 
+function projectRightControls(){
+  return [...document.querySelectorAll('#ef-sections-field [data-project-right]')];
+}
 function syncProjectEditSwitch(){
-  const toggle=document.getElementById('ef-edit-projects');
   const owner=editingEmployeeId===session?.employeeId;
+  const enabled=document.getElementById('ef-see-projects').checked;
   document.getElementById('ef-project-edit-field').hidden=owner;
-  toggle.disabled=owner||!document.getElementById('ef-see-projects').checked;
-  if(toggle.disabled)toggle.checked=false;
+  for(const toggle of [document.getElementById('ef-edit-projects'),...projectRightControls()]){
+    toggle.disabled=owner||!enabled;
+    if(toggle.disabled)toggle.checked=false;
+  }
+  document.getElementById('ef-report-scope').textContent=document.getElementById('ef-project-money').checked?
+    'С финансовой сводкой':'Без финансовых данных';
   window.updateEmployeeAccessSummary?.();
 }
-document.getElementById('ef-see-projects').addEventListener('change',syncProjectEditSwitch);
-document.getElementById('ef-edit-projects').addEventListener('change',syncProjectEditSwitch);
+document.getElementById('ef-sections-field').addEventListener('change',syncProjectEditSwitch);
 
 function openEmployeeSheet(id){
   if(!isOwner())return;
@@ -115,6 +121,11 @@ function openEmployeeSheet(id){
   const toggle=document.getElementById('ef-edit-projects');
   toggle.defaultChecked=!!id&&findEmployee(id)?.can_edit_projects===true;
   toggle.checked=toggle.defaultChecked;
+  const rights=id&&findEmployee(id)?.project_rights;
+  for(const input of projectRightControls()){
+    input.defaultChecked=Array.isArray(rights)&&rights.includes(input.dataset.projectRight);
+    input.checked=input.defaultChecked;
+  }
   syncProjectEditSwitch();
   overlay.classList.add('active');
 }
@@ -153,6 +164,10 @@ async function saveEmployee(){
     // Saving unrelated employee details must not restore an outdated grant.
     if(employeeId!==session.employeeId && (allowEdit!==edit.defaultChecked || !payload.can_see_projects)){
       payload.can_edit_projects=allowEdit;
+    }
+    const controls=projectRightControls();
+    if(employeeId!==session.employeeId&&(!payload.can_see_projects||controls.some(t=>t.checked!==t.defaultChecked))){
+      payload.project_rights=controls.filter(t=>payload.can_see_projects&&t.checked).map(t=>t.dataset.projectRight);
     }
     payload.can_see_construction = document.getElementById('ef-see-construction').checked;
     payload.is_salaried = document.getElementById('ef-is-salaried').checked;

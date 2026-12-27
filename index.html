@@ -598,7 +598,7 @@
 #view-kp .kp-saving-row{background:var(--green-soft);padding:9px 8px;gap:8px}
 #view-kp .kp-saving-row :is(.fl,.fv){font-size:15px;color:var(--green);font-weight:700}
 </style>
-<link rel="stylesheet" href="premium.css?v=3158">
+<link rel="stylesheet" href="premium.css?v=3168">
 <style id="employee-access-visibility">
 html[data-access="locked"] .view,html[data-access="locked"] .nav-btn,
 html:not([data-access="owner"]) #view-finance,html:not([data-access="owner"]) #view-timesheet,
@@ -2237,9 +2237,9 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       <select id="ef-role"><option value="Сотрудник">Сотрудник</option><option value="Архитектор">Архитектор</option><option value="Ведущий архитектор">Ведущий архитектор</option><option value="Дизайнер">Дизайнер</option><option value="Ведущий дизайнер">Ведущий дизайнер</option><option value="Визуализатор">Визуализатор</option><option value="Чертёжник">Чертёжник</option><option value="Прораб">Прораб</option><option value="Менеджер">Менеджер</option><option value="Комплектатор">Комплектатор</option><option value="Генеральный директор">Генеральный директор</option></select>
       <div class="hint" id="ef-role-access" style="margin-top:8px;" aria-live="polite"></div>
     </div>
-    <div class="field">
-      <label class="app-switch-row">Сотрудник активен<input type="checkbox" role="switch" id="ef-active" aria-describedby="ef-active-hint"></label>
-      <div class="hint" id="ef-active-hint">Выключите, чтобы перевести сотрудника в архив.</div>
+    <div class="field ef-row-group">
+      <label class="app-switch-row"><span>Сотрудник активен</span><input type="checkbox" role="switch" id="ef-active" aria-describedby="ef-active-hint"></label>
+      <span class="ef-a11y" id="ef-active-hint">Выключите, чтобы перевести сотрудника в архив.</span>
     </div>
     <div class="field" id="ef-pin-field" style="display:none;">
       <label for="ef-pin">Новый PIN-код (до 6 цифр). Оставьте пустым, чтобы не менять текущий</label>
@@ -2258,27 +2258,22 @@ html[data-access="staff"] #view-contracts,html[data-access="staff"] .nav-btn[dat
       </label>
     </div>
     <div class="field" id="ef-sections-field" style="display:none;">
-      <label>Разделы и права</label>
-      <label style="display:flex; align-items:center; gap:10px; cursor:pointer; margin-bottom:8px;">
-        <input type="checkbox" role="switch" id="ef-see-projects">
-        <span>Проектный (только свои проекты)</span>
-      </label>
-      <div id="ef-project-edit-field" style="margin:0 0 10px 14px;">
-        <label style="display:flex; align-items:center; gap:10px; cursor:pointer;">
-          <input type="checkbox" role="switch" id="ef-edit-projects" aria-describedby="ef-edit-projects-hint">
-          <span>Редактировать карточки своих проектов</span>
-        </label>
-        <div class="hint" id="ef-edit-projects-hint">Название, контакты, площадь, сроки, заметки и рабочий статус. Без завершения проекта, финансов и смены команды.</div>
-      </div>
-      <label style="display:flex; align-items:center; gap:10px; cursor:pointer;">
-        <input type="checkbox" role="switch" id="ef-see-construction">
-        <span>Стройка (только свои объекты)</span>
-      </label>
+      <section class="ef-rights" aria-label="Права в своих проектах">
+        <label class="app-switch-row ef-main"><span>Свои проекты</span><input type="checkbox" role="switch" id="ef-see-projects"></label>
+        <div id="ef-project-edit-field">
+          <label class="app-switch-row"><span>Редактировать карточку</span><input type="checkbox" role="switch" id="ef-edit-projects"></label>
+          <label class="app-switch-row"><span>Менять команду</span><input type="checkbox" role="switch" id="ef-project-team" data-project-right="team"></label>
+          <label class="app-switch-row"><span>Завершать проект</span><input type="checkbox" role="switch" id="ef-project-finish" data-project-right="finish"></label>
+          <label class="app-switch-row"><span>Финансы проекта<small>Только просмотр сумм</small></span><input type="checkbox" role="switch" id="ef-project-money" data-project-right="money"></label>
+          <label class="app-switch-row"><span>Скачивать отчёт в PDF<small id="ef-report-scope">Без финансовых данных</small></span><input type="checkbox" role="switch" id="ef-project-pdf" data-project-right="pdf"></label>
+        </div>
+      </section>
+      <label class="app-switch-row ef-separate"><span>Стройка<small>Только свои объекты</small></span><input type="checkbox" role="switch" id="ef-see-construction"></label>
     </div>
     <div class="field" id="ef-salary-field" style="display:none;">
-      <label style="display:flex; align-items:center; gap:10px; cursor:pointer; margin-bottom:8px;">
+      <label class="app-switch-row ef-separate">
+        <span>Фиксированный оклад<small>Без доплат за проекты</small></span>
         <input type="checkbox" role="switch" id="ef-is-salaried" onchange="document.getElementById('ef-fixed-salary-row').style.display=this.checked?'':'none';">
-        <span>Фиксированная ЗП без проектных доплат (например, Ген. директор)</span>
       </label>
       <div id="ef-fixed-salary-row" style="display:none;">
         <label>Сумма фиксированной ЗП в месяц, ₽</label>
@@ -3193,28 +3188,8 @@ async function purgeOldTrash(){
 // ============================================================
 // ЭТАПЫ ПРОЕКТА
 // ============================================================
-function renderStagesList(projectId){
-  const container = document.getElementById('pf-stages-list');
-  const addRow = document.getElementById('pf-stage-add-row');
-  const addBtn = document.getElementById('pf-stage-add');
-  if(!container) return;
-
-  const isAdmin = session && session.isAdmin;
-  if(addRow) addRow.style.display = isAdmin && projectId ? 'flex' : 'none';
-  if(addBtn) addBtn.style.display = isAdmin && projectId ? 'inline-block' : 'none';
-
-  if(!projectId){
-    container.innerHTML = '<div class="empty-state">Сохраните проект, чтобы работать с этапами</div>';
-    return;
-  }
-
-  const proj = state.projects.find(p=>p.id===projectId);
+function projectDisplayStages(proj,dbStages){
   const template = defaultStageNamesForProject(proj); // массив имён или null
-
-  const dbStages = state.projectStages
-    .filter(s=>s.project_id===projectId)
-    .sort((a,b)=>a.sort_order-b.sort_order || new Date(a.created_at)-new Date(b.created_at));
-
   // Находим DB-строку по имени с учётом старых названий
   function findDbStage(name){
     return dbStages.find(s=> s.name===name || STAGE_LEGACY_MAP[s.name]===name );
@@ -3236,6 +3211,32 @@ function renderStagesList(projectId){
     if(template && template.indexOf(STAGE_LEGACY_MAP[s.name]) !== -1 && display.some(d=>d.canonical && d.name===STAGE_LEGACY_MAP[s.name])) return;
     display.push({name:s.name, id:s.id, done:!!s.done, done_at:s.done_at, due_date:s.due_date, canonical:false});
   });
+
+  return display;
+}
+
+function renderStagesList(projectId){
+  const container = document.getElementById('pf-stages-list');
+  const addRow = document.getElementById('pf-stage-add-row');
+  const addBtn = document.getElementById('pf-stage-add');
+  if(!container) return;
+
+  const isAdmin = session && session.isAdmin;
+  if(addRow) addRow.style.display = isAdmin && projectId ? 'flex' : 'none';
+  if(addBtn) addBtn.style.display = isAdmin && projectId ? 'inline-block' : 'none';
+
+  if(!projectId){
+    container.innerHTML = '<div class="empty-state">Сохраните проект, чтобы работать с этапами</div>';
+    return;
+  }
+
+  const proj = state.projects.find(p=>p.id===projectId);
+
+  const dbStages = state.projectStages
+    .filter(s=>s.project_id===projectId)
+    .sort((a,b)=>a.sort_order-b.sort_order || new Date(a.created_at)-new Date(b.created_at));
+
+  const display=projectDisplayStages(proj,dbStages);
 
   if(!display.length){
     container.innerHTML = `<div class="empty-state" style="padding:20px;">Этапов пока нет${isAdmin ? ' — добавьте первый выше' : ''}</div>`;
@@ -4000,7 +4001,7 @@ function markTzSeen(){
 }
 
 // Profile data comes from a narrow server API; raw employee rows contain PINs.
-const EMPLOYEE_PROFILE_FIELDS=['id','name','role','is_admin','active','can_edit_cards','can_edit_projects','can_see_projects','can_see_construction','is_salaried','fixed_salary','deleted_at','created_at'];
+const EMPLOYEE_PROFILE_FIELDS=['id','name','role','is_admin','active','can_edit_cards','can_edit_projects','project_rights','can_see_projects','can_see_construction','is_salaried','fixed_salary','deleted_at','created_at'];
 function isMissingEmployeeRpc(result){
   const error=result?.error;if(!error)return false;
   if(error.code==='PGRST202')return true;
@@ -4138,7 +4139,7 @@ async function loadAllData(){
     const documentRead=read=>canUseDocuments()?read():Promise.resolve({data:[],error:null,count:0});
     const stageRead=beginStageRead();
     const [proj, emp, cat, st, dept, led, photos, invs, tzForms, tzRefs, company, kpForms, stages, members, kpCat, tsPay, compExp, compInc, counts, statusHistory, journal, salaryHistory, catalogRates] = await Promise.all([
-      fetchAllRows(()=>sb.from('projects').select('*',{count:'exact'}).order('created_at', {ascending:true})),
+      fetchAllRows(()=>sb.from('workspace_projects').select('*',{count:'exact'}).order('created_at', {ascending:true})),
       loadEmployeesSafe(),
       fetchAllRows(()=>sb.from('categories').select('*',{count:'exact'}).is('deleted_at', null).order('sort_order')),
       fetchAllRows(()=>sb.from('statuses').select('*',{count:'exact'}).order('sort_order')),
@@ -4316,7 +4317,7 @@ async function loadDeferredData(){
   try{
     const [hist, trashProj, trashEmp, trashCat, trashLed, trashCompanyExpenses, trashCompanyIncome, trashTariffs] = await Promise.all([
       fetchAllRows(()=>sb.from('audit_log').select('*',{count:'exact'}).order('created_at', {ascending:false}),{maxRows:5000}),
-      fetchAllRows(()=>sb.from('projects').select('*',{count:'exact'}).not('deleted_at', 'is', null).order('deleted_at', {ascending:false})),
+      fetchAllRows(()=>sb.from('workspace_projects').select('*',{count:'exact'}).not('deleted_at', 'is', null).order('deleted_at', {ascending:false})),
       loadEmployeesSafe({deleted:true}),
       fetchAllRows(()=>sb.from('categories').select('*',{count:'exact'}).not('deleted_at', 'is', null).order('deleted_at', {ascending:false})),
       fetchAllRows(()=>sb.from('ledger_entries').select('*',{count:'exact'}).not('deleted_at', 'is', null).order('deleted_at', {ascending:false})),
@@ -5226,7 +5227,7 @@ async function createProjectDraft(payload){
     }
   };
   const readExisting=async()=>{
-    const result=await sb.from('projects').select('*').eq('id',id).maybeSingle();
+    const result=await sb.from('workspace_projects').select('*').eq('id',id).maybeSingle();
     checkDraft();
     if(result.error)throw result.error;
     if(result.data?.deleted_at)throw new Error('Сохранённый проект находится в корзине');
@@ -5239,7 +5240,7 @@ async function createProjectDraft(payload){
   }
   let result;
   try{
-    result=await sb.from('projects').insert({...payload,id}).select().single();
+    result=await sb.from('projects').insert({...payload,id}).select('id,name,created_at,updated_at,number_series,number_sequence,number_year,project_title').single();
   }catch(error){
     result={error};
   }
@@ -5563,7 +5564,7 @@ function renderProjectRow(p){
     if(st){
       statusChips += `<span class="status-chip" data-status="${escapeHtml(st.name)}">${escapeHtml(st.name)}</span>`;
     }
-    statusChips += `<span class="status-chip" style="background:${payColor.bg}; color:${payColor.fg};">${escapeHtml(payStatus)}</span>`;
+    if(isOwner())statusChips += `<span class="status-chip" style="background:${payColor.bg}; color:${payColor.fg};">${escapeHtml(payStatus)}</span>`;
     if(!frozen && !isDone) statusChips += renderProjectDeadline(d);
     const overdueStages = frozen ? [] : state.projectStages.filter(s=>s.project_id===p.id && !s.done && s.due_date && daysUntil(s.due_date)<0);
     if(overdueStages.length && !isDone){
@@ -8234,7 +8235,7 @@ async function cancelPayment(entryId){
     }
 
     if(p && Object.keys(updates).length){
-      let query=sb.from('projects').update(updates).eq('id',p.id);
+      let query=sb.from('owner_project_amounts').update(updates).eq('id',p.id);
       for(const field of Object.keys(updates))query=p[field]==null?query.is(field,null):query.eq(field,p[field]);
       const {data:updated,error:projErr}=await query.select().maybeSingle();
       if(projErr) throw projErr;
@@ -8308,16 +8309,22 @@ function populateEmployeeFormSelects(){
   // used elsewhere if needed
 }
 
+function projectRightControls(){
+  return [...document.querySelectorAll('#ef-sections-field [data-project-right]')];
+}
 function syncProjectEditSwitch(){
-  const toggle=document.getElementById('ef-edit-projects');
   const owner=editingEmployeeId===session?.employeeId;
+  const enabled=document.getElementById('ef-see-projects').checked;
   document.getElementById('ef-project-edit-field').hidden=owner;
-  toggle.disabled=owner||!document.getElementById('ef-see-projects').checked;
-  if(toggle.disabled)toggle.checked=false;
+  for(const toggle of [document.getElementById('ef-edit-projects'),...projectRightControls()]){
+    toggle.disabled=owner||!enabled;
+    if(toggle.disabled)toggle.checked=false;
+  }
+  document.getElementById('ef-report-scope').textContent=document.getElementById('ef-project-money').checked?
+    'С финансовой сводкой':'Без финансовых данных';
   window.updateEmployeeAccessSummary?.();
 }
-document.getElementById('ef-see-projects').addEventListener('change',syncProjectEditSwitch);
-document.getElementById('ef-edit-projects').addEventListener('change',syncProjectEditSwitch);
+document.getElementById('ef-sections-field').addEventListener('change',syncProjectEditSwitch);
 
 function openEmployeeSheet(id){
   if(!isOwner())return;
@@ -8392,6 +8399,11 @@ function openEmployeeSheet(id){
   const toggle=document.getElementById('ef-edit-projects');
   toggle.defaultChecked=!!id&&findEmployee(id)?.can_edit_projects===true;
   toggle.checked=toggle.defaultChecked;
+  const rights=id&&findEmployee(id)?.project_rights;
+  for(const input of projectRightControls()){
+    input.defaultChecked=Array.isArray(rights)&&rights.includes(input.dataset.projectRight);
+    input.checked=input.defaultChecked;
+  }
   syncProjectEditSwitch();
   overlay.classList.add('active');
 }
@@ -8430,6 +8442,10 @@ async function saveEmployee(){
     // Saving unrelated employee details must not restore an outdated grant.
     if(employeeId!==session.employeeId && (allowEdit!==edit.defaultChecked || !payload.can_see_projects)){
       payload.can_edit_projects=allowEdit;
+    }
+    const controls=projectRightControls();
+    if(employeeId!==session.employeeId&&(!payload.can_see_projects||controls.some(t=>t.checked!==t.defaultChecked))){
+      payload.project_rights=controls.filter(t=>payload.can_see_projects&&t.checked).map(t=>t.dataset.projectRight);
     }
     payload.can_see_construction = document.getElementById('ef-see-construction').checked;
     payload.is_salaried = document.getElementById('ef-is-salaried').checked;
@@ -10420,7 +10436,7 @@ async function restoreItem(table, id, name){
       }
       if(isConstructionProject(p))updates.balance=getConstructionFinancials(p).balance;
       if(Object.keys(updates).length){
-        let query=sb.from('projects').update(updates).eq('id',p.id);
+        let query=sb.from('owner_project_amounts').update(updates).eq('id',p.id);
         for(const field of Object.keys(updates))query=p[field]==null?query.is(field,null):query.eq(field,p[field]);
         const update=await query.select('id').maybeSingle();
         if(update.error)throw update.error;
@@ -11623,7 +11639,7 @@ async function saveContractFields(s,expectedProject){
     for(const key of ['contract_client_name','contract_passport','contract_birthdate','contract_passport_issuer','contract_passport_date','contract_address']) delete fields[key];
   }
   const token=session?.token;
-  const {data:project,error:readError}=await sb.from('projects').select('*').eq('id',projectId).is('deleted_at',null).maybeSingle();
+  const {data:project,error:readError}=await sb.from('workspace_projects').select('*').eq('id',projectId).is('deleted_at',null).maybeSingle();
   if(readError)throw readError;
   if(!project || !expectedProject || token!==session?.token)throw new Error('Проект недоступен');
   const same=(a,b)=>String(a??'')===String(b??'');
@@ -11638,10 +11654,10 @@ async function saveContractFields(s,expectedProject){
     const patch=Object.fromEntries(changed.map(key=>[key,fields[key]]));
     patch.updated_at=new Date(Math.max(Date.now(),(Date.parse(project.updated_at)||0)+1)).toISOString();
     const query=sb.from('projects').update(patch).eq('id',projectId).is('deleted_at',null);
-    const {data,error}=await (project.updated_at?query.eq('updated_at',project.updated_at):query.is('updated_at',null)).select('*').maybeSingle();
+    const {data,error}=await (project.updated_at?query.eq('updated_at',project.updated_at):query.is('updated_at',null)).select(['id','updated_at',...changed].join(',')).maybeSingle();
     if(error)throw error;
     if(!data)throw new Error('Проект изменён или недоступен');
-    saved=data;
+    saved={...project,...data};
   }
   if(token!==session?.token)return;
   const local=state.projects.find(p=>p.id===projectId);
@@ -15416,7 +15432,7 @@ window.addEventListener('arhittek-data-ready',()=>{
 
 <script src="contract-pricing.js"></script>
 <script src="contract-customer.js"></script>
-<script src="premium.js?v=3167"></script>
+<script src="premium.js?v=3168"></script>
 <script src="cash-finance.js?v=3156"></script>
 <script src="app-refresh.js"></script>
 <script src="construction-finance.js"></script>
@@ -15425,7 +15441,7 @@ window.addEventListener('arhittek-data-ready',()=>{
 <script src="construction-estimate.js?v=3155"></script>
 <script src="construction-operations.js?v=3154"></script>
 
-<script src="employee-access.js?v=3167"></script>
+<script src="employee-access.js?v=3168"></script>
 <script src="finance-workspace.js"></script>
 <script src="finance-chat.js"></script>
 <link rel="stylesheet" href="org-structure.css?v=2">

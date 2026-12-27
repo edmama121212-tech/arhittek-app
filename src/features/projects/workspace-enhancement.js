@@ -65,10 +65,13 @@ const statusField=$('pf-department-field');statusField.classList.add('project-le
 const moneyIntro=$('pf-financial-section').querySelector('.accent-block');if(moneyIntro)moneyIntro.style.display='none';
 $('pf-save').textContent='Сохранить проект';
 const saveNote=document.createElement('p');saveNote.className='project-note';saveNote.textContent='Изменения полей — по кнопке «Сохранить проект».';$('pf-save').before(saveNote);
+const rights=createProjectRights({$,sheet,panels,selectTab});
+saveNote.classList.add('pr-save-note');
 function selectTab(id){
- if((id==='money'||id==='team')&&!session?.isAdmin)id='overview';
+ if((id==='money'||id==='team')&&!rights.allowed(id))id='overview';
  Object.entries(panels).forEach(([key,p])=>p.hidden=key!==id);
  nav.querySelectorAll('button').forEach(b=>{b.setAttribute('aria-selected',String(b.dataset.tab===id));b.tabIndex=b.dataset.tab===id?0:-1;});
+ rights.open(id);
 }
 nav.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const buttons=[...nav.querySelectorAll('button')].filter(b=>!b.hidden);let i=buttons.indexOf(document.activeElement);i=e.key==='Home'?0:e.key==='End'?buttons.length-1:(i+(e.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length;buttons[i].click();buttons[i].focus();});
 function isArchitecture(categoryId){const n=(findCategory(categoryId)?.name||'').toLowerCase();return n.includes('архитект')||n.includes('ландшафт');}
@@ -111,12 +114,11 @@ function refresh(){
  for(const option of $('pf-status').options)option.disabled=basicEdit&&option.textContent==='Завершён';
  saveNote.textContent=admin?'Изменения полей — по кнопке «Сохранить проект».':
    basicCreate?'Карточка будет создана с вами в качестве исполнителя. Стоимость, оплату и условия команды заполняет администратор.':
-   basicEdit?'Можно менять данные проекта и рабочий статус. Завершение подтверждает владелец.':
+   basicEdit?'Можно менять данные проекта и рабочий статус.':
    'Карточка доступна для просмотра. Этапы и задачи сохраняются отдельно.';
  const activeView=document.querySelector('.view.active')?.id;
  if($('addProjectFab'))$('addProjectFab').style.display=canCreateProjectCard()&&['view-projects','view-construction'].includes(activeView)?'':'none';
- nav.querySelectorAll('button').forEach(b=>b.hidden=!admin&&['team','money'].includes(b.dataset.tab));
- if(!admin&&(!panels.team.hidden||!panels.money.hidden))selectTab('overview');
+ rights.sync();
  const isM2=p.fee_base==='m2',interior=isInterior(p.category_id),architecture=isArchitecture(p.category_id);
  methods.hidden=(interior&&isM2)||(architecture&&p.fee_base==='profit');
  methods.querySelector('[data-method="percent"]').hidden=interior;methods.classList.toggle('team-interior',interior||architecture);methods.querySelector('[data-method="m2"]').hidden=architecture;methods.querySelector('[data-method="percent"] strong').textContent=architecture?'Процент после расходов':'Процент';methods.querySelector('[data-method="percent"] span').textContent=architecture?'(Стоимость − прямые расходы) × ставка':'Доля от стоимости проекта';
@@ -223,7 +225,7 @@ function defaults(){
  $('pf-feebase').value=$('pf-compensation-method').value==='m2'?'m2':$('pf-compensation-method').value==='percent_profit'?'profit':'price';
  renderCompensationMethodUI();
 }
-const oldOpen=openProjectSheet;openProjectSheet=function(id){if(!id&&!canCreateProjectCard()){showToast('Создание проекта доступно ведущему дизайнеру, ведущему архитектору и Мансуру');return;}services.reset();oldOpen(id);services.reset(session?.isAdmin&&id?state.projects.find(p=>p.id===id)?.fee_plan:null);$('projectSheetTitle').textContent=id?'Карточка проекта':'Новый проект';coDetails.hidden=!$('pf-co-employee').value;addSecond.hidden=!coDetails.hidden;special.open=false;contactDetails.open=false;defaults();$('pf-rp-rate').value=String(studioPrefs.designRate);$('pf-rp-area').value=$('pf-area').value;$('pf-employee-fee').value=$('pf-employee').value;$('pf-co-employee-fee').value=$('pf-co-employee').value;selectTab(id ? studioPrefs.projectTab : 'overview');refresh();sheet.scrollTop=0;};
+const oldOpen=openProjectSheet;openProjectSheet=function(id){if(!id&&!canCreateProjectCard()){showToast('Создание проекта доступно ведущему дизайнеру, ведущему архитектору и Мансуру');return;}rights.reset();services.reset();oldOpen(id);services.reset(session?.isAdmin&&id?state.projects.find(p=>p.id===id)?.fee_plan:null);$('projectSheetTitle').textContent=id?'Карточка проекта':'Новый проект';coDetails.hidden=!$('pf-co-employee').value;addSecond.hidden=!coDetails.hidden;special.open=false;contactDetails.open=false;defaults();$('pf-rp-rate').value=String(studioPrefs.designRate);$('pf-rp-area').value=$('pf-area').value;$('pf-employee-fee').value=$('pf-employee').value;$('pf-co-employee-fee').value=$('pf-co-employee').value;selectTab(id ? studioPrefs.projectTab : 'overview');refresh();sheet.scrollTop=0;};
 const oldRole=applyRole;applyRole=function(){oldRole();refresh();};
 const oldRecalc=recalcLiveFeeSummary;recalcLiveFeeSummary=function(){oldRecalc();refresh();};
 const oldRenderRoles=renderProjectRolePayouts;renderProjectRolePayouts=function(id){oldRenderRoles(id);refresh();};
@@ -270,7 +272,7 @@ let basicProjectSaveInFlight=false;
 async function updateAssignedProject(){
  const id=editingProjectId,before=state.projects.find(p=>p.id===id);
  if(!canEditAssignedProject(before)){showToast('Нет права редактировать эту карточку');return;}
- if(!validateProjectDates())return;
+ if(!rights.canSaveOverview()||!validateProjectDates())return;
  if(!$('pf-name').value.trim()){showToast('Введите название проекта');return;}
  const area=$('pf-area').value===''?null:Number($('pf-area').value);
  if($('pf-area').validity.badInput||area!==null&&(!Number.isFinite(area)||area<0)){

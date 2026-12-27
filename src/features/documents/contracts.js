@@ -136,7 +136,7 @@ async function saveContractFields(s,expectedProject){
     for(const key of ['contract_client_name','contract_passport','contract_birthdate','contract_passport_issuer','contract_passport_date','contract_address']) delete fields[key];
   }
   const token=session?.token;
-  const {data:project,error:readError}=await sb.from('projects').select('*').eq('id',projectId).is('deleted_at',null).maybeSingle();
+  const {data:project,error:readError}=await sb.from('workspace_projects').select('*').eq('id',projectId).is('deleted_at',null).maybeSingle();
   if(readError)throw readError;
   if(!project || !expectedProject || token!==session?.token)throw new Error('Проект недоступен');
   const same=(a,b)=>String(a??'')===String(b??'');
@@ -151,10 +151,10 @@ async function saveContractFields(s,expectedProject){
     const patch=Object.fromEntries(changed.map(key=>[key,fields[key]]));
     patch.updated_at=new Date(Math.max(Date.now(),(Date.parse(project.updated_at)||0)+1)).toISOString();
     const query=sb.from('projects').update(patch).eq('id',projectId).is('deleted_at',null);
-    const {data,error}=await (project.updated_at?query.eq('updated_at',project.updated_at):query.is('updated_at',null)).select('*').maybeSingle();
+    const {data,error}=await (project.updated_at?query.eq('updated_at',project.updated_at):query.is('updated_at',null)).select(['id','updated_at',...changed].join(',')).maybeSingle();
     if(error)throw error;
     if(!data)throw new Error('Проект изменён или недоступен');
-    saved=data;
+    saved={...project,...data};
   }
   if(token!==session?.token)return;
   const local=state.projects.find(p=>p.id===projectId);

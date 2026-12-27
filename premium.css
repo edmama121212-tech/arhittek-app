@@ -675,6 +675,36 @@ body .toast{max-width:min(95vw,580px);white-space:normal;overflow-wrap:anywhere;
   #project-panel-team .has-fee-basis.project-team-line{grid-template-columns:minmax(0,1fr)}
   #pf-contract-services .service-toolbar{gap:0 6px}
 }
+#empSheetOverlay .sheet{--ef-rule:var(--line,#e1e6eb)}
+#empSheetOverlay .field{margin-bottom:10px}
+#empSheetOverlay .field label.app-switch-row{margin:0;min-height:44px;line-height:1.28;font-size:14px;color:var(--text);font-weight:500;box-sizing:border-box;padding:6px 12px;gap:12px}
+#empSheetOverlay .app-switch-row small{display:block;color:var(--text-dim);font-size:12px;font-weight:400;margin-top:3px}
+#empSheetOverlay .app-switch-row span{min-width:0;overflow-wrap:anywhere}
+#empSheetOverlay .app-switch-row:has(input:disabled){color:var(--text-dim);cursor:default}
+#empSheetOverlay .ef-rights,#empSheetOverlay .ef-separate,#empSheetOverlay .ef-row-group{border:1px solid var(--ef-rule);border-radius:11px}
+#empSheetOverlay .field .app-switch-row.ef-main{background:var(--blue-soft,#eef5ff);font-weight:650;border-radius:10px 10px 0 0}
+#empSheetOverlay #ef-project-edit-field label{border-top:1px solid var(--ef-rule)}
+#empSheetOverlay .ef-separate{margin-top:9px!important}
+#empSheetOverlay #ef-fixed-salary-row{padding-top:10px}
+#empSheetOverlay .ef-a11y{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#empSheetOverlay [hidden],#projectSheetOverlay .pr-actions [hidden],#projectSheetOverlay .pr-actions[hidden],#projectSheetOverlay .pr-view[hidden]{display:none!important}
+#projectSheetOverlay .pr-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#projectSheetOverlay .pr-actions .btn{flex:1 1 175px;margin:0;min-height:44px;white-space:normal}
+#projectSheetOverlay .pr-view{display:grid;min-width:0;gap:10px;margin:8px 0 12px}
+#projectSheetOverlay .pr-view label{display:grid;gap:6px;min-width:0;font-size:13px;font-weight:600}
+#projectSheetOverlay .pr-view select{max-width:100%;width:100%;min-width:0}
+#projectSheetOverlay .pr-amounts{display:grid;gap:0;border:1px solid var(--line);border-radius:12px;padding:0 12px;margin:0}
+#projectSheetOverlay .pr-amounts div{display:flex;justify-content:space-between;gap:6px 14px;align-items:baseline;flex-wrap:wrap;padding:13px 0}
+#projectSheetOverlay .pr-amounts div+div{border-top:1px solid var(--line)}
+#projectSheetOverlay .pr-amounts dt{font-size:13px;color:var(--text-dim)}
+#projectSheetOverlay .pr-amounts dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#projectSheetOverlay .pr-amounts div:nth-child(3) dd{color:var(--blue)}
+#projectSheetOverlay .pr-member{display:flex;justify-content:space-between;align-items:center;gap:8px;overflow-wrap:anywhere}
+#projectSheetOverlay .pr-member button{min-width:44px;min-height:44px;border:0;background:transparent;color:var(--red);font-size:20px}
+#projectSheetOverlay .pr-view .project-note{margin:0}
+#projectSheetOverlay .pr-delegated > :not(.pr-view),#projectSheetOverlay .pr-staff-tab #pf-save,#projectSheetOverlay .pr-staff-tab .pr-save-note{display:none!important}
+#projectSheetOverlay .pr-view select{padding:10px 12px;border:1px solid var(--line);border-radius:8px;color:var(--text);background:var(--surface,#fff);font:inherit;min-height:44px}
+#projectSheetOverlay .pr-view select option{font-weight:400}
 #pf-sale[hidden],#pf-sale [hidden]{display:none!important}
 #pf-sale-picker{
   margin:-3px 0 14px;padding:12px;border:1px solid var(--line);border-radius:13px;

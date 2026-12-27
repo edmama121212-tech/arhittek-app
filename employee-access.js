@@ -8,14 +8,8 @@ window.updateEmployeeAccessSummary=function(){
   if(!select||!summary)return;
   const owner=!!(editingEmployeeId&&(state.employees||[]).find(e=>e.id===editingEmployeeId)?.is_admin);
   const lead=rolesWithDocuments.has(select.value.trim().toLowerCase());
-  const projects=document.getElementById('ef-see-projects').checked;
-  const edit=projects&&document.getElementById('ef-edit-projects').checked;
-  const projectSummary=!projects?'Проектный раздел закрыт.':edit?
-    (lead?'Создание и редактирование своих проектов.':'Просмотр и редактирование своих проектов.'):
-    (lead?'Создание и просмотр своих проектов.':'Только свои проекты.');
-  summary.textContent=owner?'Мансур: все проекты и все разделы. Должность не ограничивает владельца.':
-    projectSummary+(lead?' В «Ещё» доступны КП и Договор. Финансы и табель закрыты.':
-    ' Раздел «Ещё», финансы и табель закрыты.');
+  summary.textContent=owner?'Владелец имеет полный доступ.':
+    (lead?'По должности доступны создание проектов, КП и Договор. ':'')+'Финансы компании и табель закрыты.';
   const active=document.getElementById('ef-active'),del=document.getElementById('ef-delete');
   if(active)active.disabled=owner;
   if(del&&owner)del.style.display='none';

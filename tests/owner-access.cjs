@@ -86,9 +86,53 @@ const root=path.resolve(__dirname,'..'),U=n=>'10000000-0000-4000-8000-'+String(n
  await eq(rows(2,change,[U(23)]),[{notes:'Details'}],'Additional team member');
  await db.query('update public.employees set can_edit_projects=false where id=$1',[U(2)]);
  await denied(2,change);
+ for(const script of ['project-rights','project-rights-lockdown']){
+  const sql=fs.readFileSync(path.join(root,'supabase',script+'.sql'),'utf8');
+  await db.exec(sql);await db.exec(sql);
+ }
+ const read="select public.get_project_readout($1,$2) r";
+ const action="select public.apply_project_action(id,updated_at,$2,$3::jsonb) r from public.projects where id=$1";
+ for(const n of [null,2,3]){
+  await denied(n,read,[U(22),true]);await denied(n,read,[U(22),false]);
+  await denied(n,'select price from public.projects',[]);
+ }
+ await eq(rows(2,'select price,fee_percent from public.workspace_projects where id=$1',[U(22)]),[{price:null,fee_percent:null}],'No project amounts');
+ await eq(rows(1,'select price from public.workspace_projects where id=$1',[U(22)]),[{price:'100000'}],'Owner amounts');
+ await eq(rows(2,"select id from public.owner_project_amounts"),[],'No access to owner comparisons');
+ await eq(rows(1,"update public.owner_project_amounts set advance=300 where id=$1 and advance=0 returning id",[U(22)]),[{id:U(22)}],'Owner comparison');
+ await eq(rows(1,"update public.employees set project_rights='{pdf}' where id=$1 returning id",[U(2)]),[{id:U(2)}],'Owner controls');
+ await eq(rows(2,"update public.employees set project_rights='{money}' where id=$1 returning id",[U(2)]),[],'No self grant');
+ const grant=values=>db.query("update public.employees set project_rights=$1::text[] where id=$2",[values,U(2)]);
+ await grant(['pdf']);
+ await eq(Promise.resolve(Object.hasOwn((await rows(2,read,[U(22),true]))[0].r,'money')),false,'PDF excludes money');
+ await denied(2,read,[U(22),false]);
+ await grant(['money']);
+ await denied(2,read,[U(22),true]);
+ await denied(2,action,[U(22),'finish',null]);
+ const team={main:U(3),second:U(4),members:[U(2)],previous:[]};
+ await denied(2,action,[U(22),'team',team]);
+ await grant(['team','pdf','money','finish']);
+ await eq(rows(2,'select project_rights from public.get_employee_profiles() where id=$1',[U(2)]),[{project_rights:['team','pdf','money','finish']}],'Saved rights');
+ await eq(rows(3,'select project_rights from public.get_employee_profiles() where id=$1',[U(2)]),[{project_rights:[]}],'Hidden grants');
+ for(const id of [24,28])await denied(2,read,[U(id),false]);
+ await denied(2,action,[U(27),'team',team]);
+ await denied(2,"update public.projects set price=0 where id=$1");
+ await denied(2,"update public.projects set employee_id=null where id=$1");
+ await eq(rows(2,"update public.projects set notes='x' where id=$1 returning id",[U(22)]).catch(e=>e.code),'42501','Actions do not grant editing');
+ await db.query("update public.employees set can_edit_projects=true where id=$1",[U(2)]);
+ await eq(rows(2,change,[U(22)]),[{notes:'Details'}],'Independent editing after lockdown');
+ await eq(rows(2,"insert into public.projects(name,category_id,status_id,employee_id,fee_percent) values('Lead',$1,$2,$3,0) returning employee_id",[U(11),U(12),U(2)]),[{employee_id:U(2)}],'Creation after lockdown');
+ await db.query("insert into public.ledger_entries(project_id,type,amount) values($1,'expense',45),($1,'role_payout',99)",[U(22)]);
+ await eq(Promise.resolve((await rows(2,read,[U(22),true]))[0].r.money),{price:100000,received:0,remaining:100000,expenses:45},'Summary excludes payroll');
+ await eq(Promise.resolve((await rows(2,action,[U(22),'team',team]))[0].r.action),'team','Can assign primary and co-executor');
+ await eq(Promise.resolve((await rows(2,action,[U(22),'finish',null]))[0].r.action),'finish','Can complete');
+ await assert.rejects(as(2,action,[U(22),'team',{...team,previous:[U(3)]}]),{code:'40001'});
+ await assert.rejects(as(2,action,[U(22),'team',{...team,second:U(3)}]),{code:'22023'});
+ await grant([]);
+ await denied(2,read,[U(22),true]);await denied(2,action,[U(22),'finish',null]);
  await db.query("update public.employee_sessions set expires_at=now()-interval '1 second' where employee_id=$1",[U(2)]);
  await eq(rows(2,'select * from public.get_employee_access()'),[],'Expired session closed');
- await eq(rows(2,'select * from public.projects'),[],'Expired project access closed');
+ await eq(rows(2,'select * from public.workspace_projects'),[],'Expired project access closed');
  await db.query("update public.employees set active=false where id=$1",[U(3)]);
  await eq(rows(3,'select * from public.get_employee_access()'),[],'Inactive session closed');
  await eq(rows(null,'select * from public.get_employee_access()'),[],'Unsigned access closed');

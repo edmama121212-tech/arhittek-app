@@ -15,9 +15,9 @@
       <select id="ef-role"><option value="Сотрудник">Сотрудник</option><option value="Архитектор">Архитектор</option><option value="Ведущий архитектор">Ведущий архитектор</option><option value="Дизайнер">Дизайнер</option><option value="Ведущий дизайнер">Ведущий дизайнер</option><option value="Визуализатор">Визуализатор</option><option value="Чертёжник">Чертёжник</option><option value="Прораб">Прораб</option><option value="Менеджер">Менеджер</option><option value="Комплектатор">Комплектатор</option><option value="Генеральный директор">Генеральный директор</option></select>
       <div class="hint" id="ef-role-access" style="margin-top:8px;" aria-live="polite"></div>
     </div>
-    <div class="field">
-      <label class="app-switch-row">Сотрудник активен<input type="checkbox" role="switch" id="ef-active" aria-describedby="ef-active-hint"></label>
-      <div class="hint" id="ef-active-hint">Выключите, чтобы перевести сотрудника в архив.</div>
+    <div class="field ef-row-group">
+      <label class="app-switch-row"><span>Сотрудник активен</span><input type="checkbox" role="switch" id="ef-active" aria-describedby="ef-active-hint"></label>
+      <span class="ef-a11y" id="ef-active-hint">Выключите, чтобы перевести сотрудника в архив.</span>
     </div>
     <div class="field" id="ef-pin-field" style="display:none;">
       <label for="ef-pin">Новый PIN-код (до 6 цифр). Оставьте пустым, чтобы не менять текущий</label>
@@ -36,27 +36,22 @@
       </label>
     </div>
     <div class="field" id="ef-sections-field" style="display:none;">
-      <label>Разделы и права</label>
-      <label style="display:flex; align-items:center; gap:10px; cursor:pointer; margin-bottom:8px;">
-        <input type="checkbox" role="switch" id="ef-see-projects">
-        <span>Проектный (только свои проекты)</span>
-      </label>
-      <div id="ef-project-edit-field" style="margin:0 0 10px 14px;">
-        <label style="display:flex; align-items:center; gap:10px; cursor:pointer;">
-          <input type="checkbox" role="switch" id="ef-edit-projects" aria-describedby="ef-edit-projects-hint">
-          <span>Редактировать карточки своих проектов</span>
-        </label>
-        <div class="hint" id="ef-edit-projects-hint">Название, контакты, площадь, сроки, заметки и рабочий статус. Без завершения проекта, финансов и смены команды.</div>
-      </div>
-      <label style="display:flex; align-items:center; gap:10px; cursor:pointer;">
-        <input type="checkbox" role="switch" id="ef-see-construction">
-        <span>Стройка (только свои объекты)</span>
-      </label>
+      <section class="ef-rights" aria-label="Права в своих проектах">
+        <label class="app-switch-row ef-main"><span>Свои проекты</span><input type="checkbox" role="switch" id="ef-see-projects"></label>
+        <div id="ef-project-edit-field">
+          <label class="app-switch-row"><span>Редактировать карточку</span><input type="checkbox" role="switch" id="ef-edit-projects"></label>
+          <label class="app-switch-row"><span>Менять команду</span><input type="checkbox" role="switch" id="ef-project-team" data-project-right="team"></label>
+          <label class="app-switch-row"><span>Завершать проект</span><input type="checkbox" role="switch" id="ef-project-finish" data-project-right="finish"></label>
+          <label class="app-switch-row"><span>Финансы проекта<small>Только просмотр сумм</small></span><input type="checkbox" role="switch" id="ef-project-money" data-project-right="money"></label>
+          <label class="app-switch-row"><span>Скачивать отчёт в PDF<small id="ef-report-scope">Без финансовых данных</small></span><input type="checkbox" role="switch" id="ef-project-pdf" data-project-right="pdf"></label>
+        </div>
+      </section>
+      <label class="app-switch-row ef-separate"><span>Стройка<small>Только свои объекты</small></span><input type="checkbox" role="switch" id="ef-see-construction"></label>
     </div>
     <div class="field" id="ef-salary-field" style="display:none;">
-      <label style="display:flex; align-items:center; gap:10px; cursor:pointer; margin-bottom:8px;">
+      <label class="app-switch-row ef-separate">
+        <span>Фиксированный оклад<small>Без доплат за проекты</small></span>
         <input type="checkbox" role="switch" id="ef-is-salaried" onchange="document.getElementById('ef-fixed-salary-row').style.display=this.checked?'':'none';">
-        <span>Фиксированная ЗП без проектных доплат (например, Ген. директор)</span>
       </label>
       <div id="ef-fixed-salary-row" style="display:none;">
         <label>Сумма фиксированной ЗП в месяц, ₽</label>

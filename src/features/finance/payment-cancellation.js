@@ -44,7 +44,7 @@ async function cancelPayment(entryId){
     }
 
     if(p && Object.keys(updates).length){
-      let query=sb.from('projects').update(updates).eq('id',p.id);
+      let query=sb.from('owner_project_amounts').update(updates).eq('id',p.id);
       for(const field of Object.keys(updates))query=p[field]==null?query.is(field,null):query.eq(field,p[field]);
       const {data:updated,error:projErr}=await query.select().maybeSingle();
       if(projErr) throw projErr;

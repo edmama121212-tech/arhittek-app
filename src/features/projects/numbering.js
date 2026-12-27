@@ -111,7 +111,7 @@ async function createProjectDraft(payload){
     }
   };
   const readExisting=async()=>{
-    const result=await sb.from('projects').select('*').eq('id',id).maybeSingle();
+    const result=await sb.from('workspace_projects').select('*').eq('id',id).maybeSingle();
     checkDraft();
     if(result.error)throw result.error;
     if(result.data?.deleted_at)throw new Error('Сохранённый проект находится в корзине');
@@ -124,7 +124,7 @@ async function createProjectDraft(payload){
   }
   let result;
   try{
-    result=await sb.from('projects').insert({...payload,id}).select().single();
+    result=await sb.from('projects').insert({...payload,id}).select('id,name,created_at,updated_at,number_series,number_sequence,number_year,project_title').single();
   }catch(error){
     result={error};
   }

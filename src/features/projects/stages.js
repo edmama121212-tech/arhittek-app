@@ -1,28 +1,8 @@
 // ============================================================
 // ЭТАПЫ ПРОЕКТА
 // ============================================================
-function renderStagesList(projectId){
-  const container = document.getElementById('pf-stages-list');
-  const addRow = document.getElementById('pf-stage-add-row');
-  const addBtn = document.getElementById('pf-stage-add');
-  if(!container) return;
-
-  const isAdmin = session && session.isAdmin;
-  if(addRow) addRow.style.display = isAdmin && projectId ? 'flex' : 'none';
-  if(addBtn) addBtn.style.display = isAdmin && projectId ? 'inline-block' : 'none';
-
-  if(!projectId){
-    container.innerHTML = '<div class="empty-state">Сохраните проект, чтобы работать с этапами</div>';
-    return;
-  }
-
-  const proj = state.projects.find(p=>p.id===projectId);
+function projectDisplayStages(proj,dbStages){
   const template = defaultStageNamesForProject(proj); // массив имён или null
-
-  const dbStages = state.projectStages
-    .filter(s=>s.project_id===projectId)
-    .sort((a,b)=>a.sort_order-b.sort_order || new Date(a.created_at)-new Date(b.created_at));
-
   // Находим DB-строку по имени с учётом старых названий
   function findDbStage(name){
     return dbStages.find(s=> s.name===name || STAGE_LEGACY_MAP[s.name]===name );
@@ -44,6 +24,32 @@ function renderStagesList(projectId){
     if(template && template.indexOf(STAGE_LEGACY_MAP[s.name]) !== -1 && display.some(d=>d.canonical && d.name===STAGE_LEGACY_MAP[s.name])) return;
     display.push({name:s.name, id:s.id, done:!!s.done, done_at:s.done_at, due_date:s.due_date, canonical:false});
   });
+
+  return display;
+}
+
+function renderStagesList(projectId){
+  const container = document.getElementById('pf-stages-list');
+  const addRow = document.getElementById('pf-stage-add-row');
+  const addBtn = document.getElementById('pf-stage-add');
+  if(!container) return;
+
+  const isAdmin = session && session.isAdmin;
+  if(addRow) addRow.style.display = isAdmin && projectId ? 'flex' : 'none';
+  if(addBtn) addBtn.style.display = isAdmin && projectId ? 'inline-block' : 'none';
+
+  if(!projectId){
+    container.innerHTML = '<div class="empty-state">Сохраните проект, чтобы работать с этапами</div>';
+    return;
+  }
+
+  const proj = state.projects.find(p=>p.id===projectId);
+
+  const dbStages = state.projectStages
+    .filter(s=>s.project_id===projectId)
+    .sort((a,b)=>a.sort_order-b.sort_order || new Date(a.created_at)-new Date(b.created_at));
+
+  const display=projectDisplayStages(proj,dbStages);
 
   if(!display.length){
     container.innerHTML = `<div class="empty-state" style="padding:20px;">Этапов пока нет${isAdmin ? ' — добавьте первый выше' : ''}</div>`;

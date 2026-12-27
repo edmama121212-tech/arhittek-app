@@ -61,6 +61,82 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
    await saveEmployee();openEmployeeSheet('architect');
    return [saved,locked,toggle.checked,document.getElementById('ef-role').value];
  },[true,true,false,'Архитектор']);
+ await check('Owner can grant team, finish, PDF and financial summary separately',async()=>{
+   openEmployeeSheet('architect');
+   const controls=projectRightControls(),result=[controls.map(t=>t.checked)];
+   controls.forEach(t=>t.click());await saveEmployee();openEmployeeSheet('architect');
+   result.push(controls.map(t=>t.checked),document.getElementById('ef-edit-projects').checked);
+   document.getElementById('ef-see-projects').click();result.push(controls.every(t=>!t.checked&&t.disabled));
+   await saveEmployee();result.push(__db.employees.find(e=>e.id==='architect').project_rights);
+   return result;
+ },[[false,false,false,false],[true,true,true,true],false,true,[]]);
+ async function assigned(rights){
+   await fresh({role:'Ведущий архитектор',project_rights:rights});
+   await page.evaluate(async()=>{
+     const p={id:'assigned',name:'Проект 3126 · Загородный дом',category_id:'arch',status_id:'active',employee_id:session.employeeId,updated_at:'2026-07-01T10:00:00Z'};
+     __db.projects=[p,{...p,id:'other',employee_id:'designer'},{...p,id:'done',status_id:'done'},{...p,id:'site',category_id:'build'}];
+     await loadAll();
+     const rpc=sb.rpc.bind(sb);
+     window.__permissionCalls=[];
+     sb.rpc=async(name,args)=>{
+       if(name==='apply_project_action'){
+         __permissionCalls.push(args);
+         return {data:{id:args.p_id,action:args.p_action}};
+       }
+       if(name!=='get_project_readout')return rpc(name,args);
+       const read={...p,category:'Архитектура',client:'Александр',area:212.5,status:'В процессе',team:['Архитектор','Дизайнер'],issued:'2026-12-27',start:'2026-10-12',end:'2027-01-12',stages:[{id:'one',name:'Согласование с заказчиком',done:true,done_at:'2026-12-20'}],money:{price:380000,received:120000,remaining:260000,expenses:17650}};
+       return {data:read};
+     };
+     openProjectSheet('assigned');
+   });
+ }
+ await assigned(['team']);
+ await check('Team-only allows new main, second and additional member without fees or basic edit',async()=>{
+   const $=id=>document.getElementById(id);
+   $('project-tab-team').click();
+   const result=[$('pf-save').hidden,$('pf-report-pdf').hidden,$('pf-finish').hidden,$('project-tab-money').hidden,$('pf-team-main')?.getClientRects().length>0,$('pf-feepercent').getClientRects().length];
+   for(const [id,value] of [['main','architect'],['second','designer'],['add',session.employeeId]]){
+     const el=$('pf-team-'+id);el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));
+   }
+   window.confirm=()=>true;$('pf-team-save').click();
+   return [...result,__permissionCalls[0]];
+ },[true,true,true,true,true,0,{p_id:'assigned',p_expected:'2026-07-01T10:00:00Z',p_action:'team',p_team:{main:'architect',second:'designer',members:['lead-designer'],previous:[]}}]);
+ await assigned(['finish']);
+ await check('Finish alone requires confirmation and only sends status action',()=>{
+   const $=id=>document.getElementById(id),result=[$('pf-save').hidden,$('project-tab-team').hidden,$('pf-finish').hidden];
+   window.confirm=()=>false;$('pf-finish').click();result.push(__permissionCalls.length);
+   window.confirm=()=>true;$('pf-finish').click();return [...result,__permissionCalls[0]];
+ },[true,true,false,0,{p_id:'assigned',p_expected:'2026-07-01T10:00:00Z',p_action:'finish',p_team:null}]);
+ await assigned(['money']);
+ await check('Read-only money and revocation clear the displayed figures',async()=>{
+   const $=id=>document.getElementById(id);$('project-tab-money').click();await new Promise(r=>setTimeout(r,50));
+   const result=[$('pf-report-pdf').hidden,$('pf-save').hidden,$('pf-price').getClientRects().length,document.querySelectorAll('.pr-amounts dd').length];
+   __db.employees.find(e=>e.id===session.employeeId).project_rights=[];await loadAll();refreshProjectWorkspace();
+   return [...result,$('project-tab-money').hidden,!!document.querySelector('.pr-amounts')];
+ },[true,true,0,4,true,false]);
+ for(const financial of [false,true]){
+   await assigned(financial?['pdf','money']:['pdf']);
+   await check('PDF uses its own grant and scopes project data '+financial,async()=>{
+     const $=id=>document.getElementById(id),result=[$('pf-report-pdf').hidden,$('project-tab-money').hidden];
+     const Original=window.jspdf.jsPDF;
+     const text=[];
+     window.jspdf.jsPDF=function(options){
+       const doc=new Original(options),write=doc.text.bind(doc);
+       doc.text=(s,...args)=>{text.push(s);return write(s,...args);};
+       doc.save=()=>{window.__pdfData=doc.output('datauristring').split(',')[1];};
+       return doc;
+     };
+     await $('pf-report-pdf').onclick();
+     for(const id of ['site','done']){
+       openProjectSheet(id);result.push($('pf-report-pdf').hidden,$('pf-finish').hidden);
+     }
+     return [...result,window.__pdfData?.startsWith('JVBER'),text.includes('Финансы проекта'),text.some(t=>t.includes('Согласование с заказчиком'))];
+   },[false,!financial,true,true,false,true,true,financial,true]);
+   if(process.env.TEST_PDF_DIRECTORY){
+     const b64=await page.evaluate(()=>window.__pdfData);
+     if(b64)fs.writeFileSync(path.join(process.env.TEST_PDF_DIRECTORY,financial?'amounts.pdf':'standard.pdf'),Buffer.from(b64,'base64'));
+   }
+ }
  await fresh({role:'Ведущий архитектор',can_edit_projects:true});
  await page.evaluate(async()=>{
    const p={id:'assigned',name:'Assigned',category_id:'arch',status_id:'new',employee_id:session.employeeId,price:20000,updated_at:'2026-07-01T10:00:00Z'};

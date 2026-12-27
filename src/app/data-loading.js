@@ -48,7 +48,7 @@ function markTzSeen(){
 }
 
 // Profile data comes from a narrow server API; raw employee rows contain PINs.
-const EMPLOYEE_PROFILE_FIELDS=['id','name','role','is_admin','active','can_edit_cards','can_edit_projects','can_see_projects','can_see_construction','is_salaried','fixed_salary','deleted_at','created_at'];
+const EMPLOYEE_PROFILE_FIELDS=['id','name','role','is_admin','active','can_edit_cards','can_edit_projects','project_rights','can_see_projects','can_see_construction','is_salaried','fixed_salary','deleted_at','created_at'];
 function isMissingEmployeeRpc(result){
   const error=result?.error;if(!error)return false;
   if(error.code==='PGRST202')return true;
@@ -186,7 +186,7 @@ async function loadAllData(){
     const documentRead=read=>canUseDocuments()?read():Promise.resolve({data:[],error:null,count:0});
     const stageRead=beginStageRead();
     const [proj, emp, cat, st, dept, led, photos, invs, tzForms, tzRefs, company, kpForms, stages, members, kpCat, tsPay, compExp, compInc, counts, statusHistory, journal, salaryHistory, catalogRates] = await Promise.all([
-      fetchAllRows(()=>sb.from('projects').select('*',{count:'exact'}).order('created_at', {ascending:true})),
+      fetchAllRows(()=>sb.from('workspace_projects').select('*',{count:'exact'}).order('created_at', {ascending:true})),
       loadEmployeesSafe(),
       fetchAllRows(()=>sb.from('categories').select('*',{count:'exact'}).is('deleted_at', null).order('sort_order')),
       fetchAllRows(()=>sb.from('statuses').select('*',{count:'exact'}).order('sort_order')),
@@ -364,7 +364,7 @@ async function loadDeferredData(){
   try{
     const [hist, trashProj, trashEmp, trashCat, trashLed, trashCompanyExpenses, trashCompanyIncome, trashTariffs] = await Promise.all([
       fetchAllRows(()=>sb.from('audit_log').select('*',{count:'exact'}).order('created_at', {ascending:false}),{maxRows:5000}),
-      fetchAllRows(()=>sb.from('projects').select('*',{count:'exact'}).not('deleted_at', 'is', null).order('deleted_at', {ascending:false})),
+      fetchAllRows(()=>sb.from('workspace_projects').select('*',{count:'exact'}).not('deleted_at', 'is', null).order('deleted_at', {ascending:false})),
       loadEmployeesSafe({deleted:true}),
       fetchAllRows(()=>sb.from('categories').select('*',{count:'exact'}).not('deleted_at', 'is', null).order('deleted_at', {ascending:false})),
       fetchAllRows(()=>sb.from('ledger_entries').select('*',{count:'exact'}).not('deleted_at', 'is', null).order('deleted_at', {ascending:false})),

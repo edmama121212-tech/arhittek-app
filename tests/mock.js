@@ -22,7 +22,9 @@ function captureMockSalary(row,deleted=false){
  payrollRoster.set(row.id,current);
 }
 
-function query(table){let op='select',val,filters=[],single=false,limit=Infinity,offset=0,orders=[],countRequested=false;
+function query(table){
+ if(table==='workspace_projects'||table==='owner_project_amounts')table='projects';
+ let op='select',val,filters=[],single=false,limit=Infinity,offset=0,orders=[],countRequested=false;
 const q={select(columns,options){countRequested=options?.count==='exact';return q},insert(v){op='insert';val=clone(v);return q},upsert(v){return q.insert(v)},update(v){op='update';val=clone(v);return q},delete(){op='delete';return q},eq(k,v){filters.push(r=>r[k]===v);return q},is(k,v){filters.push(r=>v===null?r[k]==null:r[k]===v);return q},not(k){filters.push(r=>r[k]!=null);return q},in(k,v){filters.push(r=>v.includes(r[k]));return q},order(k,options){orders.push([k,options?.ascending!==false]);return q},limit(n){limit=n;return q},range(from,to){offset=from;limit=to-from+1;return q},single(){single=true;return q},maybeSingle(){single=true;return q},then(resolve,reject){return Promise.resolve().then(()=>{if(op==='select')__reads.push({table,offset,limit,countRequested});if(__fail?.table===table&&(!__fail.op||__fail.op===op)&&(__fail.offset===undefined||__fail.offset===offset))return {data:null,error:__fail.error||{message:'Simulated database failure'}};const rows=__db[table]||=[];
 if(table==='tz_forms')rows.forEach(r=>{r.revision??=0;});
 let matches=rows.filter(r=>filters.every(f=>f(r)));if(op!=='select')__writes.push({table,op,val});if(op==='insert'){matches=(Array.isArray(val)?val:[val]).map(v=>({id:crypto.randomUUID(),created_at:new Date().toISOString(),...v}));rows.push(...matches)}if(op==='update')matches.forEach(r=>{if(table==='employees'&&!payrollRoster.has(r.id))captureMockSalary(r);Object.assign(r,val);if(table==='tz_forms')r.revision++;
@@ -130,6 +132,7 @@ const client={from:query,rpc:async(n,a={})=>{
   const keys=['id','name','role','is_admin','active','can_edit_cards','can_edit_projects','can_see_projects','can_see_construction','is_salaried','fixed_salary','deleted_at','created_at'];
   return {data:clone(rows.filter(e=>employee.is_admin||!e.deleted_at).map(e=>{
    const safe={};for(const key of keys)if(Object.hasOwn(e,key))safe[key]=e[key];
+   safe.project_rights=(employee.id==='admin'||e.id===employee.id)?clone(e.project_rights||[]):[];
    safe.can_edit_projects=(employee.id==='admin'||e.id===employee.id)&&e.can_edit_projects===true;
    safe.fixed_salary=employee.is_admin||e.id===employee.id?(e.fixed_salary??null):null;
    return safe;

@@ -148,7 +148,7 @@ async function restoreItem(table, id, name){
       }
       if(isConstructionProject(p))updates.balance=getConstructionFinancials(p).balance;
       if(Object.keys(updates).length){
-        let query=sb.from('projects').update(updates).eq('id',p.id);
+        let query=sb.from('owner_project_amounts').update(updates).eq('id',p.id);
         for(const field of Object.keys(updates))query=p[field]==null?query.is(field,null):query.eq(field,p[field]);
         const update=await query.select('id').maybeSingle();
         if(update.error)throw update.error;
