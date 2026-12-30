@@ -466,6 +466,47 @@ function pastMonths(workspace){
  return [...new Set([previous,...activity,...Object.keys(workspace.construction_history)])]
   .filter(key=>/^\d{4}-(0[1-9]|1[0-2])$/.test(key)&&key<current).sort().reverse();
 }
+// Month-end project statistics. Reconstruct status from the status audit, not planned end dates.
+function projectMonthStats(from,to){
+ const projects=getFinancialProjects(), statuses=state.statuses||[];
+ const done=new Set(statuses.filter(s=>s.name==='Завершён').map(s=>s.id));
+ const frozen=new Set(statuses.filter(s=>s.name==='Заморожен').map(s=>s.id));
+ const history=state.financialStatusHistory||[];
+ const day=v=>v&&Number.isFinite(Date.parse(v))?new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(v)):null;
+ const completed=[],working=[],unknown=[];
+ for(const p of projects){
+  if(p.deleted_at)continue;
+  const created=day(p.created_at);
+  if(created&&created>to)continue;
+  const changes=history.filter(h=>h.entity_id===p.id&&h.changes?.status_id&&day(h.created_at))
+   .sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
+  const completionEvent=[...changes].reverse().find(h=>done.has(h.changes.status_id.new)&&h.changes.status_id.old!==h.changes.status_id.new);
+  const finished=day(p.completed_at)||(completionEvent?day(completionEvent.created_at):null);
+  if(finished&&finished>=from&&finished<=to)completed.push(p);
+  let status=p.status_id,known=true;
+  for(const h of changes){
+   if(day(h.created_at)<=to)break;
+   if(h.changes.status_id.old==null){known=false;break;}
+   status=h.changes.status_id.old;
+  }
+  if(!known||!created){unknown.push(p);continue;}
+  if(!done.has(status)&&!frozen.has(status))working.push(p);
+ }
+ const group=items=>{
+  const counts=new Map();
+  for(const p of items){
+   const name=statuses.length?(state.categories||[]).find(c=>c.id===p.category_id)?.name||'Без направления':'Без направления';
+   counts.set(name,(counts.get(name)||0)+1);
+  }
+  return [...counts].map(([name,n])=>esc(name)+': '+n).join(' · ');
+ };
+ const list=(items)=>items.length?'<details><summary>Список проектов</summary><ul>'+items.map(p=>'<li>'+esc(p.name)+'</li>').join('')+'</ul></details>':'';
+ return '<section class="fw-direction-income" aria-label="Статистика проектов"><h2>Статистика проектов</h2>'+
+ '<p><strong>Завершено за период: '+completed.length+'</strong><br>'+group(completed)+'</p>'+list(completed)+
+ '<p><strong>В работе на конец периода: '+working.length+'</strong><br>'+group(working)+'</p>'+list(working)+
+ (unknown.length?'<p>Недостаточно истории для определения статуса: '+unknown.length+'</p>':'')+
+ '<small>Замороженные проекты не входят в работу. Для текущего месяца — на дату отчёта. Завершение считается по фактической дате.</small></section>';
+}
 function financeArchive(workspace){
  const months=pastMonths(workspace);
  if(!months.length)return '';
@@ -486,7 +527,7 @@ function fillArchiveMonth(details,workspace,saved){
  const html='<div class="studio-money-grid fw-overview-grid">'+
   card('revenue','Поступления',breakdown('receipts',totals.revenueLines,false))+
   card('expense','Выплаты',breakdown('expenses',totals.expenseLines,false))+
-  card('net','Разница')+'</div>'+incomeByDirection(totals,'fw-income-'+month);
+  card('net','Поступления минус выплаты')+'</div>'+incomeByDirection(totals,'fw-income-'+month)+projectMonthStats(month+'-01',asOf);
  if(body.archiveMarkup===html)return;
  const receipts=saved?.receipts||breakdownState(body,'receipts'),expenses=saved?.expenses||breakdownState(body,'expenses');
  body.innerHTML=html;body.archiveMarkup=html;
@@ -534,8 +575,9 @@ function financeHome(root, retainHeadingFocus){
   card('revenue','Поступления','С учётом авансов и возвратов',totals?.revenueLines===null
    ?'<small>Обновите данные для просмотра всех поступлений.</small>':breakdown('receipts',totals?.revenueLines,receipts.open))+
   card('expense','Выплаты','Проектирование и общие расходы',recordExpense+breakdown('expenses',totals?.expenseLines,expenses.open))+
-  card('net','Разница','Поступления за вычетом выплат')+'</div>'+
+  card('net','Поступления минус выплаты','Поступления за вычетом выплат; не остаток на счёте')+'</div>'+
   incomeByDirection(totals)+
+  (verified?projectMonthStats(firstOfMonth(day),day):'')+
   (verified&&workspace?.active?'<div class="fw-review-link">'+btn('Проверить учёт','review')+'</div>':'')+
   (pending()?'<div class="fw-warning">Проверьте результат последней операции. '+btn('Проверить','retry')+'</div>':'')+
   (verified?financeArchive(workspace):'');
