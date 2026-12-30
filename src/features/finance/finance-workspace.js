@@ -243,7 +243,8 @@ function projectMonthStats(from,to){
   if(created&&created>to)continue;
   const changes=history.filter(h=>h.entity_id===p.id&&h.changes?.status_id&&day(h.created_at))
    .sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
-  const finished=day(p.completed_at);
+  const completionEvent=[...changes].reverse().find(h=>done.has(h.changes.status_id.new)&&h.changes.status_id.old!==h.changes.status_id.new);
+  const finished=day(p.completed_at)||(completionEvent?day(completionEvent.created_at):null);
   if(finished&&finished>=from&&finished<=to)completed.push(p);
   let status=p.status_id,known=true;
   for(const h of changes){
