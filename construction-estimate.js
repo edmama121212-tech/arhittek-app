@@ -624,9 +624,11 @@
     c.groups=m.groups;
     const metric=(label,n,cl='')=>'<div><small>'+label+'</small><b class="'+cl+'">'+(n===null?'—':money(n))+'</b></div>';
     const pendingOnly=m.unassigned&&!m.total.actual;
+    const documented=m.total.actual+m.unassigned;
+    const estimateDifference=m.total.plan-documented;
     const scroll=el.querySelector('.ec-list')?.scrollTop||0;
-    el.innerHTML=header+`<div class="ec-metrics">${metric('По смете',m.total.plan)}${metric('По документам',m.total.actual+m.unassigned)}${metric('Перерасход этапов',pendingOnly?null:m.over,m.over?'ec-red':'')}${metric('Экономия закрытых',pendingOnly?null:m.saved,m.saved?'ec-green':'')}</div>
-      <div class="ec-note">Оплачено ${money(m.total.actual+m.unassigned-m.unpaid)}${m.unpaid>0?' · К оплате '+money(m.unpaid):m.unpaid<0?' · Переплата '+money(-m.unpaid):''}</div>
+    el.innerHTML=header+`<div class="ec-metrics">${metric('По смете',m.total.plan)}${metric('По документам',documented)}${metric(estimateDifference<0?'Перерасход по всей смете':'Остаток по всей смете',Math.abs(estimateDifference),estimateDifference<0?'ec-red':'')}${metric('Превышение отдельных этапов',pendingOnly?null:m.over,m.over?'ec-red':'')}</div>
+      <div class="ec-note">Оплачено ${money(documented-m.unpaid)}${m.unpaid>0?' · К оплате '+money(m.unpaid):m.unpaid<0?' · Переплата '+money(-m.unpaid):''}${m.saved>0?' · Экономия закрытых этапов '+money(m.saved):''}</div>
       ${m.pending.length?`<button type="button" class="ec-pending" data-ec-pending aria-expanded="${c.pending}"><span>Не распределено · ${m.pending.length}</span><b>${money(m.unassigned)}</b></button>
         <div class="ec-note">Итоги этапов предварительные, пока не распределены все расходы.</div>
         ${c.pending?'<div class="ec-list">'+m.pending.map(l=>ledgerLine(l,writable(c))).join('')+'</div>':''}`:''}
