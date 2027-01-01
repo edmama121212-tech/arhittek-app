@@ -42,6 +42,11 @@
 #estimateControl .ec-leaf{margin-top:5px}
 #estimateControl .ec-leaf summary{font-weight:600}
 #estimateControl [data-ec-progress]{margin-bottom:6px;background:white}
+#estimateControl .ec-order-toolbar{display:flex;justify-content:flex-end;margin:8px 0 2px}
+#estimateControl [data-ec-order]{min-height:40px}
+#estimateDialog .ec-order-item{display:grid;grid-template-columns:minmax(0,1fr) 88px;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--ec-line)}
+#estimateDialog .ec-order-item>span{font-weight:600}
+#estimateDialog .ec-order-item label{margin:0}
 @container(max-width:625px){
   #estimateControl .ec-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   #estimateControl .ec-row{grid-template-columns:1fr 1fr;gap:3px 6px}

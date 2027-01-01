@@ -613,6 +613,7 @@
       if('ecImport'in d)importDialog(c);
       if('ecEdit'in d)allocationDialog(c,c.list.find(s=>s.key===d.ecEdit));
       if('ecProgress'in d)progressDialog(c,c.groups[+d.ecProgress]);
+      if('ecOrder'in d)orderDialog(c);
     };
     if(c.failed||!populated){
       el.innerHTML=header+'<div class="ec-note">'+(c.failed?'Не удалось получить смету. '+retry:!c.doc?'Загрузка…':'Смета пока не загружена.')+'</div>';
@@ -620,8 +621,7 @@
     }
     const list=c.list=sources(c);
     const m=calculate(c.doc,list,c.tasks);
-    const score=g=>g.actual>g.plan?0:g.subOver||g.risk||g.near?1:g.actual?2:3;
-    c.groups=m.groups.sort((a,b)=>score(a)-score(b));
+    c.groups=m.groups;
     const metric=(label,n,cl='')=>'<div><small>'+label+'</small><b class="'+cl+'">'+(n===null?'—':money(n))+'</b></div>';
     const pendingOnly=m.unassigned&&!m.total.actual;
     const scroll=el.querySelector('.ec-list')?.scrollTop||0;
@@ -631,7 +631,7 @@
         <div class="ec-note">Итоги этапов предварительные, пока не распределены все расходы.</div>
         ${c.pending?'<div class="ec-list">'+m.pending.map(l=>ledgerLine(l,writable(c))).join('')+'</div>':''}`:''}
       <button type="button" data-ec-toggle aria-expanded="${c.expanded}">${c.expanded?'Свернуть этапы':'Расходы по этапам · '+m.groups.length} <span>${c.expanded?'⌃':'⌄'}</span></button>
-      ${c.expanded?`<div class="ec-table"><div class="ec-row ec-cols"><span>Этап</span><span>Смета</span><span>Факт</span><span>Разница</span></div>
+      ${c.expanded?`<div class="ec-table">${writable(c)&&m.groups.length>1?'<div class="ec-order-toolbar"><button type="button" data-ec-order>Изменить порядок</button></div>':''}<div class="ec-row ec-cols"><span>Этап</span><span>Смета</span><span>Факт</span><span>Разница</span></div>
       ${c.groups.map((g,i)=>groupHtml(g,i,c)).join('')}</div>
       <div class="ec-note">Факт включает документы, в том числе неоплаченные, прямые покупки заказчика и отдельные расходы. Оплаты накладных повторно не учитываются. Гонорар в смету этапов не входит. Непредвиденные расходы — общий лимит, если указан в смете.</div>`:''}`;
     if(scroll&&el.querySelector('.ec-list'))el.querySelector('.ec-list').scrollTop=scroll;
@@ -724,6 +724,28 @@
     if(!d)return;
     d.onchange=()=>{d.querySelector('[data-pct]').disabled=!!d.querySelector('[data-task]:checked,[data-closed]:checked');};
     d.onchange();
+  }
+  function orderDialog(c){
+    const initial=[...new Set(c.doc.rows.map(row=>row.group))],order=initial.slice();
+    const d=dialog(c,'Порядок этапов','<p class="ec-note">Выберите место каждого этапа. Суммы и оплаты не изменятся.</p><div data-ec-order-list></div>',()=>({
+      ...c.doc,rows:order.flatMap(name=>c.doc.rows.filter(row=>row.group===name))
+    }),'Сохранить порядок');
+    if(!d)return;
+    const list=d.querySelector('[data-ec-order-list]'),submit=d.querySelector('[data-ec-save]');
+    const renderOrder=()=>{
+      list.innerHTML=order.map((name,index)=>`<div class="ec-order-item"><span>${index+1}. ${esc(name)}</span><label>Место<select data-ec-position="${index}" aria-label="Место этапа ${esc(name)}">${order.map((_,position)=>`<option value="${position}" ${position===index?'selected':''}>${position+1}</option>`).join('')}</select></label></div>`).join('');
+      submit.disabled=order.every((name,index)=>name===initial[index]);
+    };
+    list.onchange=e=>{
+      const select=e.target.closest('select[data-ec-position]');
+      if(!select)return;
+      const from=Number(select.dataset.ecPosition),to=Number(select.value);
+      if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<0||from>=order.length||to>=order.length)return;
+      const [name]=order.splice(from,1);order.splice(to,0,name);
+      renderOrder();
+      list.querySelector(`[data-ec-position="${to}"]`)?.focus();
+    };
+    renderOrder();
   }
   function importDialog(c){
     let next=null;
