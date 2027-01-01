@@ -484,6 +484,12 @@ function restoreRouteState(saved){
 function openTools(section){
  if(!owner())return;
  if(!state.financialDataReady||state.financialDataError||loadAllInFlight){showToast('Обновите финансовые данные, чтобы продолжить');return;}
+ if(section==='record-withdrawal'){
+  if(enabled()&&!ready()){showToast('Обновите финансовые данные, чтобы продолжить');return;}
+  if(enabled()&&!snapshot().active){showToast('Сначала подтвердите остаток компании');return;}
+  openCompanyWithdrawal();
+  return;
+ }
  if(!enabled()){
   if(!state.financialJournal?.active&&['balance','activate'].includes(section)){ARHITTEKJournal.activate().catch(error=>showToast(error.message));return;}
   if(section==='record-income'){openCompanyIncomeSheet(null);return;}

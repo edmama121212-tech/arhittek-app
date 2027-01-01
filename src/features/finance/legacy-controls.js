@@ -141,6 +141,7 @@ async function saveReserveCorrection(){
 
 window.openCompanyWithdrawal=function(){
   if(!isAdmin()){showToast('Требуются права администратора');return;}
+  openCompanyExpenseSheet(null,COMPANY_WITHDRAWAL_CATEGORY);
 };
 
 function renderFinanceControls(){

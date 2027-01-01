@@ -135,6 +135,11 @@ try{
  await page.locator('[data-finance-tool="record-income"]').click();
  eq(await page.locator('#financeWorkspaceModal h2').textContent(),'Записать поступление');
  await page.keyboard.press('Escape');
+ await page.locator('[data-finance-tool="record-withdrawal"]').click();
+ eq(await page.locator('#companyExpenseSheetTitle').textContent(),'Вывод денег');
+ eq(await page.locator('#cex-category').inputValue(),'Вывод средств');
+ eq(await page.locator('#companyExpenseSheetOverlay').evaluate(el=>el.classList.contains('active')),true);
+ await page.locator('#cex-cancel').click();
  await page.locator('[data-finance-tool="history"]').click();
  eq(await page.locator('#financeWorkspace h1').textContent(),'История операций');
  await page.locator('[data-fw="back-settings"]').click();
