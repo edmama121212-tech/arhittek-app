@@ -121,7 +121,7 @@ try{
    return calls;
   }finally{ARHITTEKBudget.calculate=calculate;}
  }),0);
- const homeLabels=['Поступления','Выплаты'];
+ const homeLabels=['Поступления','Расходы','Выплаты сотрудникам','Выведено'];
  const homeCash=page.locator('#financeWorkspace .fw-overview-title .fw-company-balance strong');
  eq(await page.locator('.studio-money-grid article span').allTextContents(),homeLabels);
  eq(await page.locator('#financeWorkspace button').count(),2);
@@ -264,14 +264,14 @@ try{
   eq(emptyResult[1],0);
   await workspace.locator('[data-fw-tab="more"]').click();
  }
- eq(await page.locator('#financeWorkspace .fw-grid small').allTextContents(),['Поступления','Выплаты']);
+ eq(await page.locator('#financeWorkspace .fw-grid small').allTextContents(),['Поступления','Расходы','Выплаты сотрудникам','Выведено']);
  const cashCases=await page.evaluate(()=>{
   const original={...state},day=financeToday();
   const project={id:'design',name:'Договор',price:50000,advance:0,fee_percent:20,fee_base:'price',employee_id:'worker'};
   const ledger=[],workspace={as_of:day,items:[]};
   try{
    Object.assign(state,{projects:[project],financialProjects:[project],invoices:[],ledger,employees:[{id:'worker',role:'Исполнитель'}],companyIncome:[],companyExpenses:[],financialStatusHistory:[],statuses:[]});
-   const totals=()=>{const {revenue,expense,forecast}=ARHITTEKFinanceWorkspace.managementSummary(state,workspace);return [revenue,expense,forecast]};
+   const totals=()=>{const {revenue,expense,staff,withdrawn,forecast}=ARHITTEKFinanceWorkspace.managementSummary(state,workspace);return [revenue,expense,staff,withdrawn,forecast]};
    const results=[totals()];
    project.advance=40000;
    ledger.push({id:'receipt',type:'advance',project_id:project.id,amount:40000,entry_date:day});
@@ -289,7 +289,7 @@ try{
    return results;
   }finally{Object.assign(state,original);}
  });
- eq(cashCases,[[0,0,40000],[40000,0,0],[40000,0,-2000.35],[40000,4500.35,2500],[50000,4500.35,-7500]]);
+ eq(cashCases,[[0,0,0,0,40000],[40000,0,0,0,0],[40000,0,0,0,-2000.35],[40000,2000.35,2500,0,2500],[50000,2000.35,2500,0,-7500]]);
  await page.locator('#financeWorkspace [data-fw="record-income"]').click();
  const modal=page.locator('#financeWorkspaceModal');
  const amount=modal.locator('[name="amount"]'),paidOn=modal.locator('[name="date"]');
@@ -957,7 +957,8 @@ try{
    const archive={'2026-10':{revenue:100,fee_lines:[{project_id:'build-archive',date:'2026-10-26',amount:100}]}};
    state.companyIncome=[{id:'prev-rent',category:'Аренда помещений',income_date:'2026-11-30',amount:10000}];
    state.companyExpenses=[{id:'prev-gas',expense_date:'2026-11-30',amount:20000,description:'Газ'}];
-   state.ledger=[];
+   state.ledger=[{type:'salary_payment',amount:12000,entry_date:'2026-11-18'},{type:'fee_payment',amount:5000.25,entry_date:'2026-11-20'}];
+   state.companyExpenses.push({category:'Вывод средств',amount:3400,expense_date:'2026-11-28'});
    state.financialJournal={...j,workspace:{...j.workspace,as_of:'2026-12-01',construction_month:{revenue:0,fee_lines:[]},construction_history:archive}};
    ARHITTEKFinanceWorkspace.render();
  });
@@ -973,7 +974,9 @@ try{
  const file=await pdf;eq(file.suggestedFilename(),'ARHITTEK-Finance-2026-11.pdf');
  eq(fs.readFileSync(await file.path()).subarray(0,5).toString(),'%PDF-');
  eq(await displayedMinor(previousMonth.locator('[data-archive-metric="expense"] strong')),2000000);
- eq(await previousMonth.locator('[data-archive-metric]').count(),2);
+ eq(await previousMonth.locator('[data-archive-metric]').count(),4);
+ eq(await displayedMinor(previousMonth.locator('[data-archive-metric="staff"] strong')),1700025);
+ eq(await displayedMinor(previousMonth.locator('[data-archive-metric="withdrawn"] strong')),340000);
  eq(await homeCash.textContent(),balanceAfter);
  await october.locator(':scope > summary').click();
  eq(await displayedMinor(october.locator('[data-archive-metric="revenue"] strong')),10000);

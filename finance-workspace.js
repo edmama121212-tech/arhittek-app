@@ -307,8 +307,9 @@ function monthActuals(s,workspace,projects){
  register('construction','Строительство').cents=constructionRevenue;
  register('rent','Аренда помещений');
  const other=register('other','Прочие поступления');
- let expense=0;
- const expenseLines=[];
+ let expense=0,salary=0,fees=0,withdrawn=0;
+ const expenseLines=[],staffLines=[],withdrawalLines=[];
+ const employees=new Map((s.employees||[]).map(e=>[e.id,e.name]));
  const projectNames=new Map(projects.map(p=>[p.id,p.name]));
  const reportedFees=workspace.construction_month?.fee_lines;
  const feeLines=Array.isArray(reportedFees)?reportedFees:[];
@@ -326,13 +327,23 @@ function monthActuals(s,workspace,projects){
   if(r.received_before_start||date<from||date>asOf||construction.has(r.project_id)||
      event.kind==='income'&&directFeeIds.has(r.id)||ARHITTEKCash.isAdjustment(r)||ARHITTEKCash.isImportedExpense(r))continue;
   const refund=r.type==='client_refund'||r.purpose==='client_refund';
-  if(!refund&&(r.type==='withdrawal'||r.purpose==='cash_handover'||r.category==='Вывод средств'))continue;
+  const withdrawal=r.type==='withdrawal'||r.purpose==='cash_handover'||r.category==='Вывод средств';
   const cents=minor(event.amount);
   if(cents<0&&!refund){
-   expense-=cents;
-   const note=String(r.description||'').replace(/\[(?:salary|funded|plan):[^\]]+\]/g,'').trim();
-   expenseLines.push({date,amount:-cents/100,name:r.payroll_advance?'Аванс за проект':workspace.company_expense_labels?.[r.id]||note||r.category||typeLabels[r.type]||'Расход',
-    project:projectNames.get(r.project_id)||''});
+   const note=ARHITTEKCash.displayNote(r.description).replace(/\[(?:salary|funded|plan):[^\]]+\]/g,'').trim();
+   const line={date,amount:-cents/100,project:projectNames.get(r.project_id)||''};
+   if(withdrawal){
+    withdrawn-=cents;
+    withdrawalLines.push({...line,name:note||'Вывод средств'});
+   }else if(r.type==='salary_payment'||r.type==='fee_payment'||r.type==='payment'&&r.payee_employee_id){
+    const isSalary=r.type==='salary_payment'&&!r.payroll_advance;
+    if(isSalary)salary-=cents;else fees-=cents;
+    const label=r.payroll_advance?'Аванс за проект':isSalary?'Зарплата':'Гонорар';
+    staffLines.push({...line,name:[label,employees.get(r.payee_employee_id),note].filter(Boolean).join(' · ')});
+   }else{
+    expense-=cents;
+    expenseLines.push({...line,name:workspace.company_expense_labels?.[r.id]||note||r.category||typeLabels[r.type]||'Расход'});
+   }
    continue;
   }
   let destination;
@@ -345,7 +356,7 @@ function monthActuals(s,workspace,projects){
  }
  const rows=[...directions.entries()].map(([key,value])=>({key,...value}));
  const revenue=rows.reduce((sum,row)=>sum+row.cents,0);
- return {revenue:revenue/100,expense:expense/100,from,
+ return {revenue:revenue/100,expense:expense/100,staff:(salary+fees)/100,salary:salary/100,fees:fees/100,withdrawn:withdrawn/100,staffLines,withdrawalLines,from,
   expenseLines,revenueLines:feesVerified?revenueLines.sort((a,b)=>b.date.localeCompare(a.date)):null,
   directions:rows.map(row=>({key:row.key,name:row.label,amount:row.cents/100}))};
 }
@@ -451,12 +462,15 @@ function incomeByDirection(actuals,heading='fw-income-heading'){
   '<table aria-labelledby="'+heading+'"><thead><tr><th scope="col">Направление</th><th scope="col">Поступления за месяц</th></tr></thead>'+
   section('Проектирование',design)+section('Строительство',fees)+section('Другие поступления компании',general)+'</table></section>';
 }
+function staffDetails(totals){
+ return totals?'Зарплаты '+homeMoney.format(totals.salary)+' · Гонорары и авансы '+homeMoney.format(totals.fees):'';
+}
 function breakdown(key,lines,open){
  if(!lines?.length)return '';
- const receipts=key==='receipts';
- return '<details class="fw-breakdown fw-company-'+key+'" '+(open?'open':'')+'><summary>'+
-  (receipts?'Посмотреть поступления':'Посмотреть расходы')+'</summary><ul tabindex="0" aria-label="'+
-  (receipts?'Поступления за месяц':'Расходы за месяц')+'">'+
+ const label={receipts:'поступления',expenses:'расходы',staff:'выплаты',withdrawn:'выводы'}[key];
+ return '<details class="fw-breakdown fw-company-'+key+'" data-flow="'+key+'" '+(open?'open':'')+'><summary>'+
+  'Посмотреть '+label+'</summary><ul tabindex="0" aria-label="'+
+  label[0].toUpperCase()+label.slice(1)+' за месяц">'+
   lines.map(r=>'<li><div>'+esc(r.name)+'<small>'+esc([fmtDate(r.date),r.project].filter(Boolean).join(' · '))+'</small></div><b>'+homeMoney.format(r.amount)+'</b></li>').join('')+'</ul></details>';
 }
 function breakdownState(root,key){
@@ -518,9 +532,13 @@ function saveClosedMonth(month,s,totals){
  }
  head();type(20,true);doc.text('Отчёт за '+period,16,y);y+=13;
  item('Поступления с учётом возвратов',totals.revenue);
- item('Выплаты компании',totals.expense);
- const withdrawals=(state.companyExpenses||[]).filter(r=>!r.deleted_at&&r.category==='Вывод средств'&&String(r.expense_date).slice(0,7)===month);
- item('Вывод средств',withdrawals.reduce((n,r)=>n+Math.round(r.amount*100),0)/100);
+ item('Расходы',totals.expense);
+ item('Выплаты сотрудникам',totals.staff);
+ for(const [label,value] of [['Зарплаты',totals.salary],['Гонорары и авансы за проекты',totals.fees]]){
+  type(9,false,muted);doc.text('В том числе · '+label,21,y);doc.text(format(value),194,y,{align:'right'});y+=6;
+ }
+ y+=3;
+ item('Выведено',totals.withdrawn);
  if(month>='2027-01'){
   if(withdrawalBalance(s)===null)throw Error('Нет данных');
   item('Амортизация за месяц · 5% от поступлений',s.company_amortization.months[month]||0);
@@ -528,10 +546,15 @@ function saveClosedMonth(month,s,totals){
  type(9,false,muted);doc.text('По стройке учтены только полученные гонорары и их отмены.',16,y);y+=13;
  const directions=totals.directions.filter(d=>d.amount);
  if(directions.length){title('Поступления по направлениям');for(const d of directions)item(d.name,d.amount);y+=4;}
- for(const [name,lines] of [['Поступления',totals.revenueLines],['Выплаты',totals.expenseLines],['Вывод средств',withdrawals.map(r=>({name:r.description||'Вывод средств',date:r.expense_date,amount:r.amount}))]]){
+ for(const [name,lines] of [['Поступления',totals.revenueLines],['Расходы',totals.expenseLines],['Выплаты сотрудникам',totals.staffLines],['Выведено',totals.withdrawalLines]]){
   if(!lines.length)continue;
   title(name);
-  for(const r of lines)item([fmtDate(r.date),r.project,r.name].filter(Boolean).join(' · '),r.amount);
+  for(const r of lines){
+   const label=[fmtDate(r.date),r.project,r.name].filter(Boolean).join(' · ');
+   type(10);
+   if(y+Math.min(210,doc.splitTextToSize(label,124).length*5+5)>275){doc.addPage();head();title(name+' · продолжение');}
+   item(label,r.amount);
+  }
   y+=4;
  }
  const pages=doc.getNumberOfPages();
@@ -550,7 +573,9 @@ function fillArchiveMonth(details,workspace,saved){
   homeMoney.format(totals[metric])+'</strong>'+list+'</article>';
  const html='<div class="studio-money-grid fw-overview-grid">'+
   card('revenue','Поступления',breakdown('receipts',totals.revenueLines,false))+
-  card('expense','Выплаты',breakdown('expenses',totals.expenseLines,false))+
+  card('expense','Расходы',breakdown('expenses',totals.expenseLines,false))+
+  card('staff','Выплаты сотрудникам','<small>'+staffDetails(totals)+'</small>'+breakdown('staff',totals.staffLines,false))+
+  card('withdrawn','Выведено',breakdown('withdrawn',totals.withdrawalLines,false))+
   '</div>'+(month>='2027-01'&&workspace.company_amortization?row('Амортизация · 5%',workspace.company_amortization.months?.[month]||0):'')+incomeByDirection(totals,'fw-income-'+month)+
   '<button type="button" class="btn btn-secondary" data-month-pdf>Скачать отчёт в PDF</button>';
  body.onclick=e=>{
@@ -559,8 +584,10 @@ function fillArchiveMonth(details,workspace,saved){
  };
  if(body.archiveMarkup===html)return;
  const receipts=saved?.receipts||breakdownState(body,'receipts'),expenses=saved?.expenses||breakdownState(body,'expenses');
+ const staff=saved?.staff||breakdownState(body,'staff'),withdrawn=saved?.withdrawn||breakdownState(body,'withdrawn');
  body.innerHTML=html;body.archiveMarkup=html;
  restoreBreakdown(body,'receipts',receipts);restoreBreakdown(body,'expenses',expenses);
+ restoreBreakdown(body,'staff',staff);restoreBreakdown(body,'withdrawn',withdrawn);
 }
 function companyCash(workspace){
  if(!workspace)return null;
@@ -595,6 +622,7 @@ function financeHome(root, retainHeadingFocus){
  const balanceState=!verified&&!state.financialDataReady&&!state.financialDataError?'loading':cash===null?'unverified':cash<0?'negative':cash===0?'zero':'verified';
  const retry=!!(state.financialDataError||state.financialDataReady&&!verified||verified&&journal.active&&cash===null);
  const receipts=breakdownState(root,'receipts'),expenses=breakdownState(root,'expenses');
+ const staff=breakdownState(root,'staff'),withdrawn=breakdownState(root,'withdrawn');
  const recordExpense=btn('Добавить общий расход','record-company-expense','',cash===null||cash<=0||!workspace?.active||!workspace.wallets.some(w=>w.active));
  const balanceNote=status?'<div class="fw-home-status" role="status">'+esc(status)+(retry?' '+btn('Обновить','refresh'):'')+'</div>':'';
  const html='<div class="fw-overview-title"><h1>Финансы</h1>'+
@@ -604,7 +632,9 @@ function financeHome(root, retainHeadingFocus){
   '<div class="studio-money-grid fw-overview-grid">'+
   card('revenue','Поступления','С учётом авансов и возвратов',totals?.revenueLines===null
    ?'<small>Обновите данные для просмотра всех поступлений.</small>':breakdown('receipts',totals?.revenueLines,receipts.open))+
-  card('expense','Выплаты','Проектирование и общие расходы',recordExpense+breakdown('expenses',totals?.expenseLines,expenses.open))+
+  card('expense','Расходы','Проектирование и общие расходы',recordExpense+breakdown('expenses',totals?.expenseLines,expenses.open))+
+  card('staff','Выплаты сотрудникам',staffDetails(totals),breakdown('staff',totals?.staffLines,staff.open))+
+  card('withdrawn','Выведено','Вывод средств с баланса компании',breakdown('withdrawn',totals?.withdrawalLines,withdrawn.open))+
   '</div>'+
   incomeByDirection(totals)+
   (verified&&workspace?.active?'<div class="fw-review-link">'+btn('Проверить учёт','review')+'</div>':'')+
@@ -615,15 +645,16 @@ function financeHome(root, retainHeadingFocus){
  const active=document.activeElement;
  const focusedArchive=active?.closest('[data-archive-month]')?.dataset.archiveMonth;
  const archiveStates=new Map(archiveToggles().filter(details=>details.open).map(details=>[details.dataset.archiveMonth,{
-  receipts:breakdownState(details,'receipts'),expenses:breakdownState(details,'expenses')
+  receipts:breakdownState(details,'receipts'),expenses:breakdownState(details,'expenses'),staff:breakdownState(details,'staff'),withdrawn:breakdownState(details,'withdrawn')
  }]));
  const expenseButtonFocused=root.contains(active)&&active?.dataset.fw==='record-company-expense';
  const focused=focusedArchive?null:active?.closest('.fw-breakdown');
- const focusSelector=focused?(focused.classList.contains('fw-company-receipts')?'.fw-company-receipts':'.fw-company-expenses')+' '+active.localName:null;
+ const focusSelector=focused?'.fw-company-'+focused.dataset.flow+' '+active.localName:null;
  root.innerHTML=html;root.financeMarkup=html;
  bind(root,retainHeadingFocus);
  restoreBreakdown(root,'receipts',receipts);
  restoreBreakdown(root,'expenses',expenses);
+ restoreBreakdown(root,'staff',staff);restoreBreakdown(root,'withdrawn',withdrawn);
  for(const details of archiveToggles()){
   const saved=archiveStates.get(details.dataset.archiveMonth);
   if(saved){details.open=true;fillArchiveMonth(details,workspace,saved);}
@@ -667,7 +698,7 @@ function render(){
     group('Найти операцию',navigate('history','История операций')+navigate('review','Проверить учёт')+(zero?navigate('archive','Архив до начала учёта'):''))+
     group('Запланировать',navigate('calendar','Платёжный календарь')+navigate('forecast','Прогноз по проектам'))+
     group('Настроить',navigate('accounts',names.accounts)+navigate('settings','Регулярные платежи'))+'</div>';
-   html+='<details class="fw-card fw-report" data-fw-section="month-report"><summary>Отчёт за месяц</summary><div class="fw-grid">'+kpi('Поступления',m.revenue,'Оплаты клиентов, авансы и другие поступления за '+period+' за вычетом возвратов.')+kpi('Выплаты',m.expense,'Фактические оплаты компании и проектного отдела за тот же период.')+'</div></details>';
+   html+='<details class="fw-card fw-report" data-fw-section="month-report"><summary>Отчёт за месяц</summary><div class="fw-grid">'+kpi('Поступления',m.revenue,'Оплаты клиентов, авансы и другие поступления за '+period+' за вычетом возвратов.')+kpi('Расходы',m.expense,'Проектирование и общие расходы')+kpi('Выплаты сотрудникам',m.staff,staffDetails(m))+kpi('Выведено',m.withdrawn,'Вывод средств с баланса компании')+'</div></details>';
   }else{
    const m=managementSummary(state,s);
    html+='<article class="fw-card"><h2>Итого по проектам</h2>'+row('Ожидаемый чистый остаток',m.forecast)+'<p>По всем срокам, включая договоры без графика оплаты.</p></article>';
@@ -775,7 +806,7 @@ function render(){
 }
 function routeState(){
  const root=$('financeWorkspace'),expenses=breakdownState(root,'expenses'),receipts=breakdownState(root,'receipts');
- return {tab,settingsLink,expensesOpen:expenses.open,expensesScrollTop:expenses.scrollTop,
+ return {tab,settingsLink,staff:breakdownState(root,'staff'),withdrawn:breakdownState(root,'withdrawn'),expensesOpen:expenses.open,expensesScrollTop:expenses.scrollTop,
   receiptsOpen:receipts.open,receiptsScrollTop:receipts.scrollTop};
 }
 function restoreRouteState(saved){
@@ -788,6 +819,7 @@ function restoreRouteState(saved){
  const root=$('financeWorkspace');
  restoreBreakdown(root,'expenses',{open:saved.expensesOpen,scrollTop:saved.expensesScrollTop});
  restoreBreakdown(root,'receipts',{open:saved.receiptsOpen,scrollTop:saved.receiptsScrollTop});
+ restoreBreakdown(root,'staff',saved.staff);restoreBreakdown(root,'withdrawn',saved.withdrawn);
 }
 function openTools(section){
  if(!owner())return;

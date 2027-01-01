@@ -11,6 +11,7 @@ const income = (amount, more) => ({ table:'company_income', amount, income_date:
 const expense = (amount, more) => ({ table:'company_expenses', amount, expense_date:day, ...more });
 const entry = (type, amount, more) => ({ table:'ledger_entries', type, amount, entry_date:day, project_id:'design-qa', ...more });
 const cases = [
+  {task:'Сотрудники, офис и вывод без повторов',rows:[income(90000),expense(3300.01),entry('salary_payment',5200),entry('payment',1000.20,{payee_employee_id:'qa'}),entry('role_payout',1500),entry('fee_payment',5000,{project_id:'build-qa'}),entry('withdrawal',8000,{project_id:'build-qa'}),expense(7000,{category:'Вывод средств'})],expected:[90000,3300.01],staff:6200.20,withdrawn:7000},
   { task:'Все направления, старые проекты и непроектные поступления',
     construction:{revenue:3500.05,expense:230,fee_lines:[
       {project_id:'build-qa',date:'2026-11-12',amount:3700.05},{project_id:'build-qa',date:'2026-11-15',amount:-200}]},
@@ -37,10 +38,10 @@ const cases = [
   { task:'Офисная аренда при отсутствии продаж', rows:[expense(55000.05)], expected:[0,55000.05] },
   { task:'Возврат заказчику после аванса', rows:[entry('advance',39000),entry('client_refund',4000.25)], expected:[34999.75,0] },
   { task:'Возврат по договору прошлого месяца', rows:[entry('advance',12000,{entry_date:'2026-10-31'}),entry('client_refund',8000)], expected:[-8000,0] },
-  { task:'Оклад и гонорар в день поступления', rows:[income(50000),entry('salary_payment',35000),entry('fee_payment',1550.98)], expected:[50000,36550.98] },
+  { task:'Оклад и гонорар в день поступления', rows:[income(50000),entry('salary_payment',35000),entry('fee_payment',1550.98)], expected:[50000,0],staff:36550.98 },
   { task:'Строительные деньги и оплата студии', rows:[entry('construction_budget',100000,{project_id:'build-qa'}),entry('expense',8000,{project_id:'build-qa'}),income(2300)], expected:[2300,0] },
   { task:'Сверка баланса компании и обычный расход', rows:[income(10000,{category:'Корректировка резерва (+)'}),expense(2000,{description:'[cash:adjustment] пересчёт'}),expense(503)], expected:[0,503] },
-  { task:'Вывод собственника отдельно от хозяйственных расходов', rows:[entry('withdrawal',19000),expense(800,{category:'Вывод средств'}),income(1000)], expected:[1000,0] },
+  { task:'Вывод собственника отдельно от хозяйственных расходов', rows:[entry('withdrawal',19000),expense(800,{category:'Вывод средств'}),income(1000)], expected:[1000,0],withdrawn:19800 },
   { task:'Перенос старых расходов и сегодняшняя оплата проекта',rows:[entry('project_expense',10000,{description:'Ранее внесённые расходы'}),entry('project_expense',1300.35)],expected:[0,1300.35] },
   { task:'Сверка кассы 14 ноября и полученный 6 ноября аванс за ландшафтный проект', start:'2026-11-14',
     rows:[entry('advance',50000,{project_id:'land-qa',entry_date:'2026-11-06'}),expense(3000,{expense_date:'2026-11-01',description:'Печать проекта'}),
@@ -104,10 +105,15 @@ async function run(browser, spec, index) {
     if(spec.active===false)assert.match(await workspace.getByRole('status').innerText(),/Учёт остатка начнётся/);
     const report=workspace.locator('.fw-overview-grid');
     const cards=report.locator('article[data-metric]');
-    assert.deepEqual(await cards.evaluateAll(items=>items.map(el=>el.dataset.metric)),['revenue','expense']);
-    assert.deepEqual(await cards.locator(':scope > span').allTextContents(),['Поступления','Выплаты']);
+    assert.deepEqual(await cards.evaluateAll(items=>items.map(el=>el.dataset.metric)),['revenue','expense','staff','withdrawn']);
+    assert.deepEqual(await cards.locator(':scope > span').allTextContents(),['Поступления','Расходы','Выплаты сотрудникам','Выведено']);
     const actual=(await cards.locator(':scope > strong').allTextContents()).map(parseRubles);
-    assert.deepEqual(actual,spec.expected,spec.task);
+    assert.deepEqual(actual,[...spec.expected,spec.staff||0,spec.withdrawn||0],spec.task);
+    for(const key of ['staff','withdrawn']){
+      const lines=report.locator('.fw-company-'+key+' li b');
+      const cents=(await lines.allTextContents()).reduce((sum,value)=>sum+Math.round(parseRubles(value)*100),0);
+      assert.equal(cents,Math.round((spec[key]||0)*100));
+    }
     const table=workspace.getByRole('table',{name:'Поступления по направлениям'});
     const lines=await table.locator('tr[data-direction-row]').evaluateAll(trs=>trs.map(tr=>[tr.cells[0].textContent,tr.cells[1].textContent]));
     const amounts=Object.fromEntries(lines.map(([name,value])=>[name,parseRubles(value)]));
@@ -229,7 +235,7 @@ async function run(browser, spec, index) {
     }
     const total=lines.reduce((sum,[,value])=>sum+Math.round(parseRubles(value)*100),0)/100;
     assert.equal(total,spec.expected[0]);
-    assert.equal(await report.locator('[data-metric]').count(),2);
+    assert.equal(await report.locator('[data-metric]').count(),4);
     if(spec.breakdown)assert.deepEqual(amounts,spec.breakdown);
     if(!spec.rows.length)assert.ok(lines.length===5&&Object.values(amounts).every(n=>n===0));
     assert.ok(await table.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
@@ -242,7 +248,7 @@ async function run(browser, spec, index) {
       await page.evaluate(()=>{state.financialDataReady=false;ARHITTEKFinanceWorkspace.render();});
       assert.equal(await table.count(),0);
       assert.equal(await receipts.count(),0);
-      assert.deepEqual(await cards.locator(':scope > strong').allTextContents(),['—','—']);
+      assert.deepEqual(await cards.locator(':scope > strong').allTextContents(),['—','—','—','—']);
       assert.equal(await balance.innerText(),'—');
       await page.evaluate(()=>{state.financialDataReady=true;ARHITTEKFinanceWorkspace.render();});
       assert.equal(parseRubles(await rent.innerText()),208.07);
@@ -273,7 +279,7 @@ async function run(browser, spec, index) {
         cashAbove:cash.bottom<=Math.min(...boxes.map(b=>b.top))+1,cashCentered:Math.abs(cash.left+cash.width/2-heading.left-heading.width/2)<=1};
     });
     assert.equal(layout.columns,width===390?1:2);
-    assert.deepEqual(layout.visibleOrder,['revenue','expense']);
+    assert.deepEqual(layout.visibleOrder,['revenue','expense','staff','withdrawn']);
     assert.ok(layout.fits && layout.pageFits && layout.cashAbove,JSON.stringify(layout));
     if(width===1280)assert.ok(layout.cashCentered,JSON.stringify(layout));
     if(output)await report.screenshot({path:path.join(output,'month-'+index+'.png')});
