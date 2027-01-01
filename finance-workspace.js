@@ -257,12 +257,14 @@ const journalBtn=(label,action,id='')=>'<button type="button" class="btn btn-sec
 const row=(label,value)=>'<div class="fw-row"><span>'+esc(label)+'</span><strong>'+money(value)+'</strong></div>';
 function withdrawalBalance(s){
  const cash=companyCash(s),held=s?.company_amortization?.total;
+ const months=s?.company_amortization?.months;
+ if(!months||Object.values(months).some(n=>!Number.isFinite(n)||n<0)||Object.values(months).reduce((sum,n)=>sum+Math.round(n*100),0)!==Math.round(held*100))return null;
  if(cash===null||!Number.isFinite(held)||held<0)return null;
  return (Math.round(cash*100)-Math.round(held*100))/100;
 }
 function amortizationCard(s){
  const available=withdrawalBalance(s),a=s.company_amortization;
- if(available===null)return '<div class="fw-card">Обновите данные для расчёта амортизации.</div>';
+ if(available===null||!a?.months)return '<div class="fw-card">Обновите данные для расчёта амортизации.</div>';
  return '<section class="fw-card" data-fw-amortization style="margin:12px 0">'+
   row('Доступно к выводу',Math.max(0,available))+
   row('Амортизация · 5% за месяц',a.months[s.as_of.slice(0,7)]||0)+
@@ -473,6 +475,14 @@ function pastMonths(workspace){
  const [year,month]=current.split('-').map(Number);
  const previous=new Date(Date.UTC(year,month-1,0)).toISOString().slice(0,7);
  const activity=ARHITTEKCash.cashEvents(state).map(event=>String(event.date).slice(0,7));
+ // Include closed months without activity, even if the cash journal has no rows.
+ const start=(workspace.start_date||'').slice(0,7);
+ if(/^20\d\d-(0[1-9]|1[0-2])$/.test(start)){
+  for(let m=start;m<current;){
+   activity.push(m);const [y,n]=m.split('-').map(Number);
+   m=new Date(Date.UTC(y,n,1)).toISOString().slice(0,7);
+  }
+ }
  return [...new Set([previous,...activity,...Object.keys(workspace.construction_history)])]
   .filter(key=>/^\d{4}-(0[1-9]|1[0-2])$/.test(key)&&key<current).sort().reverse();
 }
@@ -489,7 +499,7 @@ function saveClosedMonth(month,s,totals){
  const doc=new window.jspdf.jsPDF({unit:'mm',format:'a4',compress:true,putOnlyUsedFonts:true});
  registerPdfFonts(doc);
  const period=payrollMonthLabel.format(new Date(month+'-01T12:00:00Z'));
- const format=n=>money(n).replace(/\s/g,' ');
+ const format=n=>money(n).replace(/\s/g,' ').replace('₽','руб.');
  const ink=[26,47,76],blue=[32,84,150],muted=[84,103,127];
  const type=(size,bold=false,color=ink)=>{doc.setFont('Roboto',bold?'bold':'normal');doc.setFontSize(size);doc.setTextColor(...color);};
  const line=y=>{doc.setDrawColor(217,226,236);doc.line(16,y,194,y);};
@@ -513,7 +523,7 @@ function saveClosedMonth(month,s,totals){
  const withdrawals=(state.companyExpenses||[]).filter(r=>!r.deleted_at&&r.category==='Вывод средств'&&String(r.expense_date).slice(0,7)===month);
  item('Вывод средств',withdrawals.reduce((n,r)=>n+Math.round(r.amount*100),0)/100);
  if(month>='2027-01'){
-  if(!s.company_amortization)throw Error('Нет данных');
+  if(withdrawalBalance(s)===null)throw Error('Нет данных');
   item('Амортизация за месяц · 5% от поступлений',s.company_amortization.months[month]||0);
  }
  type(9,false,muted);doc.text('По стройке учтены только полученные гонорары и их отмены.',16,y);y+=13;
@@ -542,7 +552,7 @@ function fillArchiveMonth(details,workspace,saved){
  const html='<div class="studio-money-grid fw-overview-grid">'+
   card('revenue','Поступления',breakdown('receipts',totals.revenueLines,false))+
   card('expense','Выплаты',breakdown('expenses',totals.expenseLines,false))+
-  card('net','Разница')+'</div>'+(month>='2027-01'&&workspace.company_amortization?row('Амортизация · 5%',workspace.company_amortization.months[month]||0):'')+incomeByDirection(totals,'fw-income-'+month)+
+  card('net','Разница')+'</div>'+(month>='2027-01'&&workspace.company_amortization?row('Амортизация · 5%',workspace.company_amortization.months?.[month]||0):'')+incomeByDirection(totals,'fw-income-'+month)+
   '<button type="button" class="btn btn-secondary" data-month-pdf>Скачать отчёт в PDF</button>';
  body.onclick=e=>{
   if(!e.target.closest('[data-month-pdf]'))return;
@@ -591,12 +601,12 @@ function financeHome(root, retainHeadingFocus){
  const html='<div class="fw-overview-title"><h1>Финансы</h1>'+
   '<div class="fw-company-balance" data-balance-state="'+balanceState+'" title="Без денег заказчиков на ремонт"><span>Баланс компании</span><strong>'+amount(cash)+'</strong>'+balanceNote+'</div>'+
   '<p>'+esc(period)+'</p></div>'+
+  (verified&&workspace?.active?amortizationCard(workspace):'')+
   '<div class="studio-money-grid fw-overview-grid">'+
   card('revenue','Поступления','С учётом авансов и возвратов',totals?.revenueLines===null
    ?'<small>Обновите данные для просмотра всех поступлений.</small>':breakdown('receipts',totals?.revenueLines,receipts.open))+
   card('expense','Выплаты','Проектирование и общие расходы',recordExpense+breakdown('expenses',totals?.expenseLines,expenses.open))+
-  card('net','Разница','Поступления за вычетом выплат')+'</div>'+
-  (verified&&workspace?.active?amortizationCard(workspace):'')+
+  card('net','Разница',totals?amount(totals.revenue)+' − '+amount(totals.expense)+' за месяц. Без вывода средств и амортизации.':'Поступления за вычетом выплат')+'</div>'+
   incomeByDirection(totals)+
   (verified&&workspace?.active?'<div class="fw-review-link">'+btn('Проверить учёт','review')+'</div>':'')+
   (pending()?'<div class="fw-warning">Проверьте результат последней операции. '+btn('Проверить','retry')+'</div>':'')+
@@ -826,7 +836,7 @@ function bind(root,retainHeadingFocus){
   };
  }
  for(const button of root.querySelectorAll('[data-fw]')){
-  button.onclick=()=>act(button.dataset.fw,button.dataset.id).catch(error=>showToast(error.message));
+  button.onclick=()=>{button.focus({preventScroll:true});return act(button.dataset.fw,button.dataset.id).catch(error=>showToast(error.message));};
  }
 }
 function input(label,name,value='',type='text'){
@@ -905,6 +915,16 @@ function bindReceiptLimit(dialog,projectId,planKey){
  amount.addEventListener('input',()=>update());
  dialog.updateReceiptLimit=()=>update();
  update(true);
+}
+function bindActualDate(input,day){
+ input.max=day;
+ const validate=()=>{
+  const value=input.value;
+  const parsed=new Date(value+'T00:00:00Z');
+  const valid=!value||(/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===value);
+  input.setCustomValidity(!valid?'Укажите дату в формате ГГГГ-ММ-ДД':value>day?'Дата оплаты не может быть в будущем':value&&input.min&&value<input.min?'Дата раньше начала учёта':'');
+ };
+ input.addEventListener('input',validate);input.addEventListener('change',validate);validate();
 }
 function form(title,html,build,options={}){
  if(!ready())throw new Error('Сначала обновите подтверждённые данные');modal?.remove();modal=document.createElement('div');modal.id='financeWorkspaceModal';modal.className='sheet-overlay active';
@@ -1050,7 +1070,7 @@ async function act(action,id){
   fields.label.maxLength=180;
   fields.amount.required=true;
   fields.date.required=true;
-  fields.date.max=s.as_of;
+  bindActualDate(fields.date,s.as_of);
   if(s.start_date)fields.date.min=s.start_date;
   fields.wallet_id.required=true;
   const preview=modal.querySelector('[data-fw-expense-preview]');
@@ -1097,7 +1117,7 @@ async function act(action,id){
   fields.label.minLength=2;
   fields.label.maxLength=180;
   fields.amount.required=true;
-  if(record){fields.date.required=true;fields.date.max=s.as_of;fields.wallet_id.required=true;}
+  if(record){fields.date.required=true;bindActualDate(fields.date,s.as_of);fields.wallet_id.required=true;}
 
  }else if(action==='company-balance'){
   const wallets=s.wallets.filter(w=>w.active).sort((a,b)=>Number(b.is_default===true)-Number(a.is_default===true));

@@ -186,12 +186,8 @@ const cases = [
       const card=fw.locator('[data-fw-operation]').filter({has:page.getByRole('heading',{name:task,exact:true})});
       assert.equal(await card.count(),1);
       assert.equal(cents(await card.getAttribute('data-fw-delta')),delta);
-      const signedReserve=cents(before.workspace.reserve)+delta;
-      const free=card.locator('.fw-row').filter({hasText:'Свободно для расходов'}).locator('strong');
-      const deficit=card.locator('.fw-row').filter({hasText:'Не покрыто деньгами'}).locator('strong');
-      assert.equal(cents(rubles(await free.innerText())),Math.max(0,signedReserve));
-      assert.equal(await deficit.count(),signedReserve<0?1:0);
-      if(signedReserve<0)assert.equal(cents(rubles(await deficit.innerText())),-signedReserve);
+      assert.equal(await card.locator('.fw-row').filter({hasText:/Свободно для расходов|Не покрыто деньгами/}).count(),0);
+      assert.equal(cents(after.workspace.company_cash),end);
     }
     await btn(fw,'Финансы').click();
     assert.equal(cents(rubles(await companyBalance(page).innerText())),end);

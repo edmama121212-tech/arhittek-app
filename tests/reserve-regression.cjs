@@ -289,8 +289,12 @@ const root = path.resolve(__dirname, '..');
     const before=getCompanyReserveBalance(),cash=getCompanyCashBalance();__db.projects.find(p=>p.id==='budget-closed').status_id='active';await loadAll();const reopened=getCompanyReserveBalance();
     __db.projects.find(p=>p.id==='budget-closed').status_id='done';await loadAll();return [reopened,before,getCompanyReserveBalance(),getCompanyCashBalance()===cash];
   },[12150,30400,30400,true]);
-  await check('Withdrawal is limited to company money even when recorded cash is higher',async()=>{
-    const before=__db.company_expenses.length;openCompanyWithdrawal();document.getElementById('cex-amount').value='70000';document.getElementById('cex-desc').value='Тест вывода';await saveCompanyExpense();closeCompanyExpenseSheet();return __db.company_expenses.length===before;
+  await check('Legacy withdrawal uses company cash and denies even one kopeck above it',async()=>{
+    const before=__db.company_expenses.length;openCompanyWithdrawal();
+    const limit=companyWithdrawalLimit({kind:'expense'});
+    if(limit!==106400)throw Error('Unexpected company cash '+limit);
+    checkCompanyMoneyWithdrawal({kind:'expense'},{category:'Вывод средств',amount:limit});
+    document.getElementById('cex-amount').value='106400.01';document.getElementById('cex-desc').value='Тест вывода';await saveCompanyExpense();closeCompanyExpenseSheet();return __db.company_expenses.length===before;
   },true);
   await check('Common expense debits company reserve once and reload never re-transfers the old advance',async()=>{
     openCompanyExpenseSheet(null);document.getElementById('cex-amount').value='1000';await saveCompanyExpense();await loadAll();await loadAll();return getCompanyReserveBalance();

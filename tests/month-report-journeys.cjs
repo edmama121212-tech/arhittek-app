@@ -262,8 +262,9 @@ async function run(browser, spec, index) {
         const bounds=c.getBoundingClientRect();
         return [...range.getClientRects()].every(b=>b.left>=bounds.left && b.right<=bounds.right+1);
       }));
-      const heading=element.previousElementSibling.getBoundingClientRect();
-      const cash=element.previousElementSibling.querySelector('.fw-company-balance').getBoundingClientRect();
+      const header=element.closest('#financeWorkspace').querySelector('.fw-overview-title');
+      const heading=header.getBoundingClientRect();
+      const cash=header.querySelector('.fw-company-balance').getBoundingClientRect();
       const visibleOrder=cards.slice().sort((a,b)=>{
         const first=a.getBoundingClientRect(),second=b.getBoundingClientRect();
         return first.top-second.top || first.left-second.left;

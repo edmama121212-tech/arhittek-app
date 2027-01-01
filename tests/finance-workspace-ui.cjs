@@ -297,8 +297,9 @@ try{
  eq(await modal.locator('[name="label"]').evaluate(input=>input.validity.valueMissing),true);
  const today=await paidOn.inputValue();
  await paidOn.fill('2099-12-31');
- eq(await paidOn.evaluate(input=>input.validity.rangeOverflow),true);
+ eq(await paidOn.evaluate(input=>!input.checkValidity()&&(input.validity.rangeOverflow||input.validity.customError)),true);
  await paidOn.fill(today);
+ eq(await paidOn.evaluate(input=>input.checkValidity()),true);
  await modal.locator('[name="label"]').fill('Actual company income');await modal.locator('[name="amount"]').fill('1000');eq(await modal.locator('[name="employee_id"]').isVisible(),false);await modal.locator('[type="submit"]').click();
  await page.waitForFunction(()=>!document.getElementById('financeWorkspaceModal')&&state.financialJournal.workspace.cash===101000);eq((await snapshot()).workspace.reserve,100950);
  eq(await workspace.locator('[data-fw="record-expense"]').count(),0);
@@ -397,6 +398,19 @@ try{
    await loadAll();ARHITTEKFinanceWorkspace.openTools('more');
  },{id:buildId,name:buildName});
  const beforeSite=await snapshot();
+ if(beforeSite.workspace.as_of>='2027-01-01'){
+  const limit=Math.round(beforeSite.workspace.company_cash*100)-Math.round(beforeSite.workspace.company_amortization.total*100);
+  assert.ok(limit>0&&beforeSite.workspace.company_amortization.total>0);
+  const take=(id,cents)=>db.query("insert into public.company_expenses(id,amount,expense_date,category,description) values($1,$2,$3,'Вывод средств','Check savings')",[U(id),cents/100,beforeSite.workspace.as_of]);
+  await denied(()=>take(99001,limit+1),['23514']);
+  await db.exec('begin');
+  try{
+   await take(99002,limit);
+   const full=(await snapshot()).workspace;
+   eq(full.company_cash,beforeSite.workspace.company_amortization.total);
+   eq(full.object_cash,beforeSite.workspace.object_cash);
+  }finally{await db.exec('rollback');}
+ }
  await workspace.locator('[data-fw="record-income"]').click();
  await projectField.selectOption(buildId);
  eq(await modal.getByText('Деньги поступят на объект «'+buildName+'».',{exact:true}).isVisible(),true);
@@ -405,6 +419,7 @@ try{
  const fundedSite=await snapshot(),openingSiteFunds=Number(beforeSite.balances[buildAccount]||0);
  eq(Number(fundedSite.balances[buildAccount]),openingSiteFunds+600);
  eq(fundedSite.balances.reserve,beforeSite.balances.reserve);
+ eq(fundedSite.workspace.company_amortization,beforeSite.workspace.company_amortization);
  await page.evaluate(()=>ARHITTEKFinanceWorkspace.openTools('calendar'));
  const makeSitePlan=async(label,value,obligation=false)=>{
    await workspace.locator('[data-fw="expense"]').click();
@@ -675,6 +690,8 @@ try{
  const afterRent=await snapshot();
  eq(Math.round((afterRent.workspace.company_cash-bothReversed.workspace.company_cash)*100),1001);
  eq(afterRent.workspace.object_cash,bothReversed.workspace.object_cash);
+ const heldCents=j=>Math.round(j.workspace.company_amortization.total*100);
+ if(receiptDay>='2027-01-01')eq(heldCents(afterRent)-heldCents(bothReversed),50);
  eq((await chat(rent,U(4021),afterRent.revision)).existing.id,U(4020));
  await denied(()=>chat({...rent,amount:50},U(4020),afterRent.revision));
  await denied(()=>chat({...rent,purpose:'Новые данные'},U(4022),bothReversed.revision),['40001']);
@@ -775,6 +792,7 @@ try{
  eq(Math.round((directFee.workspace.construction_fees_received[buildId]-movedFee.workspace.construction_fees_received[buildId])*100),1234);
  eq(directFee.workspace.construction_fees_from_budget,movedFee.workspace.construction_fees_from_budget);
  eq(directFee.workspace.construction_direct_fee_ids.includes(U(5100)),true);
+ if(receiptDay>='2027-01-01')eq(heldCents(directFee)-heldCents(movedFee),62);
  eq((await cmd('receive_site_fee_direct',directPayload,5100,movedFee.revision)).rows[0].j.revision,directFee.revision);
  await denied(()=>chat({kind:'site_fee',project_id:buildId,date:receiptDay,amount:1,purpose:'Не выбран источник гонорара'},U(5101),directFee.revision));
  const agreement={project_id:buildId,amount:200};
@@ -923,6 +941,11 @@ try{
  eq(newFeeDate.workspace.construction_cash_by_project,oldFeeDate.workspace.construction_cash_by_project);
  eq(newFeeDate.workspace.company_cash,oldFeeDate.workspace.company_cash);
  eq(newFeeDate.workspace.wallets,oldFeeDate.workspace.wallets);
+ if(receiptDay>='2027-01-01'){
+  eq(heldCents(oldFeeDate)-heldCents(newFeeDate),earlier<'2027-01-01'?36:0);
+  const thisMonth=j=>Math.round((j.workspace.company_amortization.months[receiptDay.slice(0,7)]||0)*100);
+  eq(thisMonth(oldFeeDate)-thisMonth(newFeeDate),36);
+ }
  await denied(()=>dateCommand(feeReceipt,receiptDay,earlier,5134,newFeeDate.revision),['40001']);
 
  await page.evaluate(async()=>{await loadAll();document.getElementById('nav-finance').click();});
@@ -944,7 +967,7 @@ try{
  const balanceAfter=await homeCash.textContent();
  await previousMonth.locator(':scope > summary').click();
  eq(await displayedMinor(previousMonth.locator('[data-archive-metric="revenue"] strong')),1000000);
- eq(await workspace.locator('[data-archive-month="2026-12"] [data-month-pdf]').count(),0);
+ eq(await workspace.locator('[data-archive-month="2026-12"]').count(),0);
  const pdf=page.waitForEvent('download',{timeout:10000});
  await previousMonth.locator('[data-month-pdf]').click();
  const file=await pdf;eq(file.suggestedFilename(),'ARHITTEK-Finance-2026-11.pdf');

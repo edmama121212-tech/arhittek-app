@@ -121,7 +121,17 @@ const {chromium,webkit}=require('playwright');const root=path.resolve(__dirname,
  eq(await page.evaluate(()=>[state.salaryHistory,state.financialDataReady]),[null,false],'Invalid date-only value fails closed');
  await page.evaluate(async()=>{__salaryHistory=undefined;await loadAll();revokeVerifiedAccess();session=null;window.session=null;});eq(await page.evaluate(()=>state.salaryHistory),null,'Logout session revocation removes private salary history');
  eq(await page.locator('#timesheetCard').innerText(),'','Session revocation removes historical payroll from DOM');
- const forbidden=await page.evaluate(()=>{session={employeeId:'architect',token:'staff-token'};window.session=session;return loadSalaryHistorySafe().then(r=>r.error?.code)});eq(forbidden,'42501','Staff RPC denied');
+ const staff=await context.newPage();
+ await staff.goto('https://app.test');
+ await staff.waitForFunction(()=>typeof state!=='undefined'&&state.financialDataReady&&!loadAllInFlight);
+ const forbidden=await staff.evaluate(async()=>{
+   revokeVerifiedAccess();
+   session={employeeId:'architect',token:'staff-token'};window.session=session;
+   const result=await loadSalaryHistorySafe();
+   return [result.error?.code,result.data,state.salaryHistory];
+ });
+ eq(forbidden,['42501',null,null],'Staff RPC denied and no salary data retained');
+ await staff.close();
  eq(errors,[],'No uncaught browser failures');
  console.log(checks+' salary-history mobile browser checks passed');
  }finally{await browser.close();}
