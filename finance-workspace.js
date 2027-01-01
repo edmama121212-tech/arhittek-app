@@ -255,11 +255,21 @@ const pending=()=>{try{return JSON.parse(sessionStorage.getItem(pendingKey())||'
 const btn=(label,action,id='',disabled=false)=>'<button type="button" class="btn btn-secondary" data-fw="'+action+'" data-id="'+esc(id)+'" '+(disabled?'disabled':'')+'>'+esc(label)+'</button>';
 const journalBtn=(label,action,id='')=>'<button type="button" class="btn btn-secondary" data-journal="'+action+'" data-id="'+esc(id)+'" '+(!ready()?'disabled':'')+'>'+esc(label)+'</button>';
 const row=(label,value)=>'<div class="fw-row"><span>'+esc(label)+'</span><strong>'+money(value)+'</strong></div>';
-function availableRows(value){
- return row('Свободно для расходов',Math.max(0,number(value)))+
-  (value<0?row('Не покрыто деньгами',-value):'');
+function withdrawalBalance(s){
+ const cash=companyCash(s),held=s?.company_amortization?.total;
+ if(cash===null||!Number.isFinite(held)||held<0)return null;
+ return (Math.round(cash*100)-Math.round(held*100))/100;
 }
-function accountName(key){if(key==='reserve')return 'Свободный резерв';if(key==='amortization')return 'Амортизация';if(key.startsWith('obligation:'))return 'Начисленный долг · '+(snapshot()?.items?.find(x=>x.funding===key)?.label||'обязательство');const [kind,p,e]=key.split(':');const project=(state.financialProjects||state.projects||[]).find(x=>x.id===p)?.name||p;return (kind==='project'?'Деньги проекта':kind==='team'?'Гонорар '+((state.employees||[]).find(x=>x.id===e)?.name||''):'Расходы')+' · '+project;}
+function amortizationCard(s){
+ const available=withdrawalBalance(s),a=s.company_amortization;
+ if(available===null)return '<div class="fw-card">Обновите данные для расчёта амортизации.</div>';
+ return '<section class="fw-card" data-fw-amortization style="margin:12px 0">'+
+  row('Доступно к выводу',Math.max(0,available))+
+  row('Амортизация · 5% за месяц',a.months[s.as_of.slice(0,7)]||0)+
+  row('Отложено с 01.01.2027',a.total)+
+  '<small>Отложенная сумма входит в баланс компании. Учтены поступления компании и полученные гонорары за стройку.</small></section>';
+}
+function accountName(key){if(key==='reserve')return 'Средства компании';if(key==='amortization')return 'Амортизация';if(key.startsWith('obligation:'))return 'Начисленный долг · '+(snapshot()?.items?.find(x=>x.funding===key)?.label||'обязательство');const [kind,p,e]=key.split(':');const project=(state.financialProjects||state.projects||[]).find(x=>x.id===p)?.name||p;return (kind==='project'?'Деньги проекта':kind==='team'?'Гонорар '+((state.employees||[]).find(x=>x.id===e)?.name||''):'Расходы')+' · '+project;}
 function accepted(j,actor){
  if(!owner()||actor.token!==session?.token||actor.id!==session?.employeeId||!validWorkspace(j)) return false;
  const old=state.financialJournal;if(old?.revision>j.revision||old?.revision===j.revision&&old.workspace?.as_of>j.workspace.as_of)return false;
@@ -473,6 +483,52 @@ function financeArchive(workspace){
   months.map(month=>'<details class="fw-archive-month" data-archive-month="'+month+'"><summary>'+
     esc(payrollMonthLabel.format(new Date(month+'-01T12:00:00Z')))+'</summary><div data-archive-report></div></details>').join('')+'</section>';
 }
+function saveClosedMonth(month,s,totals){
+ if(!owner()||!ready()||s!==snapshot()||!s.active||!pastMonths(s).includes(month))throw Error('Обновите данные');
+ if(!totals.revenueLines)throw Error('Неполный отчёт');
+ const doc=new window.jspdf.jsPDF({unit:'mm',format:'a4',compress:true,putOnlyUsedFonts:true});
+ registerPdfFonts(doc);
+ const period=payrollMonthLabel.format(new Date(month+'-01T12:00:00Z'));
+ const format=n=>money(n).replace(/\s/g,' ');
+ const ink=[26,47,76],blue=[32,84,150],muted=[84,103,127];
+ const type=(size,bold=false,color=ink)=>{doc.setFont('Roboto',bold?'bold':'normal');doc.setFontSize(size);doc.setTextColor(...color);};
+ const line=y=>{doc.setDrawColor(217,226,236);doc.line(16,y,194,y);};
+ let y;
+ function head(){
+  type(14,true,blue);doc.text('ARHITTEK',16,17);type(10,false,muted);
+  doc.text('Финансы компании  /  '+period,194,17,{align:'right'});line(22);y=33;
+ }
+ function room(h){if(y+h>275){doc.addPage();head();}}
+ function title(label){room(24);type(13,true,blue);doc.text(label,16,y);y+=9;}
+ function item(label,value){
+  type(10);const lines=doc.splitTextToSize(String(label).replace(/\s+/g,' '),124);
+  room(Math.min(210,lines.length*5+5));type(10,true);doc.text(format(value),194,y,{align:'right'});
+  for(const part of lines){room(6);type(10);doc.text(part,16,y);y+=5;}
+  line(y-2);y+=4;
+ }
+ head();type(20,true);doc.text('Отчёт за '+period,16,y);y+=13;
+ item('Поступления с учётом возвратов',totals.revenue);
+ item('Выплаты компании',totals.expense);
+ item('Разница до вывода средств',totals.net);
+ const withdrawals=(state.companyExpenses||[]).filter(r=>!r.deleted_at&&r.category==='Вывод средств'&&String(r.expense_date).slice(0,7)===month);
+ item('Вывод средств',withdrawals.reduce((n,r)=>n+Math.round(r.amount*100),0)/100);
+ if(month>='2027-01'){
+  if(!s.company_amortization)throw Error('Нет данных');
+  item('Амортизация за месяц · 5% от поступлений',s.company_amortization.months[month]||0);
+ }
+ type(9,false,muted);doc.text('По стройке учтены только полученные гонорары и их отмены.',16,y);y+=13;
+ const directions=totals.directions.filter(d=>d.amount);
+ if(directions.length){title('Поступления по направлениям');for(const d of directions)item(d.name,d.amount);y+=4;}
+ for(const [name,lines] of [['Поступления',totals.revenueLines],['Выплаты',totals.expenseLines],['Вывод средств',withdrawals.map(r=>({name:r.description||'Вывод средств',date:r.expense_date,amount:r.amount}))]]){
+  if(!lines.length)continue;
+  title(name);
+  for(const r of lines)item([fmtDate(r.date),r.project,r.name].filter(Boolean).join(' · '),r.amount);
+  y+=4;
+ }
+ const pages=doc.getNumberOfPages();
+ for(let i=1;i<=pages;i++){doc.setPage(i);line(280);type(9,false,muted);doc.text('Сформировано '+fmtDate(s.as_of),16,287);doc.text(i+' / '+pages,194,287,{align:'right'});}
+ doc.save('ARHITTEK-Finance-'+month+'.pdf');
+}
 function fillArchiveMonth(details,workspace,saved){
  if(!details.open)return;
  const month=details.dataset.archiveMonth,[year,number]=month.split('-').map(Number);
@@ -486,7 +542,12 @@ function fillArchiveMonth(details,workspace,saved){
  const html='<div class="studio-money-grid fw-overview-grid">'+
   card('revenue','Поступления',breakdown('receipts',totals.revenueLines,false))+
   card('expense','Выплаты',breakdown('expenses',totals.expenseLines,false))+
-  card('net','Разница')+'</div>'+incomeByDirection(totals,'fw-income-'+month);
+  card('net','Разница')+'</div>'+(month>='2027-01'&&workspace.company_amortization?row('Амортизация · 5%',workspace.company_amortization.months[month]||0):'')+incomeByDirection(totals,'fw-income-'+month)+
+  '<button type="button" class="btn btn-secondary" data-month-pdf>Скачать отчёт в PDF</button>';
+ body.onclick=e=>{
+  if(!e.target.closest('[data-month-pdf]'))return;
+  try{saveClosedMonth(month,workspace,totals);}catch(error){showToast('Не удалось собрать полный отчёт. Обновите данные и повторите.');}
+ };
  if(body.archiveMarkup===html)return;
  const receipts=saved?.receipts||breakdownState(body,'receipts'),expenses=saved?.expenses||breakdownState(body,'expenses');
  body.innerHTML=html;body.archiveMarkup=html;
@@ -535,6 +596,7 @@ function financeHome(root, retainHeadingFocus){
    ?'<small>Обновите данные для просмотра всех поступлений.</small>':breakdown('receipts',totals?.revenueLines,receipts.open))+
   card('expense','Выплаты','Проектирование и общие расходы',recordExpense+breakdown('expenses',totals?.expenseLines,expenses.open))+
   card('net','Разница','Поступления за вычетом выплат')+'</div>'+
+  (verified&&workspace?.active?amortizationCard(workspace):'')+
   incomeByDirection(totals)+
   (verified&&workspace?.active?'<div class="fw-review-link">'+btn('Проверить учёт','review')+'</div>':'')+
   (pending()?'<div class="fw-warning">Проверьте результат последней операции. '+btn('Проверить','retry')+'</div>':'')+
@@ -618,7 +680,7 @@ function render(){
    '<div class="fw-actions">'+btn('Добавить счёт','wallet','',locked)+
    (accounts.length>1?btn('Перевести между счетами','wallet-transfer','',locked||!s.active)+btn('Сверить отдельный счёт','wallet-reconcile','',locked||!s.active):'')+'</div></details>';
   html+='<article class="fw-card"><h2>Распределение средств</h2><p>Баланс компании · '+(companyCash(s)===null?'—':money(companyCash(s)))+'</p><p>Перенос между назначениями сохраняет общую сумму денег компании.</p>'+journalBtn('Распределить деньги','transfer')+'</article>';
-  html+=journalBtn('Распределить деньги','transfer');
+
   html+='<details class="fw-card" data-fw-section="project-closing"><summary>Подтвердить финансовое закрытие проектов</summary>'+(state.projects||[]).filter(p=>/заверш/i.test(findStatus(p.status_id)?.name||'')&&!ARHITTEKCash.constructionProject(state,p)).map(p=>'<div class="fw-row"><span>'+esc(p.name)+'</span>'+journalBtn('Проверить закрытие','close',p.id)+'</div>').join('')+'</details>';
  }else if(tab==='settings'){
   html+='<article class="fw-card"><h2>Регулярные поступления и расходы</h2><p>Новую сумму можно установить с выбранного месяца.</p>'+btn('+ Регулярный платёж','rule','',locked)+'</article>'+(s.rules||[]).map(r=>'<article class="fw-card"><h3>'+esc(r.label)+'</h3>'+row(r.direction==='income'?'Поступление в месяц':'Расход в месяц',r.amount)+'<p>До '+r.due_day+' числа · с '+esc(String(r.start_month).slice(0,7))+(r.end_month?' по '+esc(String(r.end_month).slice(0,7)):'')+'</p>'+(r.end_month?'':btn('Новая сумма с нового месяца','replace-rule',r.id,locked)+btn('Остановить после этого месяца','stop-rule',r.id,locked))+'</article>').join('');
@@ -631,7 +693,7 @@ function render(){
   html+='<article class="fw-card"><h2>Оклады из карточек сотрудников</h2><p>Сначала проверьте общие планы и оплаты по табелю. Измените действующее правило с нового месяца, если оклад изменился.</p>'+salaryCards+'</article>';
  }else if(tab==='archive'){
   const events=ARHITTEKCash.cashEvents(state).filter(x=>x.date<s.start_date);
-  html+='<article class="fw-card"><h2>Операции до '+esc(fmtDate(s.start_date))+'</h2><p>Сохранённая история прежнего учёта. Эти записи не меняют новый резерв, амортизацию или остатки счетов. При необходимости прежний долг можно отдельно внести в платёжный календарь.</p></article>'+events.slice(0,100).map(x=>'<article class="fw-card"><p>'+esc(fmtDate(x.date))+' · '+esc(x.row.description||x.row.category||x.row.type||'Операция')+'</p>'+row(x.amount>0?'Поступление':'Расход',Math.abs(x.amount))+'</article>').join('')+(events.length>100?'<p>Показаны последние 100 архивных операций; остальные записи сохранены в исходных разделах.</p>':'');
+  html+='<article class="fw-card"><h2>Операции до '+esc(fmtDate(s.start_date))+'</h2><p>Сохранённая история прежнего учёта. Эти записи не меняют амортизацию или остатки счетов. При необходимости прежний долг можно отдельно внести в платёжный календарь.</p></article>'+events.slice(0,100).map(x=>'<article class="fw-card"><p>'+esc(fmtDate(x.date))+' · '+esc(x.row.description||x.row.category||x.row.type||'Операция')+'</p>'+row(x.amount>0?'Поступление':'Расход',Math.abs(x.amount))+'</article>').join('')+(events.length>100?'<p>Показаны последние 100 архивных операций; остальные записи сохранены в исходных разделах.</p>':'');
  }else{
   const ops=[...(j.operations||[]),...(j.history||[])],reversed=new Set(ops.map(x=>x.reverses).filter(Boolean));
   html+='<label class="fw-search">Поиск по загруженным операциям<input type="search" data-fw-search placeholder="Название, дата или сумма"></label><p data-fw-no-match hidden>Операций по запросу нет.</p>';
@@ -643,7 +705,7 @@ function render(){
   for(const o of ops){
    const originalDelta=number(o.cash_delta),closed=o.source_table==='ledger_entries'&&o.kind==='receipt'?closedReceipts.get(o.source_id):null;
    const corrected=closed&&number(closed.amount)!==originalDelta;
-   const delta=corrected?number(closed.amount):originalDelta,reserve=o.balances_after?.reserve;
+   const delta=corrected?number(closed.amount):originalDelta;
    const dateEdit=o.kind==='payment_date_correction';
    const movement=delta<0?'Расход':delta>0?'Поступление':'Движение денег';
    const payroll=o.source_table==='ledger_entries'?payrollBySource.get(o.source_id):null;
@@ -655,7 +717,7 @@ function render(){
    html+='<article class="fw-card" data-fw-operation data-fw-delta="'+esc(delta)+'" data-fw-reason="'+esc(o.reason)+'"><h3>'+esc(payroll?.payroll_advance?'Аванс за проект':historyTitle(o.reason))+'</h3><p>'+esc(dateLabel)+' · №'+o.revision+'</p>'+
     (dateEdit?row('Дата оплаты '+fmtDate(o.date_details?.previous_date)+' → '+fmtDate(o.date_details?.date),o.date_details?.amount):
       payroll?.paid_in_balance_check?row('Учтено при сверке остатка',payroll.amount):row(movement,Math.abs(delta)))+
-    (corrected?'<details><summary>Исправление до сверки</summary>'+row('Изначально было записано',originalDelta)+'</details>':'')+availableRows(reserve)+
+    (corrected?'<details><summary>Исправление до сверки</summary>'+row('Изначально было записано',originalDelta)+'</details>':'')+
     (edit?'<div class="fw-operation-actions">'+cancel+edit+'</div>':cancel)+'</article>';
   }
   html+=btn('Более ранние операции','history','',locked)+receiptCorrections+journalBtn('Распределить деньги','transfer');
@@ -899,7 +961,7 @@ function showReconciliationDifference(balance,workspace){
   const account=workspace.wallets.find(w=>w.active&&w.id===fields.wallet_id?.value);
   const transition=(label,was)=>label+' '+money(was)+' → '+money((Math.round(was*100)+difference)/100);
   impact.textContent=(cash===null?'Баланс компании не подтверждён':transition('Компания',cash))+'\n'+
-   transition('Свободный резерв',workspace.reserve)+'\n'+transition('На счетах всего',workspace.cash)+'\n'+
+
    (account&&workspace.wallets.length>1?transition(walletName(account),account.balance)+'\n':'')+
    'Бюджеты объектов без изменений.';
   preview.textContent=difference<0?'По пересчёту меньше на '+money(-difference/100):difference>0?'По пересчёту больше на '+money(difference/100):'Пересчёт совпадает с учётом.';
@@ -1007,7 +1069,7 @@ async function act(action,id){
  }
  const projects=[['','Без проекта'],...(state.financialProjects||state.projects||[]).filter(p=>!p.deleted_at).map(p=>[p.id,p.name])],employees=[['','Без сотрудника'],...(state.employees||[]).filter(e=>!e.deleted_at).map(e=>[e.id,e.name])];
  const walletOptions=walletOptionsFor(s);
- const funding=[['reserve','Свободный резерв'],...Object.keys(s.balances||{}).filter(k=>k!=='reserve'&&!k.startsWith('obligation:')).map(k=>[k,accountName(k)])];
+ const funding=[['reserve','Средства компании'],...Object.keys(s.balances||{}).filter(k=>k!=='reserve'&&k!=='amortization'&&!k.startsWith('obligation:')).map(k=>[k,accountName(k)])];
  if(['income','expense','release','project-plan','record-income'].includes(action)){
   const project=s.unscheduled_projects.find(p=>p.id===id),record=action==='record-income',direction=action==='project-plan'?'income':action.replace('record-','');
   const income=direction==='income',release=direction==='release';
@@ -1245,7 +1307,7 @@ style.textContent += `
 for(const name of ['renderAll','renderCashFinance']){const old=window[name];if(typeof old==='function')window[name]=function(){const r=old.apply(this,arguments);schedule();return r;};}
 for(const name of ['renderAnalytics','renderFinanceSalaries']){const old=window[name];if(typeof old==='function')window[name]=function(){if(enabled())return schedule();return old.apply(this,arguments);};}
 const oldClear=ARHITTEKJournal.clear;ARHITTEKJournal.clear=function(){clear();oldClear();};
-window.ARHITTEKFinanceWorkspace={withdrawalBalance:()=>ready()&&snapshot().active?companyCash(snapshot()):null,routeState,restoreRouteState,paySiteFeePlan,correctReceipt,enabled,render,schedule,refresh,accepted,clear,selectedWallet,managementSummary,openTools};
+window.ARHITTEKFinanceWorkspace={withdrawalBalance:()=>ready()&&snapshot().active?withdrawalBalance(snapshot()):null,routeState,restoreRouteState,paySiteFeePlan,correctReceipt,enabled,render,schedule,refresh,accepted,clear,selectedWallet,managementSummary,openTools};
 document.querySelector('.nav-btn[data-view="view-finance"]')?.addEventListener('click',()=>{tab='overview';settingsLink=null;schedule();if(enabled()&&Date.now()-lastRead>15000)void refresh();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&enabled()&&Date.now()-lastRead>30000)void refresh();});
 setInterval(()=>{if(enabled()&&!document.hidden&&(snapshot().as_of!==ARHITTEKCash.day()||document.getElementById('view-finance')?.classList.contains('active')&&Date.now()-lastRead>25000))void refresh();},30000);

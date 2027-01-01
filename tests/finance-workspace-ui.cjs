@@ -54,6 +54,7 @@ assert.ok(feeTermsMigration,'fee terms migration exists');
 await db.exec(fs.readFileSync(`supabase/migrations/${feeTermsMigration}`,'utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261205094937_construction_invoice_payment_dates.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261205101515_construction_invoice_overdraft.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20270101174000_company_amortization.sql','utf8'));
 await role(1);
 let j=await snapshot();const activatePayload={reason:'Isolated verified cash',confirmed:true,fingerprint:j.fingerprint,cash:100000,amortization:0,projects:[]};
 const path=require('path'),{chromium,webkit}=require('playwright'),root=path.resolve(__dirname,'..');
@@ -226,19 +227,19 @@ try{
      state.financialJournal={...original,history:[],operations:deltas.map((cash_delta,i)=>({id:'movement-'+i,kind:'activate',reason:reasons[i],cash_delta,revision:i+1,created_at:'2026-11-19T12:00:00Z',balances_after:{reserve:reserves[i]}}))};
      ARHITTEKFinanceWorkspace.render();
      const entries=Array.from(document.querySelectorAll('[data-fw-operation]'));
-     const values=entries.map(entry=>[entry.querySelector('.fw-row span').textContent,entry.querySelector('.fw-row strong').textContent.replace(/\s/g,''),entry.querySelectorAll('.fw-row span')[1].textContent]);
+     const values=entries.map(entry=>[entry.querySelector('.fw-row span').textContent,entry.querySelector('.fw-row strong').textContent.replace(/\s/g,''),entry.querySelectorAll('.fw-row span').length]);
      const field=document.querySelector('[data-fw-search]');
      const filter=q=>{field.value=q;field.dispatchEvent(new Event('input'));return entries.filter(e=>!e.hidden).length;};
      const deficits=entries.map(entry=>{
       const deficit=[...entry.querySelectorAll('.fw-row')].find(r=>r.querySelector('span').textContent==='Не покрыто деньгами');
       return deficit?.querySelector('strong').textContent.replace(/\s/g,'')||null;
      });
-     const reserveValues=entries.map(entry=>entry.querySelectorAll('.fw-row strong')[1].textContent.replace(/\s/g,''));
+     const reserveValues=entries.map(entry=>entry.querySelectorAll('.fw-row strong').length);
      return [values,deficits,reserveValues,filter('10 000'),filter('-10000'),filter('Расход'),
       entries.map(entry=>entry.querySelector('h3').textContent),filter('[salary:2026-11]'),filter('[funded:0]'),filter('[plan:bbbbbbbb-cccc-dddd-eeee-ffffffffffff]'),filter('ноябрь')];
     }finally{state.financialJournal=original;ARHITTEKFinanceWorkspace.render();}
    });
-   eq(sample,[[['Поступление','10000,00₽','Свободно для расходов'],['Расход','10000,00₽','Свободно для расходов'],['Движение денег','0,00₽','Свободно для расходов']],[null,'3500,00₽',null],['500,00₽','0,00₽','0,00₽'],2,1,1,['Аванс [этап 3]','Выплата · ноябрь 2026 г.','Распределение'],1,1,1,1]);
+   eq(sample,[[['Поступление','10000,00₽',1],['Расход','10000,00₽',1],['Движение денег','0,00₽',1]],[null,null,null],[1,1,1],2,1,1,['Аванс [этап 3]','Выплата · ноябрь 2026 г.','Распределение'],1,1,1,1]);
    await search.fill('операция-которой-нет');
    eq(await workspace.locator('[data-fw-no-match]').isVisible(),true);
    await page.evaluate(()=>ARHITTEKFinanceWorkspace.render());
@@ -513,6 +514,7 @@ try{
  const held=w=>Number(w.construction_cash_by_project[buildId]||0);
  eq(fees(afterFee.workspace)-fees(beforeFee.workspace),45.25);
  eq(held(beforeFee.workspace)-held(afterFee.workspace),45.25);
+ if(afterFee.workspace.as_of>='2027-01-01')eq(Math.round((afterFee.workspace.company_amortization.total-beforeFee.workspace.company_amortization.total)*100),226);
  eq(Number(afterFee.workspace.company_cash)-Number(beforeFee.workspace.company_cash),45.25);
  eq(Number(afterFee.workspace.construction_month.revenue)-Number(beforeFee.workspace.construction_month.revenue),45.25);
  eq(afterFee.workspace.cash,beforeFee.workspace.cash);
@@ -525,6 +527,7 @@ try{
  const afterUndo=await snapshot();
  eq(fees(afterUndo.workspace),fees(beforeFee.workspace));eq(held(afterUndo.workspace),held(beforeFee.workspace));
  eq(afterUndo.workspace.company_cash,beforeFee.workspace.company_cash);
+ eq(afterUndo.workspace.company_amortization,beforeFee.workspace.company_amortization);
  eq(afterUndo.workspace.construction_month.revenue,beforeFee.workspace.construction_month.revenue);
  const feeLines=afterUndo.workspace.construction_month.fee_lines;
  eq(feeLines.filter(line=>line.project_id===buildId&&Math.abs(line.amount)===45.25).map(line=>line.amount),[45.25,-45.25]);
@@ -941,6 +944,11 @@ try{
  const balanceAfter=await homeCash.textContent();
  await previousMonth.locator(':scope > summary').click();
  eq(await displayedMinor(previousMonth.locator('[data-archive-metric="revenue"] strong')),1000000);
+ eq(await workspace.locator('[data-archive-month="2026-12"] [data-month-pdf]').count(),0);
+ const pdf=page.waitForEvent('download',{timeout:10000});
+ await previousMonth.locator('[data-month-pdf]').click();
+ const file=await pdf;eq(file.suggestedFilename(),'ARHITTEK-Finance-2026-11.pdf');
+ eq(fs.readFileSync(await file.path()).subarray(0,5).toString(),'%PDF-');
  eq(await displayedMinor(previousMonth.locator('[data-archive-metric="net"] strong')),-1000000);
  eq(await homeCash.textContent(),balanceAfter);
  await october.locator(':scope > summary').click();

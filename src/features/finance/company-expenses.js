@@ -162,7 +162,7 @@ function checkCompanyMoneyWithdrawal(form,payload){
   if(form.kind!=='expense'||payload.category!==COMPANY_WITHDRAWAL_CATEGORY)return;
   const available=companyWithdrawalLimit(form);
   if(available===null)throw new Error('Обновите баланс компании перед выводом.');
-  if(Math.round(payload.amount*100)>Math.round(available*100))throw new Error('Сумма превышает баланс компании. Доступно: '+fmtMoney(available));
+  if(Math.round(payload.amount*100)>Math.round(available*100))throw new Error('Сумма превышает баланс после амортизации. Доступно: '+fmtMoney(available));
 }
 async function insertCompanyMoneyDraft(form,payload){
   const c=companyMoneyConfig(form.kind);
@@ -177,6 +177,7 @@ async function insertCompanyMoneyDraft(form,payload){
   if(saved&&!saveError&&saved.id===form.id)return saved;
   const existing=await companyMoneyReadRow(form);
   if(existing)return existing;
+  if(saveError?.code==='23514'&&payload.category===COMPANY_WITHDRAWAL_CATEGORY)throw new Error('Проверьте доступную сумму после амортизации и обновите баланс.');
   throw new Error('Ошибка сохранения. Запись пока не подтверждена; повтор сохранит тот же номер операции.');
 }
 async function updateCompanyMoneyForm(form,payload){

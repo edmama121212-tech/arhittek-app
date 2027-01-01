@@ -18,6 +18,7 @@ function createProjectRights({$,sheet,panels,selectTab}){
    if(isOwner()&&(key==='team'||key==='money'))return true;
    const p=project();
    if(!p||p.deleted_at||isConstructionProject(p))return false;
+   if(key==='pdf'&&findStatus(p.status_id)?.name!=='Завершён')return false;
    if(isOwner())return key==='pdf';
    const e=findEmployee(session.employeeId);
    if(!e||e.active===false||e.deleted_at||!canSeeProjects()||state.projectMembersDataError||!isProjectMember(p.id))return false;
@@ -102,6 +103,7 @@ function createProjectRights({$,sheet,panels,selectTab}){
    report.disabled=true;
    try{
      const data=await readout(c,true);
+     if(data&&data.status!=='Завершён')throw Error('Статус изменился');
      if(data)saveProjectReadoutPdf(data,allowed('money'));
    }catch(e){
      if(same(c))showToast('Не удалось скачать отчёт. Проверьте доступ и подключение.');

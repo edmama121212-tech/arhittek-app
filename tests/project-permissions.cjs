@@ -84,7 +84,7 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
          return {data:{id:args.p_id,action:args.p_action}};
        }
        if(name!=='get_project_readout')return rpc(name,args);
-       const read={...p,category:'Архитектура',client:'Александр',area:212.5,status:'В процессе',team:['Архитектор','Дизайнер'],issued:'2026-12-27',start:'2026-10-12',end:'2027-01-12',stages:[{id:'one',name:'Согласование с заказчиком',done:true,done_at:'2026-12-20'}],money:{price:380000,received:120000,remaining:260000,expenses:17650}};
+       const read={...p,id:args.p_id,category:'Архитектура',client:'Александр',area:212.5,status:args.p_id==='done'?'Завершён':'В процессе',team:['Архитектор','Дизайнер'],issued:'2026-12-27',start:'2026-10-12',end:'2027-01-12',stages:[{id:'one',name:'Согласование с заказчиком',done:true,done_at:'2026-12-20'}],money:{price:380000,received:120000,remaining:260000,expenses:17650}};
        return {data:read};
      };
      openProjectSheet('assigned');
@@ -126,12 +126,12 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
        doc.save=()=>{window.__pdfData=doc.output('datauristring').split(',')[1];};
        return doc;
      };
-     await $('pf-report-pdf').onclick();
+     openProjectSheet('done');await $('pf-report-pdf').onclick();
      for(const id of ['site','done']){
        openProjectSheet(id);result.push($('pf-report-pdf').hidden,$('pf-finish').hidden);
      }
      return [...result,window.__pdfData?.startsWith('JVBER'),text.includes('Финансы проекта'),text.some(t=>t.includes('Согласование с заказчиком'))];
-   },[false,!financial,true,true,false,true,true,financial,true]);
+   },[true,!financial,true,true,false,true,true,financial,true]);
    if(process.env.TEST_PDF_DIRECTORY){
      const b64=await page.evaluate(()=>window.__pdfData);
      if(b64)fs.writeFileSync(path.join(process.env.TEST_PDF_DIRECTORY,financial?'amounts.pdf':'standard.pdf'),Buffer.from(b64,'base64'));

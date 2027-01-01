@@ -81,9 +81,9 @@ async function closeProject(id){
  let extra=()=>[];
  sheet('Финансовое закрытие · '+p.name,'<p>Проверьте оставшиеся обязательства. Эти суммы фиксируются отдельно от статуса, сроков и дальнейших правок карточки.</p><p>Деньги проекта: <strong>'+money(b['project:'+id])+'</strong></p>'+teamFields(team,'journalCloseTeam')+'<div id="journalExtraTeam"></div>'+field('Осталось оплатить прямые расходы','journalCloseCosts',d?.costsHeld||num(b['costs:'+id]))+reasonField()+'<p id="journalClosePreview"></p>',async()=>({command:'close',revision:check.revision,payload:{project:id,project_fingerprint:check.fingerprint,reason:reason(),costs:positive('journalCloseCosts'),team:team.map((t,i)=>({...t,amount:positive('journalCloseTeam'+i)})).concat(extra().map(({project,...t})=>t))}}));
  extra=extraTeamEditor([p]);
- const preview=()=>{try{const existing=Object.entries(b).filter(([k])=>k==='costs:'+id||k.startsWith('team:'+id+':')).reduce((a,[,v])=>a+num(v),0);const held=extra().reduce((a,t)=>a+t.amount,0)+positive('journalCloseCosts')+team.reduce((a,t,i)=>a+positive('journalCloseTeam'+i),0);$('journalClosePreview').textContent='Изменение свободного резерва: '+money(num(b['project:'+id])+existing-held)+'. Общая сумма денег не изменится.';}catch(_){}};modal.addEventListener('input',preview);preview();
+ const preview=()=>{try{const existing=Object.entries(b).filter(([k])=>k==='costs:'+id||k.startsWith('team:'+id+':')).reduce((a,[,v])=>a+num(v),0);const held=extra().reduce((a,t)=>a+t.amount,0)+positive('journalCloseCosts')+team.reduce((a,t,i)=>a+positive('journalCloseTeam'+i),0);$('journalClosePreview').textContent='Результат по проекту: '+money(num(b['project:'+id])+existing-held)+'. Общая сумма денег не изменится.';}catch(_){}};modal.addEventListener('input',preview);preview();
 }
-function accountName(k){if(k==='reserve')return 'Свободный резерв';if(k==='amortization')return 'Амортизация';const [kind,p,e,m]=k.split(':');const name=(state.financialProjects||state.projects).find(x=>x.id===p)?.name||p;return (kind==='project'?'Деньги проекта':kind==='costs'?'Расходы проекта':'Гонорар '+(findEmployee(e)?.name||'')+' '+m)+' · '+name;}
+function accountName(k){if(k==='reserve')return 'Средства компании';if(k==='amortization')return 'Амортизация';const [kind,p,e,m]=k.split(':');const name=(state.financialProjects||state.projects).find(x=>x.id===p)?.name||p;return (kind==='project'?'Деньги проекта':kind==='costs'?'Расходы проекта':'Гонорар '+(findEmployee(e)?.name||'')+' '+m)+' · '+name;}
 function siteFeeKey(id){return 'arhittek_site_fee_'+session.employeeId+'_'+id;}
 function pendingSiteFee(id){
  try{return JSON.parse(sessionStorage.getItem(siteFeeKey(id))||'null');}catch(_){return null;}
@@ -191,9 +191,9 @@ function receiveSiteFee(id){
 function transfer(){
  const snap=state.financialJournal,b=snap.balances,projects=getFinancialProjects();
  const sites=new Set(projects.filter(isConstructionProject).map(p=>p.id));
- const sources=Object.keys(b).filter(key=>num(b[key])>0&&!key.startsWith('obligation:')&&!sites.has(key.split(':')[1]));
+ const sources=Object.keys(b).filter(key=>key!=='amortization'&&num(b[key])>0&&!key.startsWith('obligation:')&&!sites.has(key.split(':')[1]));
  if(!sources.length){showToast('Свободных денег компании для распределения нет. Гонорар за стройку записывается в карточке объекта.');return;}
- const destinations=['reserve','amortization',...projects.filter(p=>!p.deleted_at&&!sites.has(p.id)).map(p=>'project:'+p.id)];
+ const destinations=['reserve',...projects.filter(p=>!p.deleted_at&&!sites.has(p.id)).map(p=>'project:'+p.id)];
  const select=(id,keys)=>'<select id="'+id+'">'+keys.map(k=>'<option value="'+esc(k)+'">'+esc(accountName(k))+(id==='journalFrom'?' · '+money(b[k]):'')+'</option>').join('')+'</select>';
  sheet('Распределить имеющиеся деньги','<p>Перенос между назначениями сохраняет баланс компании. Гонорар за стройку записывается в карточке объекта.</p><label class="field">Откуда'+select('journalFrom',sources)+'</label><label class="field">Куда'+select('journalTo',destinations)+'</label>'+field('Сумма','journalTransferAmount')+reasonField()+'<div class="fw-impact" id="journalTransferPreview" role="status"></div>',async()=>{
   const from=$('journalFrom').value,to=$('journalTo').value;
