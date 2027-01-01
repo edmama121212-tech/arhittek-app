@@ -380,7 +380,7 @@ function render(){
    (accounts.length>1?'<ul>'+accounts.map(([,name])=>'<li>'+esc(name)+'</li>').join('')+'</ul>':'')+
    '<div class="fw-actions">'+btn('Добавить счёт','wallet','',locked)+
    (accounts.length>1?btn('Перевести между счетами','wallet-transfer','',locked||!s.active)+btn('Сверить отдельный счёт','wallet-reconcile','',locked||!s.active):'')+'</div></details>';
-  html+='<article class="fw-card"><h2>Распределение средств</h2><p>Свободный резерв · '+money(s.reserve)+'</p><p>Перенос между назначениями сохраняет общую сумму денег компании.</p>'+journalBtn('Распределить деньги','transfer')+'</article>';
+  html+='<article class="fw-card"><h2>Распределение средств</h2><p>Баланс компании · '+(companyCash(s)===null?'—':money(companyCash(s)))+'</p><p>Перенос между назначениями сохраняет общую сумму денег компании.</p>'+journalBtn('Распределить деньги','transfer')+'</article>';
   html+=journalBtn('Распределить деньги','transfer');
   html+='<details class="fw-card" data-fw-section="project-closing"><summary>Подтвердить финансовое закрытие проектов</summary>'+(state.projects||[]).filter(p=>/заверш/i.test(findStatus(p.status_id)?.name||'')&&!ARHITTEKCash.constructionProject(state,p)).map(p=>'<div class="fw-row"><span>'+esc(p.name)+'</span>'+journalBtn('Проверить закрытие','close',p.id)+'</div>').join('')+'</details>';
  }else if(tab==='settings'){
@@ -825,7 +825,7 @@ async function act(action,id){
   if(companyCash(s)===null)throw new Error('Сначала обновите остаток компании.');
   form('Сверка отдельного счёта',walletField('Где пересчитали деньги',walletOptions)+
    input('Сколько денег при пересчёте','target','','number').replace('min="0.01"','min="0" required')+
-   '<p>Разница изменит баланс компании и свободный резерв. Укажите фактический остаток выбранного счёта.</p>'+
+   '<p>Разница изменит баланс компании. Укажите фактический остаток выбранного счёта.</p>'+
    '<label class="fw-count-confirmation"><input name="confirmed" type="checkbox" role="switch" required> Фактическую сумму проверил</label>',f=>{
     if(snapshot().revision!==s.revision)throw new Error('Данные изменились. Откройте сверку заново.');
     const w=s.wallets.find(w=>w.id===f.wallet_id&&w.active);
@@ -1008,7 +1008,7 @@ style.textContent += `
 for(const name of ['renderAll','renderCashFinance']){const old=window[name];if(typeof old==='function')window[name]=function(){const r=old.apply(this,arguments);schedule();return r;};}
 for(const name of ['renderAnalytics','renderFinanceSalaries']){const old=window[name];if(typeof old==='function')window[name]=function(){if(enabled())return schedule();return old.apply(this,arguments);};}
 const oldClear=ARHITTEKJournal.clear;ARHITTEKJournal.clear=function(){clear();oldClear();};
-window.ARHITTEKFinanceWorkspace={routeState,restoreRouteState,paySiteFeePlan,correctReceipt,enabled,render,schedule,refresh,accepted,clear,selectedWallet,managementSummary,openTools};
+window.ARHITTEKFinanceWorkspace={withdrawalBalance:()=>ready()&&snapshot().active?companyCash(snapshot()):null,routeState,restoreRouteState,paySiteFeePlan,correctReceipt,enabled,render,schedule,refresh,accepted,clear,selectedWallet,managementSummary,openTools};
 document.querySelector('.nav-btn[data-view="view-finance"]')?.addEventListener('click',()=>{tab='overview';settingsLink=null;schedule();if(enabled()&&Date.now()-lastRead>15000)void refresh();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&enabled()&&Date.now()-lastRead>30000)void refresh();});
 setInterval(()=>{if(enabled()&&!document.hidden&&(snapshot().as_of!==ARHITTEKCash.day()||document.getElementById('view-finance')?.classList.contains('active')&&Date.now()-lastRead>25000))void refresh();},30000);

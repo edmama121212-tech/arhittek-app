@@ -183,13 +183,20 @@ try{
  eq(await countModal.locator('select[name="wallet_id"] option').allTextContents(),['Основной счёт','Банк']);
  await countModal.locator('[data-close]').click();
  await page.locator('#nav-finance').click();
- for(const [cash,reserve] of [[400,-2400],[-50,-200],[400,100],[0,0]]){
+ for(const [cash,reserve] of [[105000,-2037600],[400,-2400],[-50,-200],[400,100],[0,0]]){
   await page.evaluate(({journal,cash,reserve})=>{
    const balances={reserve,amortization:cash-reserve};
    state.financialJournal={...journal,balances,workspace:{...journal.workspace,balances,cash,company_cash:cash,object_cash:0,reserve,wallets:[
     {...journal.workspace.wallets.find(w=>w.is_default),balance:cash-10},{id:'other-wallet',name:'Банк',active:true,balance:10}]}};
    ARHITTEKFinanceWorkspace.render();
   },{journal:priorJournal,cash,reserve});
+  eq(await page.evaluate(()=>{
+   const form={kind:'expense'},allowed=amount=>{
+    try{checkCompanyMoneyWithdrawal(form,{category:COMPANY_WITHDRAWAL_CATEGORY,amount});return true;}
+    catch(e){if(!e.message.includes('превышает баланс'))throw e;return false;}
+   };
+   return [companyWithdrawalLimit(form),allowed(100000),allowed(105000),allowed(105000.01)];
+  }),[Math.max(0,cash),cash>=100000,cash>=105000,false]);
   const view=page.locator('#financeWorkspace');
   eq(await view.locator('.fw-overview-grid article > span').allTextContents(),homeLabels);
   eq((await homeCash.innerText()).replace(/[\s₽]/g,''),String(cash));
@@ -579,10 +586,10 @@ try{
  if(reserveBalance>0)await cmd('transfer',{from:'reserve',to:'project:'+design,amount:reserveBalance,reason:'Design funds held'},1004,afterWithdrawal.revision);
  const beforeOffice=await snapshot();
  if(beforeOffice.workspace.reserve<=0&&beforeOffice.workspace.company_cash>=1){
-   await db.query("insert into public.company_expenses(id,amount,expense_date,category,description) values($1,1,$2,'Офис','Office from all company funds')",[U(1005),receiptDay]);
+   await db.query("insert into public.company_expenses(id,amount,expense_date,category,description) values($1,1,$2,'Вывод средств','Withdrawal from company balance')",[U(1005),receiptDay]);
    const afterOffice=await snapshot();eq(afterOffice.workspace.company_cash,beforeOffice.workspace.company_cash-1);
    eq(held(afterOffice.workspace),held(beforeOffice.workspace));
-   await denied(()=>db.query("insert into public.company_expenses(id,amount,expense_date,category) values($1,$2,$3,'Офис')",[U(1006),afterOffice.workspace.company_cash+0.01,receiptDay]));
+   await denied(()=>db.query("insert into public.company_expenses(id,amount,expense_date,category) values($1,$2,$3,'Вывод средств')",[U(1006),afterOffice.workspace.company_cash+0.01,receiptDay]));
  }
  // The Finance shortcut posts only a company expense, using the same live reporting sources.
  await page.evaluate(async()=>{

@@ -146,11 +146,23 @@ async function companyMoneyReadRow(form){
   if(r.data&&r.data.id!==form.id)throw new Error('Не удалось подтвердить номер денежной записи');
   return r.data;
 }
+function companyWithdrawalLimit(form){
+  let cash;
+  if(state.financialJournal?.workspace){
+    cash=window.ARHITTEKFinanceWorkspace?.withdrawalBalance?.();
+  }else{
+    const budget=window.ARHITTEKCash?.projectBudget(state);
+    if(budget)cash=budget.cashBalance-budget.constructionHeld;
+  }
+  if(!Number.isFinite(cash)||state.financialDataError||state.financialDataReady===false)return null;
+  const previous=form.entityId&&form.base?.category===COMPANY_WITHDRAWAL_CATEGORY?Number(form.base.amount)||0:0;
+  return Math.max(0,Math.round(cash*100)+Math.round(previous*100))/100;
+}
 function checkCompanyMoneyWithdrawal(form,payload){
   if(form.kind!=='expense'||payload.category!==COMPANY_WITHDRAWAL_CATEGORY)return;
-  let available=typeof getCompanyAvailableCash==='function'?getCompanyAvailableCash():getCompanyReserveBalance();
-  if(form.entityId&&form.base?.category===COMPANY_WITHDRAWAL_CATEGORY)available+=Number(form.base.amount)||0;
-  if(payload.amount>available)throw new Error('Недостаточно средств в резерве. Доступно: '+fmtMoney(available));
+  const available=companyWithdrawalLimit(form);
+  if(available===null)throw new Error('Обновите баланс компании перед выводом.');
+  if(Math.round(payload.amount*100)>Math.round(available*100))throw new Error('Сумма превышает баланс компании. Доступно: '+fmtMoney(available));
 }
 async function insertCompanyMoneyDraft(form,payload){
   const c=companyMoneyConfig(form.kind);
@@ -238,6 +250,19 @@ function openCompanyExpenseSheet(id, presetCategory){
   beginCompanyMoneyForm('expense',id,(state.companyExpenses||[]).find(x=>x.id===id));
   overlay.classList.add('active');
   window.ARHITTEKCash?.attachCountField('cex-desc');
+  let hint=document.getElementById('cex-available');
+  if(!hint){
+    hint=document.createElement('div');hint.id='cex-available';hint.className='note';
+    document.getElementById('cex-amount').after(hint);
+  }
+  const updateLimit=()=>{
+    hint.hidden=catSel.value!==COMPANY_WITHDRAWAL_CATEGORY;
+    if(hint.hidden)return;
+    const limit=companyWithdrawalLimit(companyMoneyForms.expense);
+    hint.textContent=limit===null?'Обновите баланс компании':'Доступно к выводу: '+fmtMoney(limit);
+  };
+  catSel.onchange=updateLimit;
+  updateLimit();
 }
 
 function closeCompanyExpenseSheet(){
