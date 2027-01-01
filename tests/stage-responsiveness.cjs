@@ -218,7 +218,7 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
   return [state.projectStages.find(s=>s.id==='a-measure').done,pendingStageChanges.size,__net.writeCalls];
  },[false,0,0]);
  await check('Repeated refresh calls wait for one coalesced follow-up snapshot',async()=>{
-  __net.table='projects';__net.holdReads=true;__reads=[];
+  __net.table='workspace_projects';__net.holdReads=true;__reads=[];
   let firstDone=false,secondDone=false;
   const first=loadAll().then(()=>{firstDone=true});await __tick();
   __db.projects.push({id:'c',name:'Late project',category_id:'arch',status_id:'active'});

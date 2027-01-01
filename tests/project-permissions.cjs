@@ -102,11 +102,35 @@ const root=path.resolve(process.env.TEST_APP_ROOT||path.join(__dirname,'..'));
    return [...result,__permissionCalls[0]];
  },[true,true,true,true,true,0,{p_id:'assigned',p_expected:'2026-07-01T10:00:00Z',p_action:'team',p_team:{main:'architect',second:'designer',members:['lead-designer'],previous:[]}}]);
  await assigned(['finish']);
- await check('Finish alone requires confirmation and only sends status action',()=>{
+ await check('Required handover is last, persists and blocks premature completion',async()=>{
+   const $=id=>document.getElementById(id);
+   window.confirm=()=>true;
+   $('pf-finish').click();
+   const blocked=__permissionCalls.length===0;
+   state.salaryHistory={version:1,employees:[]};
+   const box=$('pf-stages-list').querySelector('[data-source-handover]');
+   const last=box.closest('.stage-item')===$('pf-stages-list').lastElementChild;
+   window.confirm=()=>false;box.click();
+   const cancelled=!handoverConfirmed('assigned');
+   window.confirm=()=>true;box.click();
+   const pending=!handoverConfirmed('assigned');
+   await Promise.all([...pendingStageChanges.values()].map(e=>e.promise));
+   const confirmed=handoverConfirmed('assigned');
+   await loadAll();openProjectSheet('assigned');
+   return [blocked,last,cancelled,pending,confirmed,handoverConfirmed('assigned')];
+ },[true,true,true,true,true,true]);
+ await check('Finish after handover requires confirmation and only sends status action',()=>{
    const $=id=>document.getElementById(id),result=[$('pf-save').hidden,$('project-tab-team').hidden,$('pf-finish').hidden];
    window.confirm=()=>false;$('pf-finish').click();result.push(__permissionCalls.length);
    window.confirm=()=>true;$('pf-finish').click();return [...result,__permissionCalls[0]];
  },[true,true,false,0,{p_id:'assigned',p_expected:'2026-07-01T10:00:00Z',p_action:'finish',p_team:null}]);
+ await assigned(['pdf']);
+ await check('Only assigned leads can print completed projects with PDF rights',()=>{
+    const e=findEmployee(session.employeeId);
+    e.role='Архитектор';openProjectSheet('done');const ordinary=document.getElementById('pf-report-pdf').hidden;
+    e.role='Ведущий дизайнер';openProjectSheet('done');const lead=document.getElementById('pf-report-pdf').hidden;
+    openProjectSheet('site');return [ordinary,lead,!!document.querySelector('[data-source-handover]')];
+ },[true,false,false]);
  await assigned(['money']);
  await check('Read-only money and revocation clear the displayed figures',async()=>{
    const $=id=>document.getElementById(id);$('project-tab-money').click();await new Promise(r=>setTimeout(r,50));

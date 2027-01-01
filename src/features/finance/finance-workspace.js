@@ -102,7 +102,9 @@ function monthActuals(s,workspace,projects){
     const isSalary=r.type==='salary_payment'&&!r.payroll_advance;
     if(isSalary)salary-=cents;else fees-=cents;
     const label=r.payroll_advance?'Аванс за проект':isSalary?'Зарплата':'Гонорар';
-    staffLines.push({...line,name:[label,employees.get(r.payee_employee_id),note].filter(Boolean).join(' · ')});
+    const employeeId=r.payee_employee_id;
+    const employeeName=employees.get(employeeId)||s.salaryHistory?.employees?.find(e=>e.id===employeeId)?.name||'Сотрудник не указан';
+    staffLines.push({...line,employeeId,employeeName,isSalary,name:[label,employeeName,note].filter(Boolean).join(' · ')});
    }else{
     expense-=cents;
     expenseLines.push({...line,name:workspace.company_expense_labels?.[r.id]||note||r.category||typeLabels[r.type]||'Расход'});
@@ -280,45 +282,89 @@ function saveClosedMonth(month,s,totals){
  const ink=[26,47,76],blue=[32,84,150],muted=[84,103,127];
  const type=(size,bold=false,color=ink)=>{doc.setFont('Roboto',bold?'bold':'normal');doc.setFontSize(size);doc.setTextColor(...color);};
  const line=y=>{doc.setDrawColor(217,226,236);doc.line(16,y,194,y);};
+ const groups=new Map();
+ for(const r of totals.staffLines){
+  const key=r.employeeId||null;
+  if(!groups.has(key))groups.set(key,{name:r.employeeName,salary:0,fees:0,rows:[]});
+  const g=groups.get(key);
+  g.rows.push(r);
+  g[r.isSalary?'salary':'fees']+=Math.round(r.amount*100);
+ }
+ const staff=[...groups.values()].sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+ for(const k of ['salary','fees']){
+  if(staff.reduce((v,g)=>v+g[k],0)!==Math.round(totals[k]*100))throw Error('Проверьте выплаты сотрудникам');
+ }
+ const amount=n=>format(n).replace(/ *руб\.$/,'');
+ const fill=(color,h)=>{doc.setFillColor(...color);doc.rect(16,y,178,h,'F');};
  let y;
  function head(){
   type(14,true,blue);doc.text('ARHITTEK',16,17);type(10,false,muted);
-  doc.text('Финансы компании  /  '+period,194,17,{align:'right'});line(22);y=33;
+  doc.text('ФИН / '+month+'     •     '+period,194,17,{align:'right'});line(22);y=28;
  }
- function room(h){if(y+h>275){doc.addPage();head();}}
- function title(label){room(24);type(13,true,blue);doc.text(label,16,y);y+=9;}
- function item(label,value){
-  type(10);const lines=doc.splitTextToSize(String(label).replace(/\s+/g,' '),124);
-  room(Math.min(210,lines.length*5+5));type(10,true);doc.text(format(value),194,y,{align:'right'});
-  for(const part of lines){room(6);type(10);doc.text(part,16,y);y+=5;}
-  line(y-2);y+=4;
+ function next(){doc.addPage();head();}
+ function table(title,labels,widths,rows){
+  function draw(cells,h,header,total,index){
+   if(header||total||index%2)fill(header?ink:total?[222,235,250]:[244,247,251],h);
+   let x=16;
+   cells.forEach((v,i)=>{
+    const right=i>0&&i!==labels.indexOf('Назначение');
+    const bold=header||total||i===cells.length-1;
+    type(header?9:9.5,bold,header?[255,255,255]:total?blue:ink);
+    doc.text(v,x+(right?widths[i]-3:3),y+5.5,{align:right?'right':'left',lineHeightFactor:1.3});
+    x+=widths[i];
+   });
+   y+=h;
+  }
+  function begin(more){
+   type(12,true,blue);doc.text(title+(more?'  /  продолжение':''),16,y+5);y+=8;
+   draw(labels,8,true,false,0);
+  }
+  rows.forEach((row,index)=>{
+   type(9.5,true);
+   const cells=row.map((v,i)=>doc.splitTextToSize(String(v).replace(/\s+/g,' '),widths[i]-6));
+   let left=Math.max(1,...cells.map(v=>v.length));
+   if(!index){
+    if(y+16+Math.min(220,4+4.5*left)>274)next();
+    begin(false);
+   }
+   while(left){
+    if(y+Math.min(226,4+4.5*left)>274){next();begin(true);}
+    const n=Math.min(left,Math.floor((274-y-4)/4.5));
+    draw(cells.map(v=>v.length?v.splice(0,n):['']),4+n*4.5,false,row[0]==='Итого',index);
+    left-=n;
+   }
+  });
+  line(y);y+=6;
  }
- head();type(20,true);doc.text('Отчёт за '+period,16,y);y+=13;
- item('Поступления с учётом возвратов',totals.revenue);
- item('Расходы',totals.expense);
- item('Выплаты сотрудникам',totals.staff);
- for(const [label,value] of [['Зарплаты',totals.salary],['Гонорары и авансы за проекты',totals.fees]]){
-  type(9,false,muted);doc.text('В том числе · '+label,21,y);doc.text(format(value),194,y,{align:'right'});y+=6;
- }
- y+=3;
- item('Выведено',totals.withdrawn);
+ head();type(20,true);doc.text('Финансовый отчёт',16,y+7);
+ type(12,false,muted);doc.text(period,194,y+7,{align:'right'});y+=14;
+ const summary=[['Поступления с учётом возвратов',totals.revenue],['Расходы',totals.expense],['Выплаты сотрудникам',totals.staff],['Выведено',totals.withdrawn]];
  if(month>='2027-01'){
   if(withdrawalBalance(s)===null)throw Error('Нет данных');
-  item('Амортизация за месяц · 5% от поступлений',s.company_amortization.months[month]||0);
+  summary.push(['Амортизация за месяц · 5% от поступлений',s.company_amortization.months[month]||0]);
  }
- type(9,false,muted);doc.text('По стройке учтены только полученные гонорары и их отмены.',16,y);y+=13;
+ table('01   Итоги месяца',['Показатель','Сумма, руб.'],[128,50],summary.map(([k,v])=>[k,amount(v)]));
+ type(9,false,muted);doc.text('По стройке учтены только полученные гонорары и их отмены.',16,y);y+=5;
  const directions=totals.directions.filter(d=>d.amount);
- if(directions.length){title('Поступления по направлениям');for(const d of directions)item(d.name,d.amount);y+=4;}
- for(const [name,lines] of [['Поступления',totals.revenueLines],['Расходы',totals.expenseLines],['Выплаты сотрудникам',totals.staffLines],['Выведено',totals.withdrawalLines]]){
+ if(!directions.length)directions.push({name:'Нет поступлений',amount:0});
+ table('02   Поступления по направлениям',['Направление','Сумма, руб.'],[128,50],directions.map(d=>[d.name,amount(d.amount)]));
+ const employeeRows=staff.map(g=>[g.name,g.rows.length,amount(g.salary/100),amount(g.fees/100),amount((g.salary+g.fees)/100)]);
+ employeeRows.push(['Итого',totals.staffLines.length,amount(totals.salary),amount(totals.fees),amount(totals.staff)]);
+ table('03   Сводка по сотрудникам, руб.',['Сотрудник','Выплат','Зарплата','Гонорары и авансы','Всего'],[51,19,33,42,33],employeeRows);
+ if(y+36>274)next();
+ type(11,true,blue);doc.text('Утверждение отчёта',16,y+5);y+=19;
+ type(10,true);doc.text('Директор',16,y);
+ for(const [x,w,label] of [[45,35,'Подпись'],[86,66,'Фамилия и инициалы'],[158,36,'Дата']]){
+  doc.setDrawColor(...muted);doc.line(x,y,x+w,y);type(8,false,muted);doc.text(label,x+w/2,y+5,{align:'center'});
+ }
+ let section=4;
+ for(const [name,lines,total] of [['Поступления',totals.revenueLines,totals.revenue],['Расходы',totals.expenseLines,totals.expense],['Выплаты сотрудникам',staff.flatMap(g=>g.rows),totals.staff],['Выведено',totals.withdrawalLines,totals.withdrawn]]){
   if(!lines.length)continue;
-  title(name);
-  for(const r of lines){
-   const label=[fmtDate(r.date),r.project,r.name].filter(Boolean).join(' · ');
-   type(10);
-   if(y+Math.min(210,doc.splitTextToSize(label,124).length*5+5)>275){doc.addPage();head();title(name+' · продолжение');}
-   item(label,r.amount);
-  }
-  y+=4;
+  if(section===4)next();
+  if(lines.reduce((sum,r)=>sum+Math.round(r.amount*100),0)!==Math.round(total*100))throw Error('Проверьте итог по разделу '+name);
+  const rows=lines.map(r=>[fmtDate(r.date),[r.project,r.name].filter(Boolean).join(' · '),amount(r.amount)]);
+  rows.push(['Итого','',amount(total)]);
+  table('0'+(section++)+'   '+name,['Дата','Назначение','Сумма, руб.'],[29,106,43],rows);
  }
  const pages=doc.getNumberOfPages();
  for(let i=1;i<=pages;i++){doc.setPage(i);line(280);type(9,false,muted);doc.text('Сформировано '+fmtDate(s.as_of),16,287);doc.text(i+' / '+pages,194,287,{align:'right'});}

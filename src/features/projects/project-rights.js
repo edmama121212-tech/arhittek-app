@@ -3,7 +3,7 @@ function createProjectRights({$,sheet,panels,selectTab}){
  const overlay=$('projectSheetOverlay');
  const actions=document.createElement('div');
  actions.className='pr-actions';
- actions.innerHTML='<button type="button" class="btn btn-secondary" id="pf-report-pdf">Скачать отчёт в PDF</button><button type="button" class="btn btn-secondary" id="pf-finish">Завершить проект</button>';
+ actions.innerHTML='<button type="button" class="btn btn-secondary" id="pf-report-pdf">Скачать отчёт для директора (PDF)</button><button type="button" class="btn btn-secondary" id="pf-finish">Завершить проект</button>';
  $('pf-save').after(actions);
  const report=$('pf-report-pdf'),finish=$('pf-finish');
  const makeView=panel=>{
@@ -22,6 +22,7 @@ function createProjectRights({$,sheet,panels,selectTab}){
    if(isOwner())return key==='pdf';
    const e=findEmployee(session.employeeId);
    if(!e||e.active===false||e.deleted_at||!canSeeProjects()||state.projectMembersDataError||!isProjectMember(p.id))return false;
+   if(key==='pdf'&&!['ведущий архитектор','ведущий дизайнер'].includes(String(e.role||'').trim().toLowerCase()))return false;
    if((key==='team'||key==='finish')&&findStatus(p.status_id)?.name==='Завершён')return false;
    return Array.isArray(e.project_rights)&&e.project_rights.includes(key);
  }
@@ -151,6 +152,7 @@ function createProjectRights({$,sheet,panels,selectTab}){
  async function act(key,values=null){
    const c=context;
    if(working||!same(c)||!allowed(key))return;
+   if(key==='finish'&&!requireHandover(c.id))return;
    if(overviewDirty||key==='finish'&&teamDirty){showToast('Сначала сохраните изменения в карточке или откройте её заново.');return;}
    let warning=key==='finish'?'Завершить проект «'+project().name+'»? Это повлияет на начисления. После завершения исправить карточку сможет владелец.':
      'Сохранить команду? Ставки сохранятся, начисления будут рассчитаны для выбранных исполнителей.';
@@ -165,7 +167,7 @@ function createProjectRights({$,sheet,panels,selectTab}){
      await loadAll();
    }catch(e){
      if(same(c)){
-       showToast(e?.code==='23514'?'Состав команды связан с условиями договора. Обратитесь к владельцу.':e?.code==='40001'?'Карточка изменилась. Откройте её заново.':'Изменения не подтверждены. Обновите карточку и проверьте доступ.');
+       showToast(e?.message?.includes('исходных файлов')?'Обновите этапы и подтвердите передачу исходных файлов':e?.code==='23514'?'Состав команды связан с условиями договора. Обратитесь к владельцу.':e?.code==='40001'?'Карточка изменилась. Откройте её заново.':'Изменения не подтверждены. Обновите карточку и проверьте доступ.');
        await loadAll();
      }
    }finally{
@@ -240,6 +242,12 @@ function saveProjectReadoutPdf(data,showAmounts){
  if(showAmounts&&data.money){
    y+=5;room(55);section('Финансы проекта');
    for(const [label,value] of projectReadoutAmounts(data.money))row(label,value.replace(' ₽',' руб.'));
+ }
+ y+=5;room(43);section('Передача отчёта');
+ for(const role of ['Подготовил','Директор']){
+   type(10,true,navy);doc.text(role,18,y+3);
+   type(9,false,muted);doc.text('________________     ______________________________     ______________',52,y+3);
+   doc.text('Подпись',58,y+8);doc.text('Фамилия и инициалы',97,y+8);doc.text('Дата',161,y+8);y+=14;
  }
  const count=doc.getNumberOfPages();
  for(let i=1;i<=count;i++){

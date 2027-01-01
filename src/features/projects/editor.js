@@ -380,6 +380,8 @@ async function saveProject(services){
   const existingProject = editingProjectId ? state.projects.find(p=>p.id===editingProjectId) : null;
   const draftProject = existingProject ? {...existingProject, category_id: categoryId, price} : {category_id: categoryId, price};
   const isConstr = existingProject ? isConstructionProject(draftProject) : isConstructionCategory(categoryId);
+  if(!isConstr&&findStatus(existingProject?.status_id)?.name!=='Завершён'&&
+     findStatus(document.getElementById('pf-status').value)?.name==='Завершён'&&!requireHandover(editingProjectId))return;
   const directExpensesInput = parseFloat(document.getElementById('pf-expenses').value) || 0;
 
   const payload = {
@@ -529,6 +531,7 @@ async function saveProject(services){
   }catch(e){
     console.error(e);
     if(token===session?.token){
+      if(e?.code==='23514'&&e.message?.includes('исходных файлов')){showToast('Обновите этапы и подтвердите передачу исходных файлов');return;}
       showToast(mainRecordSaved?'Основные данные сохранены. Проверьте команду и бюджет проекта.':'Не удалось подтвердить сохранение проекта. Проверьте список перед повтором.');
     }
   }finally{projectSaveInFlight=false;}

@@ -1,6 +1,20 @@
 // ============================================================
 // ЭТАПЫ ПРОЕКТА
 // ============================================================
+const SOURCE_HANDOVER='Передача исходных файлов на основной компьютер';
+function handoverConfirmed(id){
+ return !!id&&!state.stageDataError&&!pendingStageChanges.has(stageChangeKey(id,SOURCE_HANDOVER,null,true))&&
+   state.projectStages.some(s=>s.project_id===id&&s.name===SOURCE_HANDOVER&&s.done===true);
+}
+function requireHandover(id){
+ if(handoverConfirmed(id))return true;
+ document.getElementById('project-tab-overview')?.click();
+ const el=document.querySelector('#pf-stages-list [data-source-handover]');
+ el?.scrollIntoView({block:'center'});
+ if(el&&!el.disabled)el.focus({preventScroll:true});
+ showToast(!id?'Сначала сохраните проект в работе':state.stageDataError?'Обновите список этапов':pendingStageChanges.has(stageChangeKey(id,SOURCE_HANDOVER,null,true))?'Дождитесь сохранения передачи исходных файлов':'Подтвердите передачу исходных файлов на основной компьютер');
+ return false;
+}
 function projectDisplayStages(proj,dbStages){
   const template = defaultStageNamesForProject(proj); // массив имён или null
   // Находим DB-строку по имени с учётом старых названий
@@ -19,12 +33,17 @@ function projectDisplayStages(proj,dbStages){
     });
   }
   dbStages.forEach(s=>{
-    if(usedIds.has(s.id)) return;
+    if(s.name===SOURCE_HANDOVER||usedIds.has(s.id)) return;
     // старое имя, которое уже показано под новым — пропускаем
     if(template && template.indexOf(STAGE_LEGACY_MAP[s.name]) !== -1 && display.some(d=>d.canonical && d.name===STAGE_LEGACY_MAP[s.name])) return;
     display.push({name:s.name, id:s.id, done:!!s.done, done_at:s.done_at, due_date:s.due_date, canonical:false});
   });
 
+  const source=dbStages.find(s=>s.name===SOURCE_HANDOVER);
+  const closed=proj?.status==='Завершён'||findStatus(proj?.status_id)?.name==='Завершён';
+  if(proj&&!isConstructionProject(proj)&&(source||!closed)){
+    display.push({name:SOURCE_HANDOVER,id:source?.id||null,canonical:true,handover:true,done:source?.done===true,done_at:source?.done_at,closed});
+  }
   return display;
 }
 
@@ -69,13 +88,15 @@ function renderStagesList(projectId){
       : (s.done ? `markStageUndone('${s.id}','${projectId}')` : `markStageDone('${s.id}','${projectId}')`);
     const saving = pendingStageChanges.has(stageChangeKey(projectId,s.name,s.id,s.canonical));
     const key=s.canonical?'template:'+s.name:'stage:'+s.id;
-    const box = `<button type="button" class="app-switch" role="switch" data-stage-key="${escapeHtml(key)}" onclick="${toggleCall}" aria-checked="${!!s.done}" aria-label="${escapeHtml('Этап «'+s.name+'» выполнен')}"></button>`;
+    const locked=s.handover&&(s.closed||saving||(!isAdmin&&!/архитект|дизайнер/i.test(getEmployeeRole()||'')));
+    const box = `<button type="button" ${s.handover?'data-source-handover':''} ${locked?'disabled':''} class="app-switch" role="switch" data-stage-key="${escapeHtml(key)}" onclick="${toggleCall}" aria-checked="${!!s.done}" aria-label="${escapeHtml('Этап «'+s.name+'» выполнен')}"></button>`;
     const delBtn = (isAdmin && !s.canonical && s.id)
       ? `<button class="icon-btn danger" onclick="deleteStage('${s.id}','${projectId}')" title="Удалить этап">🗑</button>` : '';
     return `<div class="list-item stage-item" style="align-items:center;">
       ${box}
       <div style="flex:1; min-width:0;">
         <div class="li-name" style="${s.done ? 'text-decoration:line-through; opacity:0.55;' : ''}">${escapeHtml(s.name)}</div>
+        ${s.handover&&!s.done?'<div class="li-meta" style="white-space:normal">Соберите все материалы проекта на флешку. Скопируйте их на основной компьютер и проверьте, что файлы открываются. Только после этого отметьте этап.</div>':''}
         ${(dueTxt||doneTxt||overdue) ? `<div class="li-meta" style="${overdue ? 'color:var(--red);' : ''}">${dueTxt ? '📅 '+dueTxt : ''}${doneTxt}${overdue ? ' ⚠ просрочен' : ''}</div>` : ''}
         ${saving ? '<div class="li-meta" data-stage-saving="true" role="status">Сохраняется…</div>' : ''}
       </div>
@@ -95,7 +116,7 @@ function beginStageRead(){return {generation:stageWriteGeneration,sequence:++sta
 function stageChangeKey(projectId,name,id,canonical){
   if(canonical===undefined){
     const template=defaultStageNamesForProject(state.projects.find(p=>p.id===projectId));
-    canonical=!!template?.includes(STAGE_LEGACY_MAP[name]||name);
+    canonical=name===SOURCE_HANDOVER||!!template?.includes(STAGE_LEGACY_MAP[name]||name);
   }
   return projectId+':'+(canonical ? 'name:'+(STAGE_LEGACY_MAP[name]||name) : 'id:'+id);
 }
@@ -187,6 +208,7 @@ function saveStageChange(projectId,stage,change){
 }
 function toggleStageByName(projectId,nameEnc,makeDone){
   const name=decodeURIComponent(nameEnc);
+  if(name===SOURCE_HANDOVER&&makeDone&&!confirm('Все материалы проекта скопированы с флешки на основной компьютер и проверены?'))return Promise.resolve();
   const existing=state.projectStages.find(s=>s.project_id===projectId && (s.name===name || STAGE_LEGACY_MAP[s.name]===name));
   if(!existing && !makeDone)return Promise.resolve();
   const stage=existing||{project_id:projectId,name,sort_order:state.projectStages.filter(s=>s.project_id===projectId).length};
@@ -267,6 +289,7 @@ function addStage(projectId){
   if(!session?.isAdmin || !isProjectMember(projectId)){showToast('Нет доступа к добавлению этапов');return Promise.resolve();}
   if(stageAddsInFlight.has(projectId))return stageAddsInFlight.get(projectId);
   const name = document.getElementById('pf-stage-name').value.trim();
+  if(name===SOURCE_HANDOVER){showToast('Этот этап уже есть в конце списка');return;}
   if(!name){ showToast('Введите название этапа'); return; }
   const due_date = document.getElementById('pf-stage-date').value || null;
   const sort_order = state.projectStages.filter(s=>s.project_id===projectId).length;

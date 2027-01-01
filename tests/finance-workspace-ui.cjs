@@ -957,7 +957,10 @@ try{
    const archive={'2026-10':{revenue:100,fee_lines:[{project_id:'build-archive',date:'2026-10-26',amount:100}]}};
    state.companyIncome=[{id:'prev-rent',category:'Аренда помещений',income_date:'2026-11-30',amount:10000}];
    state.companyExpenses=[{id:'prev-gas',expense_date:'2026-11-30',amount:20000,description:'Газ'}];
-   state.ledger=[{type:'salary_payment',amount:12000,entry_date:'2026-11-18'},{type:'fee_payment',amount:5000.25,entry_date:'2026-11-20'}];
+   state.employees.push({id:'alpha',name:'Тест А'},{id:'beta',name:'Тест Б'});
+   state.ledger=[{type:'salary_payment',payee_employee_id:'alpha',amount:10000,entry_date:'2026-11-18'},
+     {type:'salary_payment',payee_employee_id:'beta',amount:2000,entry_date:'2026-11-19'},
+     {type:'fee_payment',payee_employee_id:'alpha',amount:5000.25,entry_date:'2026-11-20'}];
    state.companyExpenses.push({category:'Вывод средств',amount:3400,expense_date:'2026-11-28'});
    state.financialJournal={...j,workspace:{...j.workspace,as_of:'2026-12-01',construction_month:{revenue:0,fee_lines:[]},construction_history:archive}};
    ARHITTEKFinanceWorkspace.render();
@@ -973,6 +976,16 @@ try{
  await previousMonth.locator('[data-month-pdf]').click();
  const file=await pdf;eq(file.suggestedFilename(),'ARHITTEK-Finance-2026-11.pdf');
  eq(fs.readFileSync(await file.path()).subarray(0,5).toString(),'%PDF-');
+ const pdfjs=await import('pdfjs-dist/legacy/build/pdf.mjs');
+ const report=await pdfjs.getDocument({data:new Uint8Array(fs.readFileSync(await file.path()))}).promise;
+ const pdfText=async i=>(await(await report.getPage(i)).getTextContent()).items.map(x=>x.str).join(' ').replace(/\s+/g,' ');
+ const summaryPage=await pdfText(1),paymentsPage=await pdfText(2);
+ eq(summaryPage.includes('Тест А 2 10 000,00 5 000,25 15 000,25'),true);
+ eq(summaryPage.includes('Тест Б 1 2 000,00 0,00 2 000,00'),true);
+ eq(summaryPage.includes('Итого 3 12 000,00 5 000,25 17 000,25'),true);
+ eq(summaryPage.includes('Директор Подпись Фамилия и инициалы Дата'),true);
+ eq(paymentsPage.split('Тест А').length,3);
+ eq(paymentsPage.includes('Зарплата · Тест Б'),true);
  eq(await displayedMinor(previousMonth.locator('[data-archive-metric="expense"] strong')),2000000);
  eq(await previousMonth.locator('[data-archive-metric]').count(),4);
  eq(await displayedMinor(previousMonth.locator('[data-archive-metric="staff"] strong')),1700025);
