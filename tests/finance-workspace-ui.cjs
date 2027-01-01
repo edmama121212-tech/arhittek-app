@@ -121,7 +121,7 @@ try{
    return calls;
   }finally{ARHITTEKBudget.calculate=calculate;}
  }),0);
- const homeLabels=['Поступления','Выплаты','Разница'];
+ const homeLabels=['Поступления','Выплаты'];
  const homeCash=page.locator('#financeWorkspace .fw-overview-title .fw-company-balance strong');
  eq(await page.locator('.studio-money-grid article span').allTextContents(),homeLabels);
  eq(await page.locator('#financeWorkspace button').count(),2);
@@ -264,14 +264,14 @@ try{
   eq(emptyResult[1],0);
   await workspace.locator('[data-fw-tab="more"]').click();
  }
- eq(await page.locator('#financeWorkspace .fw-grid small').allTextContents(),['Поступления','Выплаты','Разница']);
+ eq(await page.locator('#financeWorkspace .fw-grid small').allTextContents(),['Поступления','Выплаты']);
  const cashCases=await page.evaluate(()=>{
   const original={...state},day=financeToday();
   const project={id:'design',name:'Договор',price:50000,advance:0,fee_percent:20,fee_base:'price',employee_id:'worker'};
   const ledger=[],workspace={as_of:day,items:[]};
   try{
    Object.assign(state,{projects:[project],financialProjects:[project],invoices:[],ledger,employees:[{id:'worker',role:'Исполнитель'}],companyIncome:[],companyExpenses:[],financialStatusHistory:[],statuses:[]});
-   const totals=()=>{const {revenue,expense,net,forecast}=ARHITTEKFinanceWorkspace.managementSummary(state,workspace);return [revenue,expense,net,forecast]};
+   const totals=()=>{const {revenue,expense,forecast}=ARHITTEKFinanceWorkspace.managementSummary(state,workspace);return [revenue,expense,forecast]};
    const results=[totals()];
    project.advance=40000;
    ledger.push({id:'receipt',type:'advance',project_id:project.id,amount:40000,entry_date:day});
@@ -289,7 +289,7 @@ try{
    return results;
   }finally{Object.assign(state,original);}
  });
- eq(cashCases,[[0,0,0,40000],[40000,0,40000,0],[40000,0,40000,-2000.35],[40000,4500.35,35499.65,2500],[50000,4500.35,45499.65,-7500]]);
+ eq(cashCases,[[0,0,40000],[40000,0,0],[40000,0,-2000.35],[40000,4500.35,2500],[50000,4500.35,-7500]]);
  await page.locator('#financeWorkspace [data-fw="record-income"]').click();
  const modal=page.locator('#financeWorkspaceModal');
  const amount=modal.locator('[name="amount"]'),paidOn=modal.locator('[name="date"]');
@@ -972,7 +972,8 @@ try{
  await previousMonth.locator('[data-month-pdf]').click();
  const file=await pdf;eq(file.suggestedFilename(),'ARHITTEK-Finance-2026-11.pdf');
  eq(fs.readFileSync(await file.path()).subarray(0,5).toString(),'%PDF-');
- eq(await displayedMinor(previousMonth.locator('[data-archive-metric="net"] strong')),-1000000);
+ eq(await displayedMinor(previousMonth.locator('[data-archive-metric="expense"] strong')),2000000);
+ eq(await previousMonth.locator('[data-archive-metric]').count(),2);
  eq(await homeCash.textContent(),balanceAfter);
  await october.locator(':scope > summary').click();
  eq(await displayedMinor(october.locator('[data-archive-metric="revenue"] strong')),10000);

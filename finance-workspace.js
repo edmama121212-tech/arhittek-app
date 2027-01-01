@@ -345,7 +345,7 @@ function monthActuals(s,workspace,projects){
  }
  const rows=[...directions.entries()].map(([key,value])=>({key,...value}));
  const revenue=rows.reduce((sum,row)=>sum+row.cents,0);
- return {revenue:revenue/100,expense:expense/100,net:(revenue-expense)/100,from,
+ return {revenue:revenue/100,expense:expense/100,from,
   expenseLines,revenueLines:feesVerified?revenueLines.sort((a,b)=>b.date.localeCompare(a.date)):null,
   directions:rows.map(row=>({key:row.key,name:row.label,amount:row.cents/100}))};
 }
@@ -519,7 +519,6 @@ function saveClosedMonth(month,s,totals){
  head();type(20,true);doc.text('Отчёт за '+period,16,y);y+=13;
  item('Поступления с учётом возвратов',totals.revenue);
  item('Выплаты компании',totals.expense);
- item('Разница до вывода средств',totals.net);
  const withdrawals=(state.companyExpenses||[]).filter(r=>!r.deleted_at&&r.category==='Вывод средств'&&String(r.expense_date).slice(0,7)===month);
  item('Вывод средств',withdrawals.reduce((n,r)=>n+Math.round(r.amount*100),0)/100);
  if(month>='2027-01'){
@@ -552,7 +551,7 @@ function fillArchiveMonth(details,workspace,saved){
  const html='<div class="studio-money-grid fw-overview-grid">'+
   card('revenue','Поступления',breakdown('receipts',totals.revenueLines,false))+
   card('expense','Выплаты',breakdown('expenses',totals.expenseLines,false))+
-  card('net','Разница')+'</div>'+(month>='2027-01'&&workspace.company_amortization?row('Амортизация · 5%',workspace.company_amortization.months?.[month]||0):'')+incomeByDirection(totals,'fw-income-'+month)+
+  '</div>'+(month>='2027-01'&&workspace.company_amortization?row('Амортизация · 5%',workspace.company_amortization.months?.[month]||0):'')+incomeByDirection(totals,'fw-income-'+month)+
   '<button type="button" class="btn btn-secondary" data-month-pdf>Скачать отчёт в PDF</button>';
  body.onclick=e=>{
   if(!e.target.closest('[data-month-pdf]'))return;
@@ -606,7 +605,7 @@ function financeHome(root, retainHeadingFocus){
   card('revenue','Поступления','С учётом авансов и возвратов',totals?.revenueLines===null
    ?'<small>Обновите данные для просмотра всех поступлений.</small>':breakdown('receipts',totals?.revenueLines,receipts.open))+
   card('expense','Выплаты','Проектирование и общие расходы',recordExpense+breakdown('expenses',totals?.expenseLines,expenses.open))+
-  card('net','Разница',totals?amount(totals.revenue)+' − '+amount(totals.expense)+' за месяц. Без вывода средств и амортизации.':'Поступления за вычетом выплат')+'</div>'+
+  '</div>'+
   incomeByDirection(totals)+
   (verified&&workspace?.active?'<div class="fw-review-link">'+btn('Проверить учёт','review')+'</div>':'')+
   (pending()?'<div class="fw-warning">Проверьте результат последней операции. '+btn('Проверить','retry')+'</div>':'')+
@@ -668,7 +667,7 @@ function render(){
     group('Найти операцию',navigate('history','История операций')+navigate('review','Проверить учёт')+(zero?navigate('archive','Архив до начала учёта'):''))+
     group('Запланировать',navigate('calendar','Платёжный календарь')+navigate('forecast','Прогноз по проектам'))+
     group('Настроить',navigate('accounts',names.accounts)+navigate('settings','Регулярные платежи'))+'</div>';
-   html+='<details class="fw-card fw-report" data-fw-section="month-report"><summary>Отчёт за месяц</summary><div class="fw-grid">'+kpi('Поступления',m.revenue,'Оплаты клиентов, авансы и другие поступления за '+period+' за вычетом возвратов.')+kpi('Выплаты',m.expense,'Фактические оплаты компании и проектного отдела за тот же период.')+kpi('Разница',m.net,'Поступления за вычетом выплат.')+'</div></details>';
+   html+='<details class="fw-card fw-report" data-fw-section="month-report"><summary>Отчёт за месяц</summary><div class="fw-grid">'+kpi('Поступления',m.revenue,'Оплаты клиентов, авансы и другие поступления за '+period+' за вычетом возвратов.')+kpi('Выплаты',m.expense,'Фактические оплаты компании и проектного отдела за тот же период.')+'</div></details>';
   }else{
    const m=managementSummary(state,s);
    html+='<article class="fw-card"><h2>Итого по проектам</h2>'+row('Ожидаемый чистый остаток',m.forecast)+'<p>По всем срокам, включая договоры без графика оплаты.</p></article>';
@@ -1257,7 +1256,7 @@ style.textContent += `
 #financeWorkspace .fw-group button + button{border-top:1px solid var(--line)}
 #financeWorkspace .fw-group button::after{content:'';width:7px;height:7px;border:solid var(--blue);border-width:1.5px 1.5px 0 0;transform:rotate(45deg);margin-right:3px;flex:none}
 #financeWorkspace .fw-group button:disabled{opacity:.45;cursor:default}
-#financeWorkspace .fw-report .fw-grid{margin-top:14px;grid-template-columns:repeat(3,minmax(0,1fr))}
+#financeWorkspace .fw-report .fw-grid{margin-top:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(max-width:740px){#financeWorkspace .fw-report .fw-grid{grid-template-columns:1fr}}
 
 #financeWorkspace .fw-direction-income{background:var(--card);border:1px solid var(--line);border-radius:18px;margin-top:16px;padding:clamp(16px,2.5vw,26px)}
@@ -1296,7 +1295,7 @@ style.textContent += `
 #financeWorkspace .fw-overview-title h1{grid-area:heading;margin:0;font-size:clamp(1.55rem,3vw,2.1rem);color:var(--text)}
 #financeWorkspace .fw-overview-title p{grid-area:period;text-align:right;margin:0;color:var(--text-dim);font-size:.92rem}
 #financeWorkspace .fw-overview-title p::first-letter{text-transform:uppercase}
-#financeWorkspace .fw-overview-grid{max-width:none;margin:0;display:grid;align-items:start;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#financeWorkspace .fw-overview-grid{max-width:none;margin:0;display:grid;align-items:start;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 #financeWorkspace .fw-overview-grid article{aspect-ratio:auto;min-width:0;min-height:148px;justify-content:flex-start;gap:10px;padding:clamp(16px,2.5vw,26px);border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--text);font:inherit}
 #financeWorkspace .fw-overview-grid span{font-size:1rem;font-weight:600;line-height:1.35}
 #financeWorkspace .fw-overview-grid strong{font-variant-numeric:tabular-nums;font-size:clamp(1.45rem,3vw,2.45rem);letter-spacing:-.03em;line-height:1.15;overflow-wrap:anywhere}

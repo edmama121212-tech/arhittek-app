@@ -19,41 +19,41 @@ const cases = [
       entry('project_expense',8000,{project_id:'build-qa'}),entry('client_refund',83,{project_id:'build-qa'}),
       income(207.02,{category:'Аренда помещений'}),income(10),entry('income',12.15,{project_id:'missing-project'}),
       entry('income',47.12,{project_id:'archived-land'}),expense(200.10)],
-    expected:[6062.62,200.10,5862.52],
+    expected:[6062.62,200.10],
     breakdown:{'Дизайн интерьера':924.92,'Архитектурное решение':1111.11,'Ландшафтный дизайн':47.12,
       'Дизайн мебели':250.25,'Полученный гонорар':3500.05,'Аренда помещений':207.02,'Прочие поступления':22.15}},
   { task:'Платёж долга компании виден в расходах, накладная объекта остаётся в строительстве',labels:{'qa-0':'Возврат долгов'},
-    rows:[expense(400000,{description:'Платёж по календарю'}),entry('project_expense',8000,{project_id:'build-qa'})],expected:[0,400000,-400000]},
+    rows:[expense(400000,{description:'Платёж по календарю'}),entry('project_expense',8000,{project_id:'build-qa'})],expected:[0,400000]},
   { task:'Длинный список оплаченных расходов прокручивается внутри карточки', longExpenses:true,
     rows:Array.from({length:18},(_,i)=>expense((i+1)*100,{expense_date:'2026-11-'+String(i+1).padStart(2,'0'),description:'Печать комплекта '+(i+1)})),
-    expected:[0,17100,-17100] },
+    expected:[0,17100] },
   { task:'Одинаковые гонорары и отмена показывают все движения даже при нулевой выручке',cancelledFees:true,
     construction:{revenue:0,expense:0,fee_lines:[{project_id:'build-qa',date:'2026-11-11',amount:50},
       {project_id:'build-qa',date:'2026-11-11',amount:50},{project_id:'build-qa',date:'2026-11-12',amount:-100}]},
-    rows:[],expected:[0,0,0]},
+    rows:[],expected:[0,0]},
   { task:'Длинные списки поступлений и расходов работают независимо',longReceipts:true,
-    rows:Array.from({length:18},(_,i)=>[income(i+1,{description:'Аренда '+i}),expense(i+9)]).flat(),expected:[171,315,-144]},
-  { task:'Направления без выручки показывают ноль',rows:[],expected:[0,0,0] },
-  { task:'Офисная аренда при отсутствии продаж', rows:[expense(55000.05)], expected:[0,55000.05,-55000.05] },
-  { task:'Возврат заказчику после аванса', rows:[entry('advance',39000),entry('client_refund',4000.25)], expected:[34999.75,0,34999.75] },
-  { task:'Возврат по договору прошлого месяца', rows:[entry('advance',12000,{entry_date:'2026-10-31'}),entry('client_refund',8000)], expected:[-8000,0,-8000] },
-  { task:'Оклад и гонорар в день поступления', rows:[income(50000),entry('salary_payment',35000),entry('fee_payment',1550.98)], expected:[50000,36550.98,13449.02] },
-  { task:'Строительные деньги и оплата студии', rows:[entry('construction_budget',100000,{project_id:'build-qa'}),entry('expense',8000,{project_id:'build-qa'}),income(2300)], expected:[2300,0,2300] },
-  { task:'Сверка баланса компании и обычный расход', rows:[income(10000,{category:'Корректировка резерва (+)'}),expense(2000,{description:'[cash:adjustment] пересчёт'}),expense(503)], expected:[0,503,-503] },
-  { task:'Вывод собственника отдельно от хозяйственных расходов', rows:[entry('withdrawal',19000),expense(800,{category:'Вывод средств'}),income(1000)], expected:[1000,0,1000] },
-  { task:'Перенос старых расходов и сегодняшняя оплата проекта',rows:[entry('project_expense',10000,{description:'Ранее внесённые расходы'}),entry('project_expense',1300.35)],expected:[0,1300.35,-1300.35] },
+    rows:Array.from({length:18},(_,i)=>[income(i+1,{description:'Аренда '+i}),expense(i+9)]).flat(),expected:[171,315]},
+  { task:'Направления без выручки показывают ноль',rows:[],expected:[0,0] },
+  { task:'Офисная аренда при отсутствии продаж', rows:[expense(55000.05)], expected:[0,55000.05] },
+  { task:'Возврат заказчику после аванса', rows:[entry('advance',39000),entry('client_refund',4000.25)], expected:[34999.75,0] },
+  { task:'Возврат по договору прошлого месяца', rows:[entry('advance',12000,{entry_date:'2026-10-31'}),entry('client_refund',8000)], expected:[-8000,0] },
+  { task:'Оклад и гонорар в день поступления', rows:[income(50000),entry('salary_payment',35000),entry('fee_payment',1550.98)], expected:[50000,36550.98] },
+  { task:'Строительные деньги и оплата студии', rows:[entry('construction_budget',100000,{project_id:'build-qa'}),entry('expense',8000,{project_id:'build-qa'}),income(2300)], expected:[2300,0] },
+  { task:'Сверка баланса компании и обычный расход', rows:[income(10000,{category:'Корректировка резерва (+)'}),expense(2000,{description:'[cash:adjustment] пересчёт'}),expense(503)], expected:[0,503] },
+  { task:'Вывод собственника отдельно от хозяйственных расходов', rows:[entry('withdrawal',19000),expense(800,{category:'Вывод средств'}),income(1000)], expected:[1000,0] },
+  { task:'Перенос старых расходов и сегодняшняя оплата проекта',rows:[entry('project_expense',10000,{description:'Ранее внесённые расходы'}),entry('project_expense',1300.35)],expected:[0,1300.35] },
   { task:'Сверка кассы 14 ноября и полученный 6 ноября аванс за ландшафтный проект', start:'2026-11-14',
     rows:[entry('advance',50000,{project_id:'land-qa',entry_date:'2026-11-06'}),expense(3000,{expense_date:'2026-11-01',description:'Печать проекта'}),
       entry('advance',50000,{project_id:'land-qa',received_before_start:true}),expense(2500,{expense_date:'2026-10-31'})],
-    expected:[50000,3000,47000],landscape:50000,expenseBeforeOpening:'Печать проекта' },
+    expected:[50000,3000],landscape:50000,expenseBeforeOpening:'Печать проекта' },
   { task:'Нулевой старт 15 ноября сохраняет весь месяц в отчёте', mode:'zero',start:'2026-11-15',
     rows:[income(14999,{income_date:'2026-11-14'}),income(1500,{income_date:'2026-11-15'}),entry('advance',8000,{received_before_start:true}),
       entry('project_expense',250,{entry_date:'2026-11-01',description:'Доставка образцов'})],
-    expected:[16499,250,16249],expenseBeforeOpening:'Доставка образцов' },
+    expected:[16499,250],expenseBeforeOpening:'Доставка образцов' },
   { task:'Первый день месяца и запланированный нулевой старт',day:'2026-11-01',mode:'zero',start:'2026-11-15',active:false,
     rows:[entry('advance',7500,{entry_date:'2026-11-01'}),expense(500,{expense_date:'2026-11-01'}),expense(350,{expense_date:'2026-11-02'})],
-    expected:[7500,500,7000] },
-  { task:'Оплата будущей датой и аннулированный расход', rows:[expense(1999,{expense_date:'2026-11-20'}),expense(300,{deleted_at:day}),income(1500,{income_date:'2026-11-01'})], expected:[1500,0,1500] }
+    expected:[7500,500] },
+  { task:'Оплата будущей датой и аннулированный расход', rows:[expense(1999,{expense_date:'2026-11-20'}),expense(300,{deleted_at:day}),income(1500,{income_date:'2026-11-01'})], expected:[1500,0] }
 ];
 
 function seed({rows,start,mode='reconciled',active=true,day,construction,labels}) {
@@ -104,8 +104,8 @@ async function run(browser, spec, index) {
     if(spec.active===false)assert.match(await workspace.getByRole('status').innerText(),/Учёт остатка начнётся/);
     const report=workspace.locator('.fw-overview-grid');
     const cards=report.locator('article[data-metric]');
-    assert.deepEqual(await cards.evaluateAll(items=>items.map(el=>el.dataset.metric)),['revenue','expense','net']);
-    assert.deepEqual(await cards.locator(':scope > span').allTextContents(),['Поступления','Выплаты','Разница']);
+    assert.deepEqual(await cards.evaluateAll(items=>items.map(el=>el.dataset.metric)),['revenue','expense']);
+    assert.deepEqual(await cards.locator(':scope > span').allTextContents(),['Поступления','Выплаты']);
     const actual=(await cards.locator(':scope > strong').allTextContents()).map(parseRubles);
     assert.deepEqual(actual,spec.expected,spec.task);
     const table=workspace.getByRole('table',{name:'Поступления по направлениям'});
@@ -229,7 +229,7 @@ async function run(browser, spec, index) {
     }
     const total=lines.reduce((sum,[,value])=>sum+Math.round(parseRubles(value)*100),0)/100;
     assert.equal(total,spec.expected[0]);
-    assert.equal(Math.round(total*100)-Math.round(actual[1]*100),Math.round(actual[2]*100));
+    assert.equal(await report.locator('[data-metric]').count(),2);
     if(spec.breakdown)assert.deepEqual(amounts,spec.breakdown);
     if(!spec.rows.length)assert.ok(lines.length===5&&Object.values(amounts).every(n=>n===0));
     assert.ok(await table.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
@@ -242,7 +242,7 @@ async function run(browser, spec, index) {
       await page.evaluate(()=>{state.financialDataReady=false;ARHITTEKFinanceWorkspace.render();});
       assert.equal(await table.count(),0);
       assert.equal(await receipts.count(),0);
-      assert.deepEqual(await cards.locator(':scope > strong').allTextContents(),['—','—','—']);
+      assert.deepEqual(await cards.locator(':scope > strong').allTextContents(),['—','—']);
       assert.equal(await balance.innerText(),'—');
       await page.evaluate(()=>{state.financialDataReady=true;ARHITTEKFinanceWorkspace.render();});
       assert.equal(parseRubles(await rent.innerText()),208.07);
@@ -272,8 +272,8 @@ async function run(browser, spec, index) {
       return {columns:new Set(boxes.map(b=>Math.round(b.x))).size,visibleOrder,fits,pageFits:document.documentElement.scrollWidth<=innerWidth+1,
         cashAbove:cash.bottom<=Math.min(...boxes.map(b=>b.top))+1,cashCentered:Math.abs(cash.left+cash.width/2-heading.left-heading.width/2)<=1};
     });
-    assert.equal(layout.columns,width===390?1:3);
-    assert.deepEqual(layout.visibleOrder,['revenue','expense','net']);
+    assert.equal(layout.columns,width===390?1:2);
+    assert.deepEqual(layout.visibleOrder,['revenue','expense']);
     assert.ok(layout.fits && layout.pageFits && layout.cashAbove,JSON.stringify(layout));
     if(width===1280)assert.ok(layout.cashCentered,JSON.stringify(layout));
     if(output)await report.screenshot({path:path.join(output,'month-'+index+'.png')});
