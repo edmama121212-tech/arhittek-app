@@ -244,7 +244,7 @@ async function main(){
     await expand();
     const metrics=(await summary.locator('.ec-metrics').innerText()).replace(/\s/g,'');
     assert.match(metrics,/Остатокповсейсмете1399[,.]80₽/);
-    assert.match(metrics,/Превышениеотдельныхэтапов0₽/);
+    assert.equal(await summary.locator('.ec-metrics>div').count(),3);
     assert.equal(await summary.getByText('Другой объект').count(),0);
     assert.match((await group.innerText()).replace(/\s/g,''),/120[,.]05/);
     await group.click();

@@ -11,7 +11,7 @@
 #estimateControl .ec-green{color:#137358}
 :is(#estimateControl,#estimateDialog) .ec-head,.ec-entry,.ec-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 :is(#estimateControl,#estimateDialog) .ec-head>strong{font-size:16px;letter-spacing:-.3px}
-#estimateControl .ec-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:14px 0 9px}
+#estimateControl .ec-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0 9px}
 #estimateControl .ec-metrics b{display:block;font-size:clamp(14px,2.1cqw,19px);letter-spacing:-.3px}
 :is(#estimateControl,#estimateDialog) :is(small,.ec-note,.ec-legend){display:block;font:400 12px/1.5 Inter,Arial,sans-serif;color:var(--ec-dim)}
 :is(#estimateControl,#estimateDialog) .ec-note{margin:6px 0}
@@ -49,6 +49,7 @@
 #estimateDialog .ec-order-item label{margin:0}
 @container(max-width:625px){
   #estimateControl .ec-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  #estimateControl .ec-metrics>div:last-child{grid-column:1/-1}
   #estimateControl .ec-row{grid-template-columns:1fr 1fr;gap:3px 6px}
   #estimateControl .ec-cols{display:none}
   #estimateControl .ec-group:first-of-type{margin-top:10px}
