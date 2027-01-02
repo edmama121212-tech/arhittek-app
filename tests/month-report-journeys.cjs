@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require('playwright');
+const { chromium, webkit } = require('playwright');
 
 const root = path.resolve(__dirname, '..');
 const output = process.env.REPORT_EVIDENCE;
@@ -103,7 +103,7 @@ async function run(browser, spec, index) {
     const period=(await workspace.locator('.fw-overview-title > p').innerText()).replace(/\s+/gu,' ');
     assert.equal(period,spec.day==='2026-11-01'?'1 ноября 2026 г.':'1–19 ноября 2026 г.');
     if(spec.active===false)assert.match(await workspace.getByRole('status').innerText(),/Учёт остатка начнётся/);
-    const report=workspace.locator('.fw-overview-grid');
+    const report=workspace.locator('.fw-overview-grid').first();
     const cards=report.locator('article[data-metric]');
     assert.deepEqual(await cards.evaluateAll(items=>items.map(el=>el.dataset.metric)),['revenue','expense','staff','withdrawn']);
     assert.deepEqual(await cards.locator(':scope > span').allTextContents(),['Поступления','Расходы','Выплаты сотрудникам','Выведено']);
@@ -122,6 +122,33 @@ async function run(browser, spec, index) {
     assert.ok(await table.locator('tbody[aria-label="Проектирование"]').count());
     assert.ok(await table.locator('tbody[aria-label="Строительство"]').count());
     if(spec.landscape)assert.equal(amounts['Ландшафтный дизайн'],spec.landscape);
+    if(index===0){
+      const projects=workspace.locator('.fw-project-month[aria-labelledby="fw-project-current"]');
+      assert.equal(await projects.count(),1);
+      assert.equal(await projects.locator('[data-project-metric="completed"] h3 strong').innerText(),'0');
+      assert.equal(await projects.locator('[data-project-metric="working"] h3 strong').innerText(),'5');
+      assert.deepEqual(await projects.locator('[data-project-metric="working"] li').allTextContents(),
+        ['QA arch','QA design','QA build','QA furnitureДизайн мебели','QA landЛандшафтный дизайн']);
+      const october=workspace.locator('[data-archive-month="2026-10"]');
+      await october.locator('summary').click();
+      assert.equal(await october.locator('[data-project-metric="working"] h3 strong').innerText(),'0');
+      await october.locator('summary').click();
+      for(const size of [{width:320,height:844},{width:390,height:844},{width:430,height:844},
+        {width:844,height:390},{width:1280,height:844}]){
+        await page.setViewportSize(size);
+        assert.ok(await projects.evaluate(section=>{
+          const columns=[...section.querySelectorAll('.fw-project-column')];
+          const sectionBox=section.getBoundingClientRect();
+          return document.documentElement.scrollWidth<=document.documentElement.clientWidth+1 &&
+            section.scrollWidth<=section.clientWidth+1 && columns.every(column=>{
+              const box=column.getBoundingClientRect();
+              return box.left>=sectionBox.left-1&&box.right<=sectionBox.right+1&&
+                column.scrollWidth<=column.clientWidth+1;
+            });
+        }),`Project report overflow at ${size.width}x${size.height}`);
+      }
+      await page.setViewportSize({width,height:844});
+    }
     const receipts=report.locator('[data-metric=revenue] .fw-company-receipts');
     if(!spec.expected[0]&&!spec.cancelledFees)assert.equal(await receipts.count(),0);
     else{
@@ -293,7 +320,8 @@ async function run(browser, spec, index) {
   } finally { await context.close(); }
 }
 (async()=>{
-  const browser=await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE||undefined,args:['--no-sandbox']});
+  const browserType=process.env.REPORT_BROWSER==='webkit'?webkit:chromium;
+  const browser=await browserType.launch(browserType===webkit?{}:{executablePath:process.env.BROWSER_EXECUTABLE||undefined,args:['--no-sandbox']});
   try {
     if(output)fs.mkdirSync(output,{recursive:true});
     const build=crypto.createHash('sha256').update(fs.readFileSync(path.join(root,'index.html'))).update(fs.readFileSync(path.join(root,'finance-workspace.js'))).update(fs.readFileSync(path.join(root,'cash-finance.js'))).digest('hex').slice(0,16);

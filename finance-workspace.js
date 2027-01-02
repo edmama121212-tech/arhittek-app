@@ -485,22 +485,91 @@ function restoreBreakdown(root,key,saved){
  panel.open=saved?.open===true;
  if(panel.open&&Number.isFinite(saved.scrollTop))panel.querySelector('ul').scrollTop=saved.scrollTop;
 }
+const projectDirections=['Архитектура','Дизайн интерьера','Строительство','Другие'];
+function projectDirection(project){
+ const category=(state.categories||[]).find(item=>item.id===project.category_id);
+ const name=String(category?.name||'').toLocaleLowerCase('ru');
+ if(isConstructionCategory(project.category_id))return 'Строительство';
+ if(name.includes('архитект'))return 'Архитектура';
+ if(name.includes('интерьер'))return 'Дизайн интерьера';
+ return 'Другие';
+}
+function projectEventDay(value){
+ if(!value)return '';
+ const date=String(value);
+ if(/^\d{4}-\d{2}-\d{2}$/.test(date))return date;
+ const timestamp=new Date(value);
+ return Number.isFinite(timestamp.getTime())?ARHITTEKCash.day(timestamp):'';
+}
+function projectMonthStatistics(asOf){
+ const month=asOf.slice(0,7),projects=getFinancialProjects();
+ const statuses=new Map((state.statuses||[]).map(status=>[status.id,status.name]));
+ const doneIds=new Set([...statuses].filter(([,name])=>name==='Завершён').map(([id])=>id));
+ const workingId=[...statuses].find(([,name])=>name==='В процессе')?.[0];
+ const changes=new Map();
+ for(const event of state.financialStatusHistory||[]){
+  if(!event.changes?.status_id||!projectEventDay(event.created_at))continue;
+  if(!changes.has(event.entity_id))changes.set(event.entity_id,[]);
+  changes.get(event.entity_id).push(event);
+ }
+ for(const rows of changes.values())rows.sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
+ const completed=[],working=[];
+ for(const project of projects){
+  const created=projectEventDay(project.created_at||project.start_date);
+  if(!created||created>asOf)continue;
+  const rows=changes.get(project.id)||[];
+  const completionRows=rows.filter(event=>doneIds.has(event.changes.status_id.new)&&
+   event.changes.status_id.old!==event.changes.status_id.new);
+  const completedThisMonth=completionRows.some(event=>{
+   const day=projectEventDay(event.created_at);
+   return day<=asOf&&day.slice(0,7)===month;
+  });
+  const legacyCompletion=!completionRows.length&&doneIds.has(project.status_id)?
+   projectEventDay(project.completed_at||ARHITTEKBudget.completionDate(state,project)):'';
+  if(completedThisMonth||legacyCompletion.slice(0,7)===month)completed.push(project);
+  const deleted=projectEventDay(project.deleted_at);
+  if(deleted&&deleted<=asOf)continue;
+  let statusId=project.status_id;
+  for(const event of rows){
+   if(projectEventDay(event.created_at)>asOf)statusId=event.changes.status_id.old;
+  }
+  if(!rows.length&&doneIds.has(statusId)&&projectEventDay(project.completed_at)>asOf)statusId=workingId;
+  if(statuses.get(statusId)==='В процессе')working.push(project);
+ }
+ const group=items=>projectDirections.map(name=>({name,projects:items.filter(project=>projectDirection(project)===name)
+  .sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ru'))}));
+ return {completed:group(completed),working:group(working),completedCount:completed.length,workingCount:working.length};
+}
+function projectMonthReport(asOf,heading,current=false){
+ const report=projectMonthStatistics(asOf);
+ const categoryName=project=>state.categories?.find(category=>category.id===project.category_id)?.name||'Без направления';
+ const column=(kind,title,count,groups)=>'<article class="fw-project-column" data-project-metric="'+kind+'"><h3>'+title+
+  ' <strong>'+count+'</strong></h3>'+groups.map(group=>'<div class="fw-project-direction"><div class="fw-project-direction-title">'+
+  '<span>'+group.name+'</span><strong>'+group.projects.length+'</strong></div>'+
+  (group.projects.length?'<ul>'+group.projects.map(project=>'<li>'+esc(project.name||'Без названия')+
+   (group.name==='Другие'?'<small>'+esc(categoryName(project))+'</small>':'')+'</li>').join('')+'</ul>':'')+'</div>').join('')+'</article>';
+ return '<section class="fw-project-month" aria-labelledby="'+heading+'"><h2 id="'+heading+'">Проекты за месяц</h2>'+
+  '<p>Завершено за месяц и осталось в работе '+(current?'на '+esc(fmtDate(asOf)):'на конец месяца')+'.</p>'+
+  '<div class="fw-project-month-grid">'+column('completed','Завершено',report.completedCount,report.completed)+
+  column('working','В работе',report.workingCount,report.working)+'</div>'+ 
+  '<p class="fw-project-note">В работе — проекты со статусом «В процессе». Замороженные проекты не учитываются.</p></section>';
+}
 function pastMonths(workspace){
- if(!workspace?.construction_history)return [];
+ if(!workspace?.as_of)return [];
  const current=workspace.as_of.slice(0,7);
  const [year,month]=current.split('-').map(Number);
  const previous=new Date(Date.UTC(year,month-1,0)).toISOString().slice(0,7);
  const activity=ARHITTEKCash.cashEvents(state).map(event=>String(event.date).slice(0,7));
- // Include closed months without activity, even if the cash journal has no rows.
+ const projectDates=getFinancialProjects().map(project=>projectEventDay(project.created_at||project.start_date).slice(0,7));
+ const statusDates=(state.financialStatusHistory||[]).map(event=>projectEventDay(event.created_at).slice(0,7));
  const start=(workspace.start_date||'').slice(0,7);
- if(/^20\d\d-(0[1-9]|1[0-2])$/.test(start)){
-  for(let m=start;m<current;){
-   activity.push(m);const [y,n]=m.split('-').map(Number);
-   m=new Date(Date.UTC(y,n,1)).toISOString().slice(0,7);
-  }
- }
- return [...new Set([previous,...activity,...Object.keys(workspace.construction_history)])]
-  .filter(key=>/^\d{4}-(0[1-9]|1[0-2])$/.test(key)&&key<current).sort().reverse();
+ const keys=[previous,start,...activity,...Object.keys(workspace.construction_history||{}),...projectDates,...statusDates]
+  .filter(key=>/^\d{4}-(0[1-9]|1[0-2])$/.test(key)&&key<current).sort();
+ if(!keys.length)return [];
+ const result=[];
+ for(let date=new Date(keys[0]+'-01T12:00:00Z');date.toISOString().slice(0,7)<current;date.setUTCMonth(date.getUTCMonth()+1))
+  result.push(date.toISOString().slice(0,7));
+ return result.reverse();
 }
 function financeArchive(workspace){
  const months=pastMonths(workspace);
@@ -613,7 +682,7 @@ function fillArchiveMonth(details,workspace,saved){
  const asOf=new Date(Date.UTC(year,number,0)).toISOString().slice(0,10);
  const totals=monthActuals(state,{as_of:asOf,
   construction_direct_fee_ids:workspace.construction_direct_fee_ids,
-  construction_month:workspace.construction_history[month]||{revenue:0,fee_lines:[]}},getFinancialProjects());
+  construction_month:workspace.construction_history?.[month]||{revenue:0,fee_lines:[]}},getFinancialProjects());
  const body=details.querySelector('[data-archive-report]');
  const card=(metric,title,list='')=>'<article data-archive-metric="'+metric+'"><span>'+title+'</span><strong>'+
   homeMoney.format(totals[metric])+'</strong>'+list+'</article>';
@@ -622,7 +691,8 @@ function fillArchiveMonth(details,workspace,saved){
   card('expense','Расходы',breakdown('expenses',totals.expenseLines,false))+
   card('staff','Выплаты сотрудникам','<small>'+staffDetails(totals)+'</small>'+breakdown('staff',totals.staffLines,false))+
   card('withdrawn','Выведено',breakdown('withdrawn',totals.withdrawalLines,false))+
-  '</div>'+(month>='2027-01'&&workspace.company_amortization?row('Амортизация · 5%',workspace.company_amortization.months?.[month]||0):'')+incomeByDirection(totals,'fw-income-'+month)+
+  '</div>'+(month>='2027-01'&&workspace.company_amortization?row('Амортизация · 5%',workspace.company_amortization.months?.[month]||0):'')+
+  incomeByDirection(totals,'fw-income-'+month)+projectMonthReport(asOf,'fw-project-'+month)+
   '<button type="button" class="btn btn-secondary" data-month-pdf>Скачать отчёт в PDF</button>';
  body.onclick=e=>{
   if(!e.target.closest('[data-month-pdf]'))return;
@@ -683,6 +753,7 @@ function financeHome(root, retainHeadingFocus){
   card('withdrawn','Выведено','Вывод средств с баланса компании',breakdown('withdrawn',totals?.withdrawalLines,withdrawn.open))+
   '</div>'+
   incomeByDirection(totals)+
+  (verified?projectMonthReport(day,'fw-project-current',true):'')+
   (verified&&workspace?.active?'<div class="fw-review-link">'+btn('Проверить учёт','review')+'</div>':'')+
   (pending()?'<div class="fw-warning">Проверьте результат последней операции. '+btn('Проверить','retry')+'</div>':'')+
   (verified?financeArchive(workspace):'');
@@ -704,7 +775,7 @@ function financeHome(root, retainHeadingFocus){
  for(const details of archiveToggles()){
   const saved=archiveStates.get(details.dataset.archiveMonth);
   if(saved){details.open=true;fillArchiveMonth(details,workspace,saved);}
-  details.addEventListener('toggle',()=>{const current=snapshot();if(current?.construction_history)fillArchiveMonth(details,current);});
+  details.addEventListener('toggle',()=>{const current=snapshot();if(current)fillArchiveMonth(details,current);});
   if(details.dataset.archiveMonth===focusedArchive)details.querySelector('summary')?.focus({preventScroll:true});
  }
  if(focusSelector)root.querySelector(focusSelector)?.focus({preventScroll:true});
@@ -1390,9 +1461,25 @@ style.textContent += `
 #financeWorkspace .fw-archive-month [data-archive-report]{padding:12px}
 #financeWorkspace .fw-archive-month .fw-overview-grid article{min-height:0;padding:14px}
 #financeWorkspace .fw-archive-month h3{margin:0 0 8px;font-size:1rem}
+#financeWorkspace .fw-project-month{background:var(--card);border:1px solid var(--line);border-radius:18px;margin-top:16px;padding:clamp(16px,2.5vw,26px);min-width:0}
+#financeWorkspace .fw-project-month h2{font-size:1.15rem;margin:0 0 5px}
+#financeWorkspace .fw-project-month>p{margin:0 0 14px;color:var(--text-dim);font-size:.85rem;line-height:1.45}
+#financeWorkspace .fw-project-month-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+#financeWorkspace .fw-project-column{min-width:0;border:1px solid var(--line);border-radius:12px;padding:14px}
+#financeWorkspace .fw-project-column h3{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:1rem;margin:0 0 9px}
+#financeWorkspace .fw-project-column h3 strong{font-size:1.45rem;font-variant-numeric:tabular-nums}
+#financeWorkspace .fw-project-direction{border-top:1px solid var(--line);padding:9px 0}
+#financeWorkspace .fw-project-direction-title{display:flex;justify-content:space-between;gap:12px;font-size:.92rem;font-weight:600}
+#financeWorkspace .fw-project-direction-title strong{font-variant-numeric:tabular-nums}
+#financeWorkspace .fw-project-direction ul{list-style:none;padding:0 0 0 12px;margin:6px 0 0;max-height:210px;overflow:auto;overscroll-behavior:contain}
+#financeWorkspace .fw-project-direction li{padding:5px 0;line-height:1.35;overflow-wrap:anywhere}
+#financeWorkspace .fw-project-direction li+li{border-top:1px solid var(--line)}
+#financeWorkspace .fw-project-direction li small{display:block;color:var(--text-dim)}
+#financeWorkspace .fw-project-month .fw-project-note{margin:12px 0 0}
 @media(max-width:600px){
  #financeWorkspace .fw-overview-title{grid-template-columns:1fr auto;grid-template-areas:"heading period" "balance balance";gap:14px 8px}
  #financeWorkspace .fw-company-balance{justify-items:center}
+ #financeWorkspace .fw-project-month-grid{grid-template-columns:1fr}
 }
 @media(max-width:780px){#financeWorkspace .fw-overview-grid{grid-template-columns:1fr}#financeWorkspace .fw-overview-grid article{min-height:0;gap:6px}#financeWorkspace .fw-overview-grid strong{font-size:1.8rem}}
 #financeWorkspace details>summary{cursor:pointer;min-height:44px;align-content:center}
